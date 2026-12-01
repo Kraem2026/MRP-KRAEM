@@ -565,93 +565,158 @@
         }
     }
 
+    let isSaving = false;
+
+    function withTimeout(promise, ms, stepLabel) {
+        let timer;
+        return Promise.race([
+            promise,
+            new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error(`Tiempo de espera agotado (${Math.round(ms / 1000)}s) en: ${stepLabel}`)), ms);
+            })
+        ]).finally(() => clearTimeout(timer));
+    }
+
+    function setLoadingText(msg) {
+        const el = document.getElementById('txt_loading');
+        if (el) el.innerText = msg;
+    }
+
     async function saveData(event) {
         event.preventDefault();
+        if (isSaving) return;
         if (window.KraemAuth && typeof KraemAuth.canEdit === 'function' && !KraemAuth.canEdit('ingenieria')) {
             alert('Sin permiso para editar Ingeniería.');
             return;
         }
-        document.getElementById('loading').style.display = 'flex';
 
-        let imageUrl = document.getElementById('imgPreview').style.display === 'block' ? document.getElementById('imgPreview').src : null;
-        const file = document.getElementById('fileInput').files[0];
+        const loadingEl = document.getElementById('loading');
+        const btnSave = document.getElementById('btn_save');
+        isSaving = true;
+        if (btnSave) btnSave.disabled = true;
+        if (loadingEl) loadingEl.style.display = 'flex';
+        setLoadingText('Guardando Ficha Técnica...');
 
-        if (file) {
-            const path = `part_images/${Date.now()}_${file.name}`;
-            const { error: storageError } = await client.storage.from('inventario').upload(path, file);
-            if (!storageError) {
-                imageUrl = client.storage.from('inventario').getPublicUrl(path).data.publicUrl;
+        try {
+            const imgEl = document.getElementById('imgPreview');
+            const existingSrc = (imgEl && imgEl.style.display === 'block' && imgEl.src && !imgEl.src.startsWith('data:')) ? imgEl.src : null;
+            let imageUrl = existingSrc;
+            const file = document.getElementById('fileInput').files[0];
+
+            if (file) {
+                setLoadingText('Subiendo fotografía...');
+                const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+                const path = `part_images/${Date.now()}_${safeName}`;
+                const { error: storageError } = await withTimeout(
+                    client.storage.from('inventario').upload(path, file),
+                    20000,
+                    'Subir fotografía'
+                );
+                if (storageError) {
+                    console.warn('No se pudo subir imagen:', storageError);
+                } else {
+                    imageUrl = client.storage.from('inventario').getPublicUrl(path).data.publicUrl;
+                }
             }
+
+            const productType = document.getElementById('product_type').value;
+            const engStatus = document.getElementById('engineering_status').value || 'ACTIVO';
+            const isObs = engStatus === 'OBSOLETO' || document.getElementById('obsolete').value === 'true';
+
+            const payload = {
+                product_type: productType,
+                part_number: document.getElementById('part_number').value.trim(),
+                part_name: document.getElementById('part_name').value.trim(),
+                client: document.getElementById('client').value.trim() || null,
+                supplier: document.getElementById('supplier').value.trim() || null,
+                project: document.getElementById('project').value.trim() || null,
+                unit_of_measure: document.getElementById('unit_of_measure').value,
+                uom: document.getElementById('unit_of_measure').value,
+                resin_type: document.getElementById('resin_type').value.trim() || null,
+                resin_grade: document.getElementById('resin_grade').value.trim() || null,
+                color: document.getElementById('color').value.trim() || null,
+                cavities: parseInt(document.getElementById('cavities').value, 10) || 0,
+                cycle_time_seg: parseFloat(document.getElementById('cycle_time_seg').value) || 0,
+                part_weight_gr: parseFloat(document.getElementById('part_weight_gr').value) || 0,
+                weight_tolerance: parseFloat(document.getElementById('weight_tolerance').value) || 0,
+                runner_weight_gr: parseFloat(document.getElementById('runner_weight_gr').value) || 0,
+                std_pack: parseInt(document.getElementById('std_pack').value, 10) || 0,
+                obsolete: isObs,
+                customer_part_number: document.getElementById('customer_part_number').value.trim() || null,
+                drawing_revision: document.getElementById('drawing_revision').value.trim() || 'REV-01',
+                engineering_status: isObs ? 'OBSOLETO' : engStatus,
+                default_location_id: document.getElementById('default_location_id').value ? parseInt(document.getElementById('default_location_id').value, 10) : null,
+                safety_stock: parseFloat(document.getElementById('safety_stock').value) || 0,
+                min_lot_size: parseFloat(document.getElementById('min_lot_size').value) || 0,
+                lot_rounding: Math.max(1, parseFloat(document.getElementById('lot_rounding').value) || 1),
+                lead_time_days: parseInt(document.getElementById('lead_time_days').value, 10) || 0,
+                scrap_pct: parseFloat(document.getElementById('scrap_pct').value) || 0,
+                regrind_pct: parseFloat(document.getElementById('regrind_pct').value) || 0,
+                image_url: imageUrl
+            };
+
+            let savedPartId = editId ? Number(editId) : null;
+
+            setLoadingText('1/3 Guardando Número de Parte...');
+            if (editId) {
+                const { error } = await withTimeout(
+                    client.from('parts').update(payload).eq('id', editId),
+                    20000,
+                    'Actualizar Número de Parte'
+                );
+                if (error) throw new Error('Error guardando parte: ' + error.message);
+            } else {
+                const { data: newPart, error } = await withTimeout(
+                    client.from('parts').insert([payload]).select('id').single(),
+                    20000,
+                    'Crear Número de Parte'
+                );
+                if (error) throw new Error('Error creando parte: ' + error.message);
+                savedPartId = newPart.id;
+            }
+
+            setLoadingText('2/3 Guardando Estructura BOM...');
+            await saveBomRelations(savedPartId, productType);
+
+            const selectedEmpId = document.getElementById('empaque_id') ? document.getElementById('empaque_id').value.trim() : '';
+            if (payload.std_pack > 0 && selectedEmpId && savedPartId) {
+                setLoadingText('3/3 Sincronizando Empaque WMS...');
+                const { error: empResetErr } = await withTimeout(
+                    client.from('empaques_partes')
+                        .update({ es_empaque_primario: false })
+                        .eq('part_id', savedPartId)
+                        .eq('es_empaque_primario', true)
+                        .neq('empaque_id', selectedEmpId),
+                    20000,
+                    'Actualizar empaque primario previo'
+                );
+                if (empResetErr) throw new Error('Error actualizando empaque previo: ' + empResetErr.message);
+
+                const { error: empUpsertErr } = await withTimeout(
+                    client.from('empaques_partes').upsert([{
+                        empaque_id: selectedEmpId,
+                        part_id: savedPartId,
+                        part_number: payload.part_number,
+                        part_name: payload.part_name,
+                        standard_pack: payload.std_pack,
+                        es_empaque_primario: true,
+                        active: true
+                    }], { onConflict: 'empaque_id,part_number' }),
+                    20000,
+                    'Guardar empaque WMS'
+                );
+                if (empUpsertErr) throw new Error('Error guardando empaque WMS: ' + empUpsertErr.message);
+            }
+
+            location.href = 'admin_partes.html';
+        } catch (err) {
+            console.error('Error en saveData:', err);
+            alert('No se pudo completar el guardado:\n' + (err?.message || err));
+        } finally {
+            isSaving = false;
+            if (loadingEl) loadingEl.style.display = 'none';
+            if (btnSave) btnSave.disabled = false;
         }
-
-        const productType = document.getElementById('product_type').value;
-        const engStatus = document.getElementById('engineering_status').value || 'ACTIVO';
-        const isObs = engStatus === 'OBSOLETO' || document.getElementById('obsolete').value === 'true';
-
-        const payload = {
-            product_type: productType,
-            part_number: document.getElementById('part_number').value.trim(),
-            part_name: document.getElementById('part_name').value.trim(),
-            client: document.getElementById('client').value.trim() || null,
-            supplier: document.getElementById('supplier').value.trim() || null,
-            project: document.getElementById('project').value.trim() || null,
-            unit_of_measure: document.getElementById('unit_of_measure').value,
-            uom: document.getElementById('unit_of_measure').value,
-            resin_type: document.getElementById('resin_type').value.trim() || null,
-            resin_grade: document.getElementById('resin_grade').value.trim() || null,
-            color: document.getElementById('color').value.trim() || null,
-            cavities: parseInt(document.getElementById('cavities').value, 10) || 0,
-            cycle_time_seg: parseFloat(document.getElementById('cycle_time_seg').value) || 0,
-            part_weight_gr: parseFloat(document.getElementById('part_weight_gr').value) || 0,
-            weight_tolerance: parseFloat(document.getElementById('weight_tolerance').value) || 0,
-            runner_weight_gr: parseFloat(document.getElementById('runner_weight_gr').value) || 0,
-            std_pack: parseInt(document.getElementById('std_pack').value, 10) || 0,
-            obsolete: isObs,
-            customer_part_number: document.getElementById('customer_part_number').value.trim() || null,
-            drawing_revision: document.getElementById('drawing_revision').value.trim() || 'REV-01',
-            engineering_status: isObs ? 'OBSOLETO' : engStatus,
-            default_location_id: document.getElementById('default_location_id').value ? parseInt(document.getElementById('default_location_id').value, 10) : null,
-            safety_stock: parseFloat(document.getElementById('safety_stock').value) || 0,
-            min_lot_size: parseFloat(document.getElementById('min_lot_size').value) || 0,
-            lot_rounding: Math.max(1, parseFloat(document.getElementById('lot_rounding').value) || 1),
-            lead_time_days: parseInt(document.getElementById('lead_time_days').value, 10) || 0,
-            scrap_pct: parseFloat(document.getElementById('scrap_pct').value) || 0,
-            regrind_pct: parseFloat(document.getElementById('regrind_pct').value) || 0,
-            image_url: imageUrl
-        };
-
-        let savedPartId = editId ? Number(editId) : null;
-
-        if (editId) {
-            const { error } = await client.from('parts').update(payload).eq('id', editId);
-            if (error) { alert("Error guardando parte: " + error.message); document.getElementById('loading').style.display = 'none'; return; }
-        } else {
-            const { data: newPart, error } = await client.from('parts').insert([payload]).select('id').single();
-            if (error) { alert("Error creando parte: " + error.message); document.getElementById('loading').style.display = 'none'; return; }
-            savedPartId = newPart.id;
-        }
-
-        await saveBomRelations(savedPartId, productType);
-
-        const selectedEmpId = document.getElementById('empaque_id') ? document.getElementById('empaque_id').value.trim() : '';
-        if (payload.std_pack > 0 && selectedEmpId && savedPartId) {
-            await client.from('empaques_partes')
-                .update({ es_empaque_primario: false })
-                .eq('part_id', savedPartId)
-                .eq('es_empaque_primario', true)
-                .neq('empaque_id', selectedEmpId);
-            await client.from('empaques_partes').upsert([{
-                empaque_id: selectedEmpId,
-                part_id: savedPartId,
-                part_number: payload.part_number,
-                part_name: payload.part_name,
-                standard_pack: payload.std_pack,
-                es_empaque_primario: true,
-                active: true
-            }], { onConflict: 'empaque_id,part_number' });
-        }
-
-        location.href = 'admin_partes.html';
     }
 
     async function saveBomRelations(partId, productType) {
@@ -662,11 +727,16 @@
         const cavs = parseInt(document.getElementById('cavities').value, 10) || 1;
         const curPn = document.getElementById('part_number').value.trim();
 
-        await client
-            .from('bom_structures')
-            .update({ is_active: false })
-            .eq(isParent ? 'parent_id' : 'child_id', partId)
-            .neq('is_active', false);
+        const { error: deactErr } = await withTimeout(
+            client
+                .from('bom_structures')
+                .update({ is_active: false })
+                .eq(isParent ? 'parent_id' : 'child_id', partId)
+                .or('is_active.is.null,is_active.eq.true'),
+            20000,
+            'Desactivar BOM anterior'
+        );
+        if (deactErr) throw new Error('Error actualizando BOM anterior: ' + deactErr.message);
 
         const trs = document.querySelectorAll('#bom_rows_container tr');
         const bomMap = new Map();
@@ -727,8 +797,12 @@
 
         const bomBatch = Array.from(bomMap.values());
         if (bomBatch.length > 0) {
-            const { error: bomErr } = await client.from('bom_structures').insert(bomBatch);
-            if (bomErr) throw bomErr;
+            const { error: bomErr } = await withTimeout(
+                client.from('bom_structures').insert(bomBatch),
+                20000,
+                'Insertar nuevas filas BOM'
+            );
+            if (bomErr) throw new Error('Error guardando estructura BOM: ' + bomErr.message);
         }
     }
 
