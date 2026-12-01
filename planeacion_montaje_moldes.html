@@ -158,7 +158,7 @@ th{background:var(--thead);color:var(--muted);font-size:11px;text-transform:uppe
 </div>
 
 <script>
-const LS_APS = 'kraem_boceto_aps_v1';
+try { localStorage.removeItem('kraem_boceto_aps_v1'); } catch (_) {}
 let setups = [], checklists = [], allChecklistItems = [], molds = [], machines = [], pts = [], partRoutings = [], procesos = [], moldMachines = [], smedHistory = [];
 let selectedIdx = 0;
 let canEditSmed = true;
@@ -298,7 +298,7 @@ async function init(){
     const defSmed = window.KraemSettings ? Number(KraemSettings.get('planeacion', 'smed_default_min', 45)) : 45;
     const defaultSmedChk = checklists.find(c => c.codigo === 'CHK-SMED-01') || checklists.find(c => c.tipo === 'MONTAJE_MOLDE') || checklists[0] || null;
 
-    let queueSource = poList.map(po => ({
+    const queueSource = poList.map(po => ({
       po_id: po.id,
       wo: po.folio || ('WO-' + String(po.id).padStart(4, '0')),
       part_id: po.part_id,
@@ -311,29 +311,6 @@ async function init(){
       smed_execution_id: po.smed_execution_id || null,
       created_at: po.created_at
     }));
-
-    if (!queueSource.length) {
-      let fb = [];
-      try {
-        const { data: ss } = await client.from('system_settings').select('value').eq('key', 'kraem_aps_wos_v1').maybeSingle();
-        if (ss && Array.isArray(ss.value)) fb = ss.value;
-      } catch (_) {}
-      if (!fb.length) {
-        try { fb = JSON.parse(localStorage.getItem(LS_APS) || '[]'); } catch { fb = []; }
-      }
-      queueSource = fb.map(w => ({
-        po_id: null,
-        wo: w.wo || 'WO-1001',
-        part_id: w.part_id,
-        machine_id: w.machine_id,
-        mold_id: w.mold_id,
-        qty: Number(w.qty || 0),
-        setup_min: Number(w.effective_setup_min ?? w.setup_min ?? defSmed),
-        setup_status: Number(w.effective_setup_min) === 0 ? 'MISMO_MOLDE' : 'PENDIENTE',
-        kitting_status: w.kitting_status || 'PENDIENTE',
-        smed_execution_id: null
-      }));
-    }
 
     setups = queueSource.map(item => {
       const mach = machines.find(x => sameId(x.id, item.machine_id)) || {};

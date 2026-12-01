@@ -80,9 +80,6 @@
       </div>
     </div>
     <div class="controls">
-      <button class="btn btn-demo" id="btnPreview" onclick="togglePreview()">
-        <i class="fas fa-eye"></i> <span id="lblPreview">Vista Ejemplo</span>
-      </button>
       <button class="btn" onclick="cargarTodo()"><i class="fas fa-sync-alt"></i></button>
       <a href="configuracion_sistema.html" class="btn" title="Configuración de Metas"><i class="fas fa-sliders-h"></i></a>
       <button class="btn" onclick="window.print()"><i class="fas fa-print"></i></button>
@@ -357,7 +354,7 @@ const KPI_I18N = {
 };
 
 let activeTab = 'oee';
-let previewMode = localStorage.getItem('kraem_kpi_preview') === 'true';
+try { localStorage.removeItem('kraem_kpi_preview'); } catch (_) {}
 const charts = {};
 
 function destroyChart(id) {
@@ -372,20 +369,11 @@ function setTab(tab) {
   document.getElementById('pane-' + activeTab).classList.add('active');
 }
 
-function togglePreview() {
-  previewMode = !previewMode;
-  localStorage.setItem('kraem_kpi_preview', String(previewMode));
-  actualizarUiIdioma();
-  cargarTodo();
-}
-
 function actualizarUiIdioma() {
   const lang = KraemI18n.getLang();
   const t = KPI_I18N[lang] || KPI_I18N.es;
   KraemI18n.applyElements(KPI_I18N);
-  document.getElementById('lblPreview').textContent = previewMode ? t.previewOn : t.previewOff;
-  document.getElementById('btnPreview').classList.toggle('active', previewMode);
-  document.getElementById('modeDesc').textContent = previewMode ? t.modeDemo : t.modeReal;
+  document.getElementById('modeDesc').textContent = t.modeReal;
 }
 
 function renderOee(data) {
@@ -457,7 +445,7 @@ function renderPlan(data) {
       <td><b>${r.pct.toFixed(1)}%</b></td>
       <td><span class="badge ${r.badge}">${r.status}</span></td>
     </tr>
-  `).join('') : `<tr><td colspan="7" style="text-align:center;color:var(--muted);">No hay órdenes en production_plan / production_orders aún. Activa "Vista Ejemplo" arriba para ver cómo luce poblado.</td></tr>`;
+  `).join('') : `<tr><td colspan="7" style="text-align:center;color:var(--muted);">No hay órdenes registradas en el período seleccionado.</td></tr>`;
 
   destroyChart('planBar');
   charts.planBar = new Chart(document.getElementById('chartPlanBar'), {
@@ -485,7 +473,7 @@ function renderPlan(data) {
 
 function renderIra(data) {
   const iraTarget = Number(KraemSettings.get('kpi', 'ira_target_pct', 98));
-  document.getElementById('iraGlobal').textContent = `${data.pct.toFixed(1)}%`;
+  document.getElementById('iraGlobal').textContent = data.pct === null ? 'N/D' : `${data.pct.toFixed(1)}%`;
   document.getElementById('iraGlobalSub').textContent = `Meta: ≥ ${iraTarget.toFixed(1)}%`;
   document.getElementById('iraOk').textContent = data.exactos;
   document.getElementById('iraAdj').textContent = data.ajustados;
@@ -642,80 +630,13 @@ async function cargarTodo() {
   const cfgAvailFb = Number(KraemSettings.get('kpi', 'oee_avail_fallback_pct', 88));
   const cfgIraTol = Number(KraemSettings.get('wms', 'ira_tolerance_qty', 0));
 
-  if (previewMode) {
-    const isWeek = mode === 'week';
-    const isYear = mode === 'year';
-    const planLabels = isWeek
-      ? ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
-      : isYear
-        ? ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
-        : ['Sem 1', 'Sem 2', 'Sem 3', 'Sem 4'];
-    const planSeries = isWeek
-      ? [2800, 2800, 2800, 2800, 2800, 2000]
-      : isYear
-        ? [62000, 64000, 68000, 65000, 70000, 72000, 69000, 71000, 74000, 75000, 72000, 68000]
-        : [16000, 17500, 18000, 16500];
-    const realSeries = isWeek
-      ? [2750, 2680, 2600, 2510, 2400, 1750]
-      : isYear
-        ? [58900, 61200, 64800, 62100, 67500, 68900, 65400, 68200, 71100, 72300, 68500, 64900]
-        : [15200, 16400, 16800, 15100];
-    const planTotal = planSeries.reduce((a, b) => a + b, 0);
-    const realTotal = realSeries.reduce((a, b) => a + b, 0);
-
-    renderOee({
-      oee: isWeek ? 85.4 : isYear ? 83.6 : 84.2,
-      target: cfgOeeTarget,
-      disp: isWeek ? 93.0 : isYear ? 91.2 : 92.0,
-      rend: isWeek ? 94.2 : isYear ? 93.8 : 94.0,
-      cal: isWeek ? 97.5 : isYear ? 97.7 : 97.4,
-      calSub: isYear ? '781,200 OK / 799,500 insp.' : isWeek ? '14,690 OK / 15,060 insp.' : '63,500 OK / 65,190 insp.',
-      machines: [
-        { code: 'INJ-01', name: 'Nissei 150T', tonnage: 150, status: 'Producción', target: cfgOeeTarget, cal: 98.2, oee: isYear ? 85.1 : 86.4 },
-        { code: 'INJ-02', name: 'Engel 250T', tonnage: 250, status: 'Producción', target: cfgOeeTarget, cal: 96.5, oee: isWeek ? 83.0 : 81.0 },
-        { code: 'INJ-03', name: 'Toshiba 350T', tonnage: 350, status: 'Producción', target: cfgOeeTarget, cal: 97.8, oee: 85.2 },
-        { code: 'LS-01', name: 'LS Mtron 450T', tonnage: 450, status: 'Setup', target: cfgOeeTarget, cal: 97.1, oee: 84.1 }
-      ]
-    });
-    renderPlan({
-      pct: (realTotal / planTotal) * 100,
-      planTotal, realTotal,
-      okCount: isYear ? 138 : isWeek ? 11 : 44,
-      openCount: isYear ? 8 : isWeek ? 1 : 3,
-      inProgCount: isYear ? 5 : 0,
-      lateCount: isYear ? 3 : isWeek ? 1 : 3,
-      chartLabels: planLabels,
-      chartPlan: planSeries,
-      chartReal: realSeries,
-      rows: [
-        { wo: 'WO-2026-101', date: endDate, part: '84120-KRAEM-01', machine: 'INJ-01', plan: 4000, real: 4000, pct: 100.0, badge: 'b-ok', status: 'COMPLETADA' },
-        { wo: 'WO-2026-102', date: endDate, part: '91350-HDL-02', machine: 'INJ-02', plan: 5000, real: 4190, pct: 83.8, badge: 'b-warn', status: 'ATRASADA' },
-        { wo: 'WO-2026-103', date: startDate, part: '77210-NIS-05', machine: 'INJ-03', plan: 7000, real: 6500, pct: 92.9, badge: 'b-ok', status: 'COMPLETADA' }
-      ]
-    });
-    renderIra({
-      pct: isYear ? 97.9 : isWeek ? 98.9 : 98.4,
-      exactos: isYear ? 1420 : isWeek ? 88 : 123,
-      ajustados: isYear ? 31 : isWeek ? 1 : 2,
-      total: isYear ? 1451 : isWeek ? 89 : 125,
-      trendLabels: isYear ? ['Q1', 'Q2', 'Q3', 'Q4'] : ['Sem 1', 'Sem 2', 'Sem 3', 'Sem 4'],
-      trendValues: isYear ? [96.8, 97.5, 98.2, 98.6] : [97.4, 98.0, 98.2, 98.4],
-      rows: [
-        { fecha: endDate, part: '84120-KRAEM-01', loc: 'PT-A01', lot: '20261110', sis: 500, fis: 500, diff: 0, exacto: true },
-        { fecha: endDate, part: 'RES-PP-BLK', loc: 'MP-R03', lot: 'L261105', sis: 1200, fis: 1175, diff: -25, exacto: false },
-        { fecha: startDate, part: '91350-HDL-02', loc: 'PT-B04', lot: '20261109', sis: 320, fis: 320, diff: 0, exacto: true }
-      ]
-    });
-    return;
-  }
-
   // DATOS REALES DESDE SUPABASE FILTRADOS POR EL PERÍODO SELECCIONADO
   const [rMach, rRuns, rInsp, rPlan, rOrd, rParts, rIra] = await Promise.all([
     client.from('mes_machines').select('id, machine_code, machine_name, tonnage, status, oee_target_pct').eq('active', true).order('machine_code'),
     client.from('runs').select('id, machine_id, status, start_time').gte('start_time', startIso).lte('start_time', endIso).order('id', { ascending: false }).limit(500),
     client.from('inspeccion_produccion').select('maquina, cant_inspeccionada, cant_defectuosa, fecha').gte('fecha', startDate).lte('fecha', endDate).order('id', { ascending: false }).limit(1000),
-    client.from('production_plan').select('id, part_id, machine_id, quantity, production_date, status').gte('production_date', startDate).lte('production_date', endDate).order('production_date', { ascending: false }).limit(300),
-    client.from('production_orders').select('id, part_id, machine_id, target_qty, status, created_at').gte('created_at', startIso).lte('created_at', endIso).order('id', { ascending: false }).limit(300),
+    client.from('production_plan').select('id, part_id, machine_id, planned_qty, plan_date, status').gte('plan_date', startDate).lte('plan_date', endDate).order('plan_date', { ascending: false }).limit(300),
+    client.from('production_orders').select('id, folio, part_id, machine_id, quantity_planned, status, created_at').gte('created_at', startIso).lte('created_at', endIso).order('id', { ascending: false }).limit(300),
     window.fetchAllRows ? window.fetchAllRows('parts', { select: 'id, part_number', orderBy: 'id' }) : client.from('parts').select('id, part_number'),
     client.from('v_history_master').select('*').or('comment.ilike.%[AUDIT_IRA:%,comment.ilike.%Audit: Sis%').gte('created_at', startIso).lte('created_at', endIso).order('created_at', { ascending: false }).limit(500)
   ]);
@@ -757,19 +678,21 @@ async function cargarTodo() {
 
   const planRows = (rPlan.data || []).map(p => {
     const done = ['completed', 'done', 'COMPLETADA', 'CERRADA'].includes(String(p.status));
+    const qty = Number(p.planned_qty) || 0;
     return {
-      wo: `PLAN-${p.id}`, date: p.production_date || '-', part: partsMap[p.part_id] || `#${p.part_id}`,
-      machine: machMap[p.machine_id] || '-', plan: Number(p.quantity) || 0,
-      real: done ? (Number(p.quantity) || 0) : 0, pct: done ? 100 : 0,
+      wo: `PLAN-${p.id}`, date: p.plan_date || '-', part: partsMap[p.part_id] || `#${p.part_id}`,
+      machine: machMap[p.machine_id] || '-', plan: qty,
+      real: done ? qty : 0, pct: done ? 100 : 0,
       badge: done ? 'b-ok' : 'b-info', status: p.status || 'planned', done
     };
   });
   const ordRows = (rOrd.data || []).map(o => {
     const done = ['COMPLETADA', 'CERRADA', 'FINALIZADA'].includes(String(o.status));
+    const qty = Number(o.quantity_planned) || 0;
     return {
-      wo: `WO-${o.id}`, date: (o.created_at || '').slice(0, 10) || '-', part: partsMap[o.part_id] || `#${o.part_id}`,
-      machine: machMap[o.machine_id] || '-', plan: Number(o.target_qty) || 0,
-      real: done ? (Number(o.target_qty) || 0) : 0, pct: done ? 100 : 0,
+      wo: o.folio || `WO-${o.id}`, date: (o.created_at || '').slice(0, 10) || '-', part: partsMap[o.part_id] || `#${o.part_id}`,
+      machine: machMap[o.machine_id] || '-', plan: qty,
+      real: done ? qty : 0, pct: done ? 100 : 0,
       badge: done ? 'b-ok' : 'b-warn', status: o.status || 'PROGRAMADA', done
     };
   });
@@ -816,7 +739,7 @@ async function cargarTodo() {
     };
   });
   const totalIra = iraParsed.length;
-  const iraPct = totalIra > 0 ? (exactos / totalIra) * 100 : 100;
+  const iraPct = totalIra > 0 ? (exactos / totalIra) * 100 : null;
   renderIra({
     pct: iraPct, exactos, ajustados: totalIra - exactos, total: totalIra,
     trendLabels: iraParsed.slice(0, 10).reverse().map((x, i) => `#${i + 1}`),

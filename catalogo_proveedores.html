@@ -227,58 +227,26 @@ tr:hover td{background:rgba(148,163,184,0.04)}
 </div>
 
 <script>
-const LS_PROV = 'apex_kraem_proveedores_v1';
+try { localStorage.removeItem('apex_kraem_proveedores_v1'); } catch (_) {}
 let proveedores = [];
 let editId = null;
-
-const SEED_PROVEEDORES = [
-  { id: 1, codigo: 'PROV-SABIC', nombre_comercial: 'SABIC México', razon_social: 'SABIC Innovative Plastics México S. de R.L. de C.V.', rfc: 'SIP980421XX1', categoria: 'RESINAS', direccion: 'Av. De los Sauces 12', ciudad: 'Lerma, Edo. Méx.', codigo_postal: '52000', contacto_nombre: 'Ing. Carlos Mendoza', telefono: '7282829000', email_pedidos: 'pedidos.mexico@sabic.com', lead_time_dias: 5, dias_credito: 45, moneda_preferida: 'USD', activo: true },
-  { id: 2, codigo: 'PROV-LGCHEM', nombre_comercial: 'LG Chem Automotive', razon_social: 'LG Chem America Inc. Sucursal México', rfc: 'LGC120805AA2', categoria: 'RESINAS', direccion: 'Parque Industrial Milenium', ciudad: 'Apodaca, NL', codigo_postal: '66600', contacto_nombre: 'Lic. Roberto Garza', telefono: '8182451000', email_pedidos: 'orders.mex@lgchem.com', lead_time_dias: 7, dias_credito: 60, moneda_preferida: 'USD', activo: true },
-  { id: 3, codigo: 'PROV-ALPEK', nombre_comercial: 'Alpek Polyester', razon_social: 'Alpek DAK Americas S.A. de C.V.', rfc: 'ADA010915B33', categoria: 'RESINAS', direccion: 'Av. Gómez Morín 1111', ciudad: 'San Pedro Garza García, NL', codigo_postal: '66220', contacto_nombre: 'Ing. Fernando Treviño', telefono: '8187485200', email_pedidos: 'ventas.resinas@alpek.com', lead_time_dias: 3, dias_credito: 30, moneda_preferida: 'MXN', activo: true },
-  { id: 4, codigo: 'PROV-DUPONT', nombre_comercial: 'DuPont Performance Resins', razon_social: 'DuPont México S.A. de C.V.', rfc: 'DUP6501019A1', categoria: 'RESINAS', direccion: 'Homero 206, Polanco', ciudad: 'Ciudad de México, CDMX', codigo_postal: '11570', contacto_nombre: 'Ing. Valeria Domínguez', telefono: '5557221000', email_pedidos: 'resinas.dupont@dupont.com', lead_time_dias: 10, dias_credito: 45, moneda_preferida: 'USD', activo: true },
-  { id: 5, codigo: 'PROV-CLIPS', nombre_comercial: 'Fasteners & Clips del Norte', razon_social: 'Fijaciones Industriales del Norte S.A. de C.V.', rfc: 'FIN080312KJ4', categoria: 'COMPONENTES', direccion: 'Av. Lincoln 4500', ciudad: 'Monterrey, NL', codigo_postal: '64100', contacto_nombre: 'Lic. Alejandro Ríos', telefono: '8183104500', email_pedidos: 'ventas@clipsdelnorte.com.mx', lead_time_dias: 4, dias_credito: 30, moneda_preferida: 'MXN', activo: true },
-  { id: 6, codigo: 'PROV-EMPAC', nombre_comercial: 'Empaques Industriales Kraem', razon_social: 'Soluciones de Cartón y Corrugados de México S.A.', rfc: 'SCC150420TR8', categoria: 'EMPAQUE', direccion: 'Carretera a Laredo Km 15', ciudad: 'Escobedo, NL', codigo_postal: '66050', contacto_nombre: 'Lic. Sandra Lozano', telefono: '8182993000', email_pedidos: 'pedidos@empaqueskraem.com', lead_time_dias: 2, dias_credito: 15, moneda_preferida: 'MXN', activo: true }
-];
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 async function init(){
+  proveedores = [];
   try {
     if (window.fetchAllRows) {
       const data = await window.fetchAllRows('proveedores', { orderBy: 'nombre_comercial' });
-      if (data && data.length) proveedores = data;
+      proveedores = Array.isArray(data) ? data : [];
+    } else if (client && client.from) {
+      const { data, error } = await client.from('proveedores').select('*').order('nombre_comercial');
+      if (error) throw error;
+      proveedores = Array.isArray(data) ? data : [];
     }
   } catch (e) {
-    console.info("Usando almacenamiento local para proveedores:", e.message);
-  }
-
-  if (!proveedores.length) {
-    try {
-      if (client && client.from) {
-        const { data: dbProv } = await client.from('system_settings').select('value').eq('key', 'catalogo_proveedores').maybeSingle();
-        if (dbProv && Array.isArray(dbProv.value) && dbProv.value.length) {
-          proveedores = dbProv.value;
-        }
-      }
-    } catch (_) {}
-  }
-
-  if (!proveedores.length) {
-    const saved = localStorage.getItem(LS_PROV);
-    proveedores = saved ? JSON.parse(saved) : [...SEED_PROVEEDORES];
-    localStorage.setItem(LS_PROV, JSON.stringify(proveedores));
-
-  // Sincronizar en Supabase system_settings
-  try {
-    if (client && client.from) {
-      client.from('system_settings').upsert({
-        key: 'catalogo_proveedores',
-        category: 'compras',
-        value: proveedores,
-        updated_at: new Date().toISOString()
-      }).then(() => console.log("✅ Catálogo de proveedores sincronizado en Supabase")).catch(e => console.warn(e));
-    }
-  } catch (_) {}
+    console.error("Error cargando proveedores desde Supabase:", e);
+    alert("Error al cargar proveedores desde Base de Datos: " + (e.message || e));
   }
   render();
 }
@@ -372,42 +340,20 @@ async function guardar(){
   };
 
   try {
-    if (client && client.from) {
-      if (editId) {
-        await client.from('proveedores').update(payload).eq('id', editId);
-      } else {
-        await client.from('proveedores').insert([payload]);
-      }
-    }
+    if (!client || !client.from) throw new Error("Sin conexión a Supabase");
+    const res = editId
+      ? await client.from('proveedores').update(payload).eq('id', editId).select('*').single()
+      : await client.from('proveedores').insert([payload]).select('*').single();
+    if (res.error) throw res.error;
   } catch (err) {
-    console.info("Guardado en local:", err.message);
+    console.error("Error guardando proveedor:", err);
+    alert("No se pudo guardar el proveedor en Base de Datos: " + (err.message || err));
+    return;
   }
-
-  // Actualizar memoria y local
-  if (editId) {
-    const idx = proveedores.findIndex(p => p.id === editId);
-    if (idx >= 0) proveedores[idx] = { ...proveedores[idx], ...payload };
-  } else {
-    const newId = Date.now();
-    proveedores.unshift({ id: newId, ...payload });
-  }
-  localStorage.setItem(LS_PROV, JSON.stringify(proveedores));
-
-  // Sincronizar en Supabase system_settings
-  try {
-    if (client && client.from) {
-      client.from('system_settings').upsert({
-        key: 'catalogo_proveedores',
-        category: 'compras',
-        value: proveedores,
-        updated_at: new Date().toISOString()
-      }).then(() => console.log("✅ Catálogo de proveedores sincronizado en Supabase")).catch(e => console.warn(e));
-    }
-  } catch (_) {}
 
   alert("Proveedor guardado correctamente.");
   limpiar();
-  render();
+  await init();
 }
 
 function editar(id){
@@ -437,23 +383,16 @@ function editar(id){
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-function eliminar(id){
-  if (!confirm("¿Deseas dar de baja a este proveedor?")) return;
-  proveedores = proveedores.filter(p => p.id !== id);
-  localStorage.setItem(LS_PROV, JSON.stringify(proveedores));
-
-  // Sincronizar en Supabase system_settings
+async function eliminar(id){
+  if (!confirm("¿Deseas eliminar definitivamente a este proveedor de la base de datos?")) return;
   try {
-    if (client && client.from) {
-      client.from('system_settings').upsert({
-        key: 'catalogo_proveedores',
-        category: 'compras',
-        value: proveedores,
-        updated_at: new Date().toISOString()
-      }).then(() => console.log("✅ Catálogo de proveedores sincronizado en Supabase")).catch(e => console.warn(e));
-    }
-  } catch (_) {}
-  render();
+    const { error } = await client.from('proveedores').delete().eq('id', id);
+    if (error) throw error;
+    await init();
+  } catch (err) {
+    console.error("Error eliminando proveedor:", err);
+    alert("No se pudo eliminar el proveedor (puede tener órdenes de compra vinculadas): " + (err.message || err));
+  }
 }
 
 function limpiar(){

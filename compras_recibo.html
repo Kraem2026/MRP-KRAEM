@@ -432,8 +432,10 @@ tr:hover td{background:rgba(148,163,184,0.04)}
 <div id="printZebraContainer" style="display:none"></div>
 
 <script>
-const LS_PO = 'apex_kraem_purchase_orders_v1';
-const LS_REC = 'apex_kraem_compras_recibos_v1';
+try {
+  localStorage.removeItem('apex_kraem_purchase_orders_v1');
+  localStorage.removeItem('apex_kraem_compras_recibos_v1');
+} catch (_) {}
 
 let ordenes = [];
 let recibos = [];
@@ -521,32 +523,40 @@ async function init(){
           });
         });
       }
-      const { data: dbPo } = await client.from('system_settings').select('value').eq('key', 'compras_ordenes').maybeSingle();
-      if (dbPo && Array.isArray(dbPo.value)) {
-        dbPo.value.forEach(leg => {
-          if (leg && leg.folio && !mapPoByFolio.has(leg.folio)) mapPoByFolio.set(leg.folio, leg);
-        });
-      }
-      const { data: dbRec } = await client.from('system_settings').select('value').eq('key', 'compras_recibos').maybeSingle();
-      if (dbRec && Array.isArray(dbRec.value)) {
-        recibos = dbRec.value;
-        localStorage.setItem(LS_REC, JSON.stringify(recibos));
+      // Cargar Recibos reales desde Supabase (compras_recibos + compras_recibos_det)
+      const { data: relRecs, error: recErr } = await client
+        .from('compras_recibos')
+        .select('*, compras_ordenes(folio), proveedores(nombre_comercial), compras_recibos_det(*, locations(location_code))')
+        .order('id', { ascending: false });
+      if (!recErr && Array.isArray(relRecs)) {
+        const partNameMap = new Map(allParts.map(p => [String(p.part_number || '').toUpperCase(), p]));
+        recibos = relRecs.map(r => ({
+          id: r.id,
+          folio_recibo: r.folio_recibo,
+          orden_folio: r.compras_ordenes?.folio || (r.orden_id ? `OC-${r.orden_id}` : '-'),
+          proveedor_nombre: r.proveedores?.nombre_comercial || 'Proveedor',
+          factura_remision: r.factura_remision || '-',
+          recibido_por: r.recibido_por || '-',
+          fecha: r.fecha_recepcion ? new Date(r.fecha_recepcion).toLocaleString('es-MX') : (r.created_at ? new Date(r.created_at).toLocaleString('es-MX') : '-'),
+          partidas: (Array.isArray(r.compras_recibos_det) ? r.compras_recibos_det : []).map(d => {
+            const pm = partNameMap.get(String(d.part_number || '').toUpperCase());
+            return {
+              part_id: d.part_id,
+              part_number: d.part_number,
+              part_name: pm?.part_name || '',
+              uom: pm?.uom || 'PZA',
+              cantidad: Number(d.cantidad_recibida || 0),
+              lote: d.lote_proveedor || '',
+              location_id: d.location_id,
+              location_code: d.locations?.location_code || ''
+            };
+          })
+        }));
       }
     }
-  } catch (errLoadPo) { console.warn('Aviso cargando OCs en Recibo:', errLoadPo); }
+  } catch (errLoadPo) { console.error('Error cargando OCs/Recibos desde BD:', errLoadPo); }
 
-  if (mapPoByFolio.size) {
-    ordenes = [...mapPoByFolio.values()];
-    localStorage.setItem(LS_PO, JSON.stringify(ordenes));
-  } else {
-    const savedPO = localStorage.getItem(LS_PO);
-    ordenes = savedPO ? JSON.parse(savedPO) : [];
-  }
-
-  if (!recibos.length) {
-    const savedRec = localStorage.getItem(LS_REC);
-    recibos = savedRec ? JSON.parse(savedRec) : [];
-  }
+  ordenes = [...mapPoByFolio.values()];
 
   poblarSelectOC();
   renderHistorialRecibos();
@@ -809,33 +819,11 @@ async function confirmarRecepcion(){
     }
   }
 
-  // Guardar en localStorage y Supabase
   recibos.unshift(nuevoRecibo);
-  localStorage.setItem(LS_REC, JSON.stringify(recibos));
-  localStorage.setItem(LS_PO, JSON.stringify(ordenes));
-
-  try {
-    if (client && client.from) {
-      await Promise.all([
-        client.from('system_settings').upsert({
-          key: 'compras_recibos',
-          category: 'compras',
-          value: recibos,
-          updated_at: new Date().toISOString()
-        }),
-        client.from('system_settings').upsert({
-          key: 'compras_ordenes',
-          category: 'compras',
-          value: ordenes,
-          updated_at: new Date().toISOString()
-        })
-      ]);
-    }
-  } catch (_) {}
 
   const msjExtra = dbSuccessCount > 0 
     ? `\n\n✅ ${dbSuccessCount} partida(s) sincronizadas con WMS, Inventarios y Explosión MRP.`
-    : `\n\n(Guardado localmente. Se sincronizará con WMS al detectar conexión).`;
+    : `\n\n⚠️ Verifica la conexión a Supabase: no se insertaron movimientos en WMS.`;
 
   alert(`¡Entrada WMS registrada con éxito!\nFolio Recibo: ${folioRec}\nOrden de Compra: ${selectedOC.folio}${msjExtra}`);
 

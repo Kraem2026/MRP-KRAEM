@@ -203,18 +203,42 @@ function renderMatrix() {
     });
 }
 
-function renderCharts() {
-    // Gráfica por Área (Promedio)
-    const areas = [...new Set(emps.map(e => e.area || 'General'))];
-    const areaValues = areas.map(a => 75 + Math.floor(Math.random() * 20)); // Simulado para el ejemplo
+let areaChartInstance = null;
 
-    new Chart(document.getElementById('areaChart'), {
+function renderCharts() {
+    // Gráfica real por Área (Promedio real desde rh_matriz_habilidades)
+    const uniqueSkills = [...new Set(skillsData.map(s => s.habilidad))];
+    const skillsByEmp = {};
+    skillsData.forEach(s => {
+        if (!skillsByEmp[s.empleado_id]) skillsByEmp[s.empleado_id] = {};
+        skillsByEmp[s.empleado_id][s.habilidad] = s.nivel;
+    });
+
+    const areas = [...new Set(emps.map(e => e.area || 'General'))];
+    const areaValues = areas.map(a => {
+        const areaEmps = emps.filter(e => (e.area || 'General') === a);
+        if (!areaEmps.length || !uniqueSkills.length) return 0;
+        const totalPct = areaEmps.reduce((sum, e) => {
+            const empSkills = skillsByEmp[e.id] || {};
+            let pts = 0;
+            uniqueSkills.forEach(sk => {
+                const lv = empSkills[sk];
+                if (lv == 2) pts += 100;
+                else if (lv == 1) pts += 50;
+            });
+            return sum + (pts / uniqueSkills.length);
+        }, 0);
+        return Math.round(totalPct / areaEmps.length);
+    });
+
+    if (areaChartInstance) areaChartInstance.destroy();
+    areaChartInstance = new Chart(document.getElementById('areaChart'), {
         type: 'bar',
         data: {
             labels: areas,
             datasets: [{ label: '% Capacitación', data: areaValues, backgroundColor: '#4f46e5' }]
         },
-        options: { indexAxis: 'y', scales: { x: { max: 100 } } }
+        options: { indexAxis: 'y', scales: { x: { min: 0, max: 100 } } }
     });
 }
 

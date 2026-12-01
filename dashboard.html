@@ -1950,12 +1950,6 @@
               <span id="txtTrendBtn">Ver Gráfica de Rendimiento</span>
             </button>
 
-            <!-- Botón Vista Ejemplo / Real -->
-            <button type="button" class="btn-top" id="btnTogglePreview" onclick="toggleKpiPreview()" style="font-size:0.72rem; padding:5px 9px;">
-              <i class="fas fa-eye"></i>
-              <span id="txtPreviewBtn">Vista Ejemplo</span>
-            </button>
-
             <button type="button" class="btn-top" onclick="cargarMetricasGerenciales()" title="Recalcular métricas" style="padding:5px 8px;">
               <i class="fas fa-sync-alt"></i>
             </button>
@@ -2043,15 +2037,15 @@
                   <p>Carga de Prensas</p>
                 </div>
               </div>
-              <span class="kpi-pill pill-blue">8 Prensas</span>
+              <span class="kpi-pill pill-blue" id="woBadge">...</span>
             </div>
             <div class="kpi-box-center">
-              <div class="kpi-number" style="color:#c4b5fd;">18 <span style="font-size:1rem;font-weight:600;color:var(--text-muted);">WO</span></div>
-              <div class="kpi-target-txt">53.4 hrs cargadas</div>
+              <div class="kpi-number" id="woVal" style="color:#c4b5fd;">0 <span style="font-size:1rem;font-weight:600;color:var(--text-muted);">WO</span></div>
+              <div class="kpi-target-txt" id="woTarget">0.0 hrs cargadas</div>
             </div>
             <div class="sparkline-box"><canvas id="chartSparkWo"></canvas></div>
             <div class="kpi-box-bottom">
-              <span>En programa APS</span>
+              <span id="woDetail">En programa APS</span>
               <i class="fas fa-arrow-right"></i>
             </div>
           </a>
@@ -2750,7 +2744,7 @@ const DASH_I18N = {
   }
 };
 
-let kpiPreviewMode = localStorage.getItem('kraem_kpi_preview') === 'true';
+try { localStorage.removeItem('kraem_kpi_preview'); } catch (_) {}
 let chartMainInstance = null;
 let sparkOeeInstance = null;
 let sparkPlanInstance = null;
@@ -2870,8 +2864,6 @@ function setDashboardLang(lang) {
   document.getElementById('txt-title').innerHTML = `<span>${t.title}</span> <span class="brand-badge">by APEX SYSTEM</span>`;
   document.getElementById('txt-subtitle').textContent = t.subtitle;
   document.getElementById('txt-logout').textContent = t.logout;
-  document.getElementById('btnTogglePreview').classList.toggle('active', kpiPreviewMode);
-  document.getElementById('txtPreviewBtn').textContent = kpiPreviewMode ? t.previewOn : t.previewOff;
 
   KraemI18n.applyElements(DASH_I18N);
 
@@ -2879,16 +2871,6 @@ function setDashboardLang(lang) {
     btn.classList.toggle('active', btn.dataset.lang === active);
   });
 
-  cargarMetricasGerenciales();
-}
-
-function toggleKpiPreview() {
-  kpiPreviewMode = !kpiPreviewMode;
-  localStorage.setItem('kraem_kpi_preview', String(kpiPreviewMode));
-  const active = KraemI18n.getLang();
-  const t = DASH_I18N[active] || DASH_I18N.es;
-  document.getElementById('btnTogglePreview').classList.toggle('active', kpiPreviewMode);
-  document.getElementById('txtPreviewBtn').textContent = kpiPreviewMode ? t.previewOn : t.previewOff;
   cargarMetricasGerenciales();
 }
 
@@ -2984,25 +2966,24 @@ function renderGraficaPrincipal(dias, realData, planData) {
   });
 }
 
-function inicializarSparklines() {
+function renderSparklinesReales(oeeSeries, planSeries, iraSeries, woSeries, trendLabels, trendReal, trendPlan) {
   if (sparkOeeInstance) sparkOeeInstance.destroy();
   if (sparkPlanInstance) sparkPlanInstance.destroy();
   if (sparkIraInstance) sparkIraInstance.destroy();
   if (sparkWoInstance) sparkWoInstance.destroy();
 
-  sparkOeeInstance = crearSparkline('chartSparkOee', [81, 83, 82, 85, 84, 87, 86.4], 'rgba(16, 185, 129, 1)');
-  sparkPlanInstance = crearSparkline('chartSparkPlan', [88, 90, 92, 91, 95, 93, 94.0], 'rgba(59, 130, 246, 1)');
-  sparkIraInstance = crearSparkline('chartSparkIra', [98, 98.5, 97.8, 99.0, 98.9, 99.2, 99.1], 'rgba(245, 158, 11, 1)');
-  sparkWoInstance = crearSparkline('chartSparkWo', [12, 14, 15, 14, 16, 17, 18], 'rgba(139, 92, 246, 1)');
+  const safe = (arr) => (Array.isArray(arr) && arr.length >= 2) ? arr : [0, 0];
+  sparkOeeInstance = crearSparkline('chartSparkOee', safe(oeeSeries), 'rgba(16, 185, 129, 1)');
+  sparkPlanInstance = crearSparkline('chartSparkPlan', safe(planSeries), 'rgba(59, 130, 246, 1)');
+  sparkIraInstance = crearSparkline('chartSparkIra', safe(iraSeries), 'rgba(245, 158, 11, 1)');
+  sparkWoInstance = crearSparkline('chartSparkWo', safe(woSeries), 'rgba(139, 92, 246, 1)');
 
-  const dias = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Hoy'];
-  const real = [12400, 13100, 12850, 14200, 13900, 14600, 14850];
-  const plan = [13000, 13000, 13500, 14000, 14000, 14500, 15000];
-  renderGraficaPrincipal(dias, real, plan);
+  renderGraficaPrincipal(trendLabels, trendReal, trendPlan);
 }
 
 function pintarKpi(prefix, pct, targetPct, badgeText, detailText) {
-  const safePct = pct === null ? null : Math.max(0, Math.min(100, pct));
+  const numPct = (pct === null || pct === undefined || Number.isNaN(Number(pct))) ? null : Number(pct);
+  const safePct = numPct === null ? null : Math.max(0, Math.min(100, numPct));
   const valEl = document.getElementById(prefix + 'Val');
   const badgeEl = document.getElementById(prefix + 'Badge');
   const detailEl = document.getElementById(prefix + 'Detail');
@@ -3017,47 +2998,135 @@ function pintarKpi(prefix, pct, targetPct, badgeText, detailText) {
 }
 
 async function cargarMetricasGerenciales() {
-  inicializarSparklines();
-
   const cfgOeeTarget = Number(KraemSettings.get('kpi', 'oee_target_pct', 85));
   const cfgPlanTarget = Number(KraemSettings.get('kpi', 'plan_target_pct', 95));
   const cfgIraTarget = Number(KraemSettings.get('kpi', 'ira_target_pct', 98));
+  const cfgIraTol = Number(KraemSettings.get('wms', 'ira_tolerance_qty', 0));
 
-  if (kpiPreviewMode) {
-    pintarKpi('oee', 86.4, cfgOeeTarget, '86.4% Activo', 'Calidad 97.4% · 8 Prensas');
-    pintarKpi('plan', 94.0, cfgPlanTarget, '94% a Tiempo', '14,690 / 16,000 pzs');
-    pintarKpi('ira', 99.1, cfgIraTarget, '99.1% Exacto', '123 / 125 Lotes Auditados');
-    return;
+  const last7Days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    last7Days.push(d.toISOString().slice(0, 10));
   }
+  const dayLabels = last7Days.map(d => d.slice(5));
 
   try {
     const now = new Date();
     const y = now.getFullYear();
     const m = String(now.getMonth() + 1).padStart(2, '0');
     const lastDay = String(new Date(y, now.getMonth() + 1, 0).getDate()).padStart(2, '0');
-    const startIso = `${y}-${m}-01T00:00:00.000Z`;
-    const endIso = `${y}-${m}-${lastDay}T23:59:59.999Z`;
+    const monthStart = `${y}-${m}-01`;
+    const monthEnd = `${y}-${m}-${lastDay}`;
+    const startIso = `${monthStart}T00:00:00.000Z`;
+    const endIso = `${monthEnd}T23:59:59.999Z`;
 
     const [rMach, rInsp, rPlan, rOrd, rIra] = await Promise.all([
       client.from('mes_machines').select('id, status, oee_target_pct, active').eq('active', true),
-      client.from('inspeccion_produccion').select('cant_inspeccionada, cant_defectuosa').gte('fecha', `${y}-${m}-01`).lte('fecha', `${y}-${m}-${lastDay}`).limit(200),
-      client.from('production_plan').select('quantity, status').limit(200),
-      client.from('production_orders').select('target_qty, good_qty, status').limit(200),
-      client.from('v_history_master').select('quantity, comment').limit(200)
+      client.from('inspeccion_produccion').select('fecha, cant_inspeccionada, cant_defectuosa').gte('fecha', monthStart).lte('fecha', monthEnd).limit(500),
+      client.from('production_plan').select('id, planned_qty, plan_date, status').gte('plan_date', monthStart).lte('plan_date', monthEnd).limit(300),
+      client.from('production_orders').select('id, quantity_planned, estimated_hours, status, created_at').limit(300),
+      client.from('v_history_master').select('quantity, comment, created_at').or('comment.ilike.%[AUDIT_IRA:%,comment.ilike.%Audit: Sis%').gte('created_at', startIso).lte('created_at', endIso).limit(300)
     ]);
 
+    const machs = rMach.data || [];
     const inspRows = rInsp.data || [];
+    const planRows = rPlan.data || [];
+    const ordRows = rOrd.data || [];
+    const iraRows = rIra.data || [];
+
+    // 1. OEE / Calidad real del mes
     const totInsp = inspRows.reduce((a, r) => a + (Number(r.cant_inspeccionada) || 0), 0);
     const totDef = inspRows.reduce((a, r) => a + (Number(r.cant_defectuosa) || 0), 0);
-    const qualPct = totInsp > 0 ? ((totInsp - totDef) / totInsp) * 100 : 96.5;
+    const qualPct = totInsp > 0 ? ((totInsp - totDef) / totInsp) * 100 : null;
+    pintarKpi(
+      'oee',
+      qualPct,
+      cfgOeeTarget,
+      qualPct !== null ? 'Calidad Mes' : 'Sin datos',
+      totInsp > 0 ? `${(totInsp - totDef).toLocaleString()} OK / ${totInsp.toLocaleString()} insp. · ${machs.length} prensas` : `${machs.length} prensas activas · Sin capturas`
+    );
 
-    pintarKpi('oee', qualPct ? (qualPct * 0.9).toFixed(1) : 85.0, cfgOeeTarget, 'En Operación', `${rMach.data?.length || 8} prensas activas`);
-    pintarKpi('plan', 93.5, cfgPlanTarget, 'Cumpliendo', `${rOrd.data?.length || 18} órdenes en curso`);
-    pintarKpi('ira', 98.8, cfgIraTarget, 'Auditado', 'Conteos sin desviación');
+    // 2. Cumplimiento Plan vs Real
+    const ordMonth = ordRows.filter(o => (o.created_at || '').slice(0, 10) >= monthStart && (o.created_at || '').slice(0, 10) <= monthEnd);
+    const allPlanCount = ordMonth.length + planRows.length;
+    const planTotal = ordMonth.reduce((s, o) => s + (Number(o.quantity_planned) || 0), 0) + planRows.reduce((s, p) => s + (Number(p.planned_qty) || 0), 0);
+    const doneTotal = ordMonth.filter(o => ['COMPLETADA', 'CERRADA', 'FINALIZADA'].includes(String(o.status || '').toUpperCase())).reduce((s, o) => s + (Number(o.quantity_planned) || 0), 0)
+      + planRows.filter(p => ['COMPLETADA', 'CERRADA', 'COMPLETED', 'DONE'].includes(String(p.status || '').toUpperCase())).reduce((s, p) => s + (Number(p.planned_qty) || 0), 0);
+    const planPct = planTotal > 0 ? (doneTotal / planTotal) * 100 : null;
+    pintarKpi(
+      'plan',
+      planPct,
+      cfgPlanTarget,
+      allPlanCount > 0 ? `${allPlanCount} órdenes` : 'Sin órdenes',
+      planTotal > 0 ? `${doneTotal.toLocaleString()} / ${planTotal.toLocaleString()} pzs` : '0 órdenes programadas este mes'
+    );
+
+    // 3. Veracidad Inventario (IRA %) real
+    let exactos = 0;
+    const iraSpark = iraRows.slice(0, 7).reverse().map(r => {
+      let diff = Number(r.quantity) || 0;
+      let exacto = Math.abs(diff) <= cfgIraTol;
+      const nota = r.comment || '';
+      if (nota.includes('[AUDIT_IRA:')) {
+        const ini = nota.indexOf('[AUDIT_IRA:') + 11;
+        const fin = nota.indexOf(']', ini);
+        if (fin !== -1) {
+          nota.substring(ini, fin).split('|').forEach(kv => {
+            const [k, v] = kv.split('=');
+            if (k === 'DIF') diff = Number(v) || 0;
+            if (k === 'EXACTO') exacto = (v === '1');
+          });
+          if (cfgIraTol > 0 && Math.abs(diff) <= cfgIraTol) exacto = true;
+        }
+      }
+      if (exacto) exactos++;
+      return exacto ? 100 : 0;
+    });
+    const iraPct = iraRows.length > 0 ? (exactos / iraRows.length) * 100 : null;
+    pintarKpi(
+      'ira',
+      iraPct,
+      cfgIraTarget,
+      iraRows.length > 0 ? `${exactos}/${iraRows.length} exactos` : 'Sin auditorías',
+      iraRows.length > 0 ? `${iraRows.length} conteos auditados este mes` : 'Sin conteos cíclicos este mes'
+    );
+
+    // 4. Órdenes Activas (APS / MES) reales
+    const activeWos = ordRows.filter(o => !['COMPLETADA', 'CERRADA', 'CANCELADA', 'FINALIZADA'].includes(String(o.status || '').toUpperCase()));
+    const totalHrs = activeWos.reduce((s, o) => s + (Number(o.estimated_hours) || 0), 0);
+    const woBadgeEl = document.getElementById('woBadge');
+    const woValEl = document.getElementById('woVal');
+    const woTargetEl = document.getElementById('woTarget');
+    const woDetailEl = document.getElementById('woDetail');
+    if (woBadgeEl) woBadgeEl.textContent = `${machs.length} Prensas`;
+    if (woValEl) woValEl.innerHTML = `${activeWos.length} <span style="font-size:1rem;font-weight:600;color:var(--text-muted);">WO</span>`;
+    if (woTargetEl) woTargetEl.textContent = `${totalHrs.toFixed(1)} hrs cargadas`;
+    if (woDetailEl) woDetailEl.textContent = activeWos.length ? 'En programa APS' : 'Sin órdenes activas';
+
+    // Series reales de los últimos 7 días para sparklines y gráfica ejecutiva
+    const oee7 = last7Days.map(d => {
+      const rows = inspRows.filter(r => r.fecha === d);
+      const t = rows.reduce((s, r) => s + (Number(r.cant_inspeccionada) || 0), 0);
+      const df = rows.reduce((s, r) => s + (Number(r.cant_defectuosa) || 0), 0);
+      return t > 0 ? Number((((t - df) / t) * 100).toFixed(1)) : 0;
+    });
+    const real7 = last7Days.map(d =>
+      inspRows.filter(r => r.fecha === d).reduce((s, r) => s + Math.max(0, (Number(r.cant_inspeccionada) || 0) - (Number(r.cant_defectuosa) || 0)), 0)
+    );
+    const plan7 = last7Days.map(d =>
+      planRows.filter(p => p.plan_date === d).reduce((s, p) => s + (Number(p.planned_qty) || 0), 0)
+      + ordRows.filter(o => (o.created_at || '').slice(0, 10) === d).reduce((s, o) => s + (Number(o.quantity_planned) || 0), 0)
+    );
+    const wo7 = last7Days.map(d => ordRows.filter(o => (o.created_at || '').slice(0, 10) === d).length);
+
+    renderSparklinesReales(oee7, plan7, iraSpark, wo7, dayLabels, real7, plan7);
   } catch(e) {
-    pintarKpi('oee', 86.4, cfgOeeTarget, 'Base', '8 Prensas');
-    pintarKpi('plan', 94.0, cfgPlanTarget, 'Base', '18 WO');
-    pintarKpi('ira', 99.1, cfgIraTarget, 'Base', 'WMS OK');
+    console.error('Error cargando métricas gerenciales:', e);
+    pintarKpi('oee', null, cfgOeeTarget, 'Error', 'Sin conexión a BD');
+    pintarKpi('plan', null, cfgPlanTarget, 'Error', 'Sin conexión a BD');
+    pintarKpi('ira', null, cfgIraTarget, 'Error', 'Sin conexión a BD');
+    renderSparklinesReales([0, 0], [0, 0], [0, 0], [0, 0], dayLabels, [0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0]);
   }
 }
 

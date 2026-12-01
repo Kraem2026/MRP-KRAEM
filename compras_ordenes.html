@@ -288,9 +288,11 @@ tr:hover td{background:rgba(148,163,184,0.05)}
 <div id="printArea" style="display:none"></div>
 
 <script>
-const LS_PO = 'apex_kraem_purchase_orders_v1';
-const LS_PROV = 'apex_kraem_proveedores_v1';
-const LS_MRP_SHORTAGE = 'kraem_mrp_shortage_export_v1';
+try {
+  localStorage.removeItem('apex_kraem_purchase_orders_v1');
+  localStorage.removeItem('apex_kraem_proveedores_v1');
+  localStorage.removeItem('kraem_mrp_shortage_export_v1');
+} catch (_) {}
 
 let allParts = [];
 let proveedores = [];
@@ -434,31 +436,25 @@ async function init(){
   const dl = document.getElementById('dlParts');
   dl.innerHTML = allParts.slice(0, 1500).map(p => `<option value="${esc(p.part_number)}">${esc(p.part_name || '')} (${esc(p.unit_of_measure || p.uom || 'KG')})</option>`).join('');
 
+  proveedores = [];
   try {
     if (window.fetchAllRows) {
       const data = await window.fetchAllRows('proveedores', { orderBy: 'nombre_comercial' });
-      if (data && data.length) proveedores = data;
+      proveedores = Array.isArray(data) ? data : [];
     } else if (client && client.from) {
-      const { data } = await client.from('proveedores').select('*').order('nombre_comercial');
-      if (data && data.length) proveedores = data;
+      const { data, error } = await client.from('proveedores').select('*').order('nombre_comercial');
+      if (error) throw error;
+      proveedores = Array.isArray(data) ? data : [];
     }
-  } catch (_) {}
-
-  if (!proveedores.length && client && client.from) {
-    try {
-      const { data: dbProv } = await client.from('system_settings').select('value').eq('key', 'catalogo_proveedores').maybeSingle();
-      if (dbProv && Array.isArray(dbProv.value)) proveedores = dbProv.value;
-    } catch (_) {}
-  }
-  if (!proveedores.length) {
-    try { proveedores = JSON.parse(localStorage.getItem(LS_PROV) || '[]'); } catch { proveedores = []; }
+  } catch (e) {
+    console.error('Error cargando proveedores:', e);
   }
 
   const pSelect = document.getElementById('f_proveedor');
   pSelect.innerHTML = '<option value="">Selecciona un proveedor...</option>' +
     proveedores.map(p => `<option value="${p.id}">${esc(p.nombre_comercial)} (${esc(p.categoria || 'GENERAL')})</option>`).join('');
 
-  // Cargar OCs relacionales + fusionar espejo legado por folio sin duplicar
+  // Cargar OCs exclusivamente desde tablas relacionales en Supabase
   const mapByFolio = new Map();
   let dbRelCount = 0;
   try {
@@ -467,31 +463,18 @@ async function init(){
         .from('compras_ordenes')
         .select('*, proveedores(*), compras_ordenes_det(*)')
         .order('id', { ascending: false });
-      if (!relErr && Array.isArray(relRows)) {
+      if (relErr) throw relErr;
+      if (Array.isArray(relRows)) {
         dbRelCount = relRows.length;
         relRows.forEach(r => {
           const obj = normalizeRelOrden(r);
           if (obj.folio) mapByFolio.set(obj.folio, obj);
         });
       }
-      const { data: dbPo } = await client.from('system_settings').select('value').eq('key', 'compras_ordenes').maybeSingle();
-      if (dbPo && Array.isArray(dbPo.value)) {
-        dbPo.value.forEach(leg => {
-          if (leg && leg.folio && !mapByFolio.has(leg.folio)) mapByFolio.set(leg.folio, leg);
-        });
-      }
     }
-  } catch (e) { console.warn('Carga OCs:', e); }
-
-  if (!mapByFolio.size) {
-    try {
-      const localArr = JSON.parse(localStorage.getItem(LS_PO) || '[]');
-      localArr.forEach(o => { if (o && o.folio && !mapByFolio.has(o.folio)) mapByFolio.set(o.folio, o); });
-    } catch (_) {}
-  }
+  } catch (e) { console.error('Error cargando OCs desde BD:', e); }
 
   ordenes = [...mapByFolio.values()];
-  if (ordenes.length) localStorage.setItem(LS_PO, JSON.stringify(ordenes));
 
   const badge = document.getElementById('dbStatusBadge');
   badge.textContent = `BD: ${allParts.length} NPs · ${proveedores.length} Prov · ${dbRelCount} OCs BD`;
@@ -897,20 +880,8 @@ async function importarRequerimientosMRP(silentIfEmpty = false){
       loadedFromLive = true;
     }
   } catch (e) {
-    console.warn('Fallo explosión MRP en vivo, usando caché exportado:', e);
-  }
-
-  if (!loadedFromLive) {
-    try {
-      const exp = JSON.parse(localStorage.getItem(LS_MRP_SHORTAGE) || '{}');
-      const items = Array.isArray(exp.items) ? exp.items : [];
-      const poMap = buildInTransitPoMap([]);
-      shortageList = items.map(it => {
-        const pid = Number(it.part_id) || 0;
-        const net = Math.max(0, Number(it.suggested_qty || it.deficit_qty || 0) - (poMap[pid] || 0));
-        return net > 0 ? { ...it, suggested_qty: net } : null;
-      }).filter(Boolean);
-    } catch (_) { shortageList = []; }
+    console.error('Error en explosión MRP en vivo:', e);
+    shortageList = [];
   }
 
   mrpGroups = buildMrpGroups(shortageList);
@@ -1048,18 +1019,6 @@ async function guardarOC(){
   };
 
   ordenes.unshift(nueva);
-  localStorage.setItem(LS_PO, JSON.stringify(ordenes));
-
-  try {
-    if (client && client.from) {
-      await client.from('system_settings').upsert({
-        key: 'compras_ordenes',
-        category: 'compras',
-        value: ordenes,
-        updated_at: new Date().toISOString()
-      });
-    }
-  } catch (_) {}
 
   const wasMrp = isCurrentFromMrp;
   alert(`Orden ${nueva.folio} guardada exitosamente en Base de Datos.`);

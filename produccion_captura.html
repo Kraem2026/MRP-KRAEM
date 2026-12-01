@@ -569,13 +569,10 @@ button{
             </div>
 
             <!-- Búsqueda rápida por Folio / Selector directo -->
-            <div class="quick-wo-flex" style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;margin-bottom:10px;">
+            <div class="quick-wo-flex" style="display:grid;grid-template-columns:1fr;gap:10px;align-items:center;margin-bottom:10px;">
                 <select id="quickWoSelect" onchange="cargarDatosDesdeWO(this.value)" style="margin-bottom:0;font-weight:700;font-size:13.5px;border-color:var(--primary);">
                     <option value="">⚡ Selecciona una WO para autollenar todo el proceso...</option>
                 </select>
-                <button class="btn btn-secondary btn-sm" id="btnCrearWoDemo" onclick="crearWODemoRapida()" style="white-space:nowrap;" title="Crea una orden programada de prueba si no tienes ninguna planeada aún">
-                    <i class="fas fa-plus-circle"></i> + WO Demo
-                </button>
             </div>
 
             <!-- Contenedor dinámico de tarjetas de WOs -->
@@ -1112,7 +1109,7 @@ async function cargarWOsProgramadas() {
     } catch (e) {
         console.error("Error al cargar WOs:", e);
         if (cardsCont) {
-            cardsCont.innerHTML = '<div style="color:var(--muted);font-size:12px;">No hay órdenes programadas en base de datos. Puedes iniciar una corrida manual o crear una WO de prueba con el botón lateral.</div>';
+            cardsCont.innerHTML = '<div style="color:var(--muted);font-size:12px;">No hay órdenes programadas en base de datos. Puedes iniciar una corrida libre o programar una orden en el Tablero APS.</div>';
         }
     }
 }
@@ -1131,9 +1128,9 @@ function renderWoCards(filterMachineId) {
             <div style="grid-column: 1 / -1; text-align:center; padding:18px; color:var(--muted); font-size:12px; background:rgba(255,255,255,0.02); border-radius:8px; border:1px dashed var(--border);">
                 <i class="fas fa-clipboard-check" style="font-size:20px;margin-bottom:6px;display:block;opacity:0.6;"></i>
                 No hay órdenes de producción programadas para esta máquina hoy.
-                <button type="button" class="btn btn-sm btn-secondary" onclick="crearWODemoRapida()" style="margin-left:8px;padding:3px 8px;font-size:11px;">
-                    <i class="fas fa-plus-circle"></i> Generar Orden de Demostración
-                </button>
+                <a href="planeacion_aps_tablero.html" class="btn btn-sm btn-secondary" style="margin-left:8px;padding:3px 8px;font-size:11px;text-decoration:none;">
+                    <i class="fas fa-calendar-alt"></i> Ir al Tablero APS
+                </a>
             </div>
         `;
         return;
@@ -1437,58 +1434,6 @@ function limpiarSeleccionWO() {
     const opSel = document.getElementById('opSelect');
     if (opSel) opSel.value = '';
     renderWoCards();
-}
-
-async function crearWODemoRapida() {
-    if (!parts.length || !machines.length) {
-        alert("Asegúrate de que haya partes y máquinas cargadas.");
-        return;
-    }
-
-    const demoPart = parts[0];
-    const demoMaq = machines[0];
-    const demoMold = molds.length ? molds[0] : null;
-    const demoFolio = 'OP-' + Math.floor(1000 + Math.random() * 9000);
-
-    const payload = {
-        folio: demoFolio,
-        part_id: demoPart.id,
-        machine_id: demoMaq.id,
-        mold_id: demoMold ? demoMold.id : null,
-        quantity_planned: 5000,
-        estimated_hours: 8,
-        status: 'PROGRAMADA'
-    };
-
-    try {
-        const { data, error } = await client.from('production_orders').insert([payload]).select().single();
-        if (error) {
-            console.warn("Inserción production_orders requirió fallback:", error);
-        }
-        alert(`✅ Orden Demo (${demoFolio}) creada exitosamente.\nParte: ${demoPart.part_number}\nMáquina: ${demoMaq.machine_name}`);
-        await cargarWOsProgramadas();
-        cargarDatosDesdeWO(demoFolio);
-    } catch (e) {
-        console.error(e);
-        // Fallback en memoria si la base de datos restringe inserts
-        scheduledWOs.unshift({
-            id: Date.now(),
-            folio: demoFolio,
-            part_id: demoPart.id,
-            part_number: demoPart.part_number,
-            part_name: demoPart.part_name || 'Componente Demo',
-            machine_id: demoMaq.id,
-            machine_name: demoMaq.machine_name,
-            mold_id: demoMold?.id,
-            mold_name: demoMold?.mold_name || 'MOLDE-01',
-            cavities: demoMold?.cavities || 2,
-            quantity_planned: 5000,
-            status: 'PROGRAMADA',
-            estimated_hours: 8
-        });
-        renderWoCards();
-        cargarDatosDesdeWO(demoFolio);
-    }
 }
 
 function addOutputRow(){
