@@ -111,6 +111,7 @@ input:focus, select:focus, textarea:focus { border-color:var(--primary); box-sha
 .st-CALIDAD { background:rgba(245,158,11,0.16); color:#d97706; border:1px solid rgba(245,158,11,0.4); }
 .st-RETRABAJO { background:rgba(249,115,22,0.16); color:#ea580c; border:1px solid rgba(249,115,22,0.4); }
 .st-ASIGNADO { background:rgba(37,99,235,0.14); color:#2563eb; border:1px solid rgba(37,99,235,0.35); }
+.st-SCRAP { background:rgba(239,68,68,0.16); color:#dc2626; border:1px solid rgba(239,68,68,0.4); }
 
 .info-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-top:12px; background:var(--card); padding:12px; border-radius:10px; border:1px solid var(--border); }
 .info-block { display:flex; flex-direction:column; }
@@ -292,6 +293,10 @@ tr:hover { background:rgba(37,99,235,0.03); }
           <div class="kpi-title" id="kpiTxtAsig">🔵 ASIGNADO A EMBARQUE</div>
           <div class="kpi-val" id="kpiValAsig" style="color:var(--primary);">0</div>
         </div>
+        <div class="kpi-card" id="kpi-SCRAP" style="border-left-color:var(--danger);" onclick="filtrarPorKPI('SCRAP')">
+          <div class="kpi-title" id="kpiTxtScrap">🔴 EN SCRAP</div>
+          <div class="kpi-val" id="kpiValScrap" style="color:var(--danger);">0</div>
+        </div>
       </div>
 
       <!-- Barra de Sub-vista (Por Ubicación vs Consolidado por Área) y Excel -->
@@ -341,6 +346,7 @@ tr:hover { background:rgba(37,99,235,0.03); }
               <option value="CALIDAD">🟡 CUARENTENA / CALIDAD</option>
               <option value="RETRABAJO">🟠 EN RETRABAJO</option>
               <option value="ASIGNADO">🔵 ASIGNADO A EMBARQUE</option>
+              <option value="SCRAP">🔴 EN SCRAP</option>
             </select>
           </div>
           <div>
@@ -644,6 +650,17 @@ async function cargarMapaEstatus() {
 }
 
 function obtenerInfoEstatusItem(item) {
+  const areaUp = String(item.area || '').toUpperCase();
+  const locUp = String(item.location || '').toUpperCase();
+  if (areaUp.includes('CUARENTENA') || locUp.includes('CUARENTENA') || locUp.startsWith('CUA')) {
+    return { status: 'CALIDAD', oe: '', cli: '', motivo: 'Ubicado físicamente en Cuarentena (excluido de Planeación)' };
+  }
+  if (areaUp.includes('REWORK') || areaUp.includes('RETRABAJO') || locUp.includes('REWORK') || locUp.includes('RETRABAJO') || locUp.startsWith('RWK')) {
+    return { status: 'RETRABAJO', oe: '', cli: '', motivo: 'Ubicado físicamente en Rework (excluido de Planeación)' };
+  }
+  if (areaUp.includes('SCRAP') || locUp.includes('SCRAP') || locUp.startsWith('SCR')) {
+    return { status: 'SCRAP', oe: '', cli: '', motivo: 'Ubicado en Scrap (excluido de Planeación)' };
+  }
   const loc = item.location || 'SIN UBICACION';
   const cont = item.container_code || 'SIN CONTENEDOR';
   const lot = item.lot_number || 'S/L';
@@ -663,6 +680,7 @@ function renderPillEstatus(stInfo) {
   if (st === 'CALIDAD') return `<span class="st-pill st-CALIDAD"><i class="fas fa-exclamation-triangle"></i> CUARENTENA / CALIDAD</span>`;
   if (st === 'RETRABAJO') return `<span class="st-pill st-RETRABAJO"><i class="fas fa-tools"></i> EN RETRABAJO</span>`;
   if (st === 'ASIGNADO') return `<span class="st-pill st-ASIGNADO"><i class="fas fa-truck"></i> ASIGNADO ${stInfo.oe ? '(' + stInfo.oe + ')' : ''}</span>`;
+  if (st === 'SCRAP') return `<span class="st-pill st-SCRAP"><i class="fas fa-trash-alt"></i> SCRAP</span>`;
   return `<span class="st-pill st-DISPONIBLE"><i class="fas fa-check-circle"></i> DISPONIBLE (HÁBIL)</span>`;
 }
 
@@ -797,11 +815,15 @@ async function buscarEstrategiaFIFO(partId, partNumber, partDesc) {
   ultimoInventarioBuscado = inventario;
   
   const totalFisico = inventario.reduce((acc, r) => acc + (Number(r.quantity) || 0), 0);
+  const totalHabil = inventario.reduce((acc, r) => {
+    const st = obtenerInfoEstatusItem(r).status;
+    return acc + ((st === 'CALIDAD' || st === 'RETRABAJO' || st === 'SCRAP') ? 0 : (Number(r.quantity) || 0));
+  }, 0);
 
   divResultados.innerHTML = `
     <div class="results-header">
       <div>
-        <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:800;">Ruta FIFO Sugerida (${inventario.length} lotes • Total: ${totalFisico.toLocaleString()} pzas):</span>
+        <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:800;">Ruta FIFO Sugerida (${inventario.length} lotes • <span style="color:var(--success);">Hábil Embarque: ${totalHabil.toLocaleString()} pzas</span> • Físico Total: ${totalFisico.toLocaleString()} pzas):</span>
       </div>
       <button class="btn-excel" onclick="descargarExcel()"><i class="fas fa-file-excel"></i> Descargar Excel</button>
     </div>
@@ -813,7 +835,7 @@ async function buscarEstrategiaFIFO(partId, partNumber, partDesc) {
     item.part_number = partNumber;
     item.part_name = descripcionFinal;
     const stInfo = obtenerInfoEstatusItem(item);
-    const esBloqueado = (stInfo.status === 'CALIDAD' || stInfo.status === 'RETRABAJO');
+    const esBloqueado = (stInfo.status === 'CALIDAD' || stInfo.status === 'RETRABAJO' || stInfo.status === 'SCRAP');
 
     let esPrimero = false;
     if (!esBloqueado && !primerFifoHabilAsignado) {
@@ -1052,13 +1074,14 @@ async function cargarInventarioTorre() {
 }
 
 function actualizarKPIsTorre() {
-  let tot = 0, disp = 0, cal = 0, ret = 0, asig = 0;
+  let tot = 0, disp = 0, cal = 0, ret = 0, asig = 0, scr = 0;
   inventarioTorreAll.forEach(r => {
     const q = Number(r.quantity) || 0;
     tot += q;
     if (r.status_stock === 'CALIDAD') cal += q;
     else if (r.status_stock === 'RETRABAJO') ret += q;
     else if (r.status_stock === 'ASIGNADO') asig += q;
+    else if (r.status_stock === 'SCRAP') scr += q;
     else disp += q;
   });
   document.getElementById('kpiValTotal').innerText = tot.toLocaleString();
@@ -1066,6 +1089,8 @@ function actualizarKPIsTorre() {
   document.getElementById('kpiValCal').innerText = cal.toLocaleString();
   document.getElementById('kpiValRet').innerText = ret.toLocaleString();
   document.getElementById('kpiValAsig').innerText = asig.toLocaleString();
+  const elScr = document.getElementById('kpiValScrap');
+  if (elScr) elScr.innerText = scr.toLocaleString();
 }
 
 function filtrarPorKPI(estatus) {
@@ -1174,6 +1199,7 @@ function renderizarTablaTorre() {
         <th style="text-align:right;">🟡 Cuarentena</th>
         <th style="text-align:right;">🟠 Retrabajo</th>
         <th style="text-align:right;">🔵 Asignado</th>
+        <th style="text-align:right;">🔴 Scrap</th>
         <th style="text-align:right;">📦 Total Físico</th>
       </tr>
     `;
@@ -1181,18 +1207,19 @@ function renderizarTablaTorre() {
     filtrados.forEach(r => {
       const k = `${r.part_number}||${r.area || 'N/A'}`;
       if (!mapCons[k]) {
-        mapCons[k] = { part_number: r.part_number, part_name: r.part_name || '', project: r.project || '-', area: r.area || 'N/A', disp: 0, cal: 0, ret: 0, asig: 0, total: 0 };
+        mapCons[k] = { part_number: r.part_number, part_name: r.part_name || '', project: r.project || '-', area: r.area || 'N/A', disp: 0, cal: 0, ret: 0, asig: 0, scrap: 0, total: 0 };
       }
       const q = Number(r.quantity) || 0;
       mapCons[k].total += q;
       if (r.status_stock === 'CALIDAD') mapCons[k].cal += q;
       else if (r.status_stock === 'RETRABAJO') mapCons[k].ret += q;
       else if (r.status_stock === 'ASIGNADO') mapCons[k].asig += q;
+      else if (r.status_stock === 'SCRAP') mapCons[k].scrap += q;
       else mapCons[k].disp += q;
     });
     const listCons = Object.values(mapCons);
     if (!listCons.length) {
-      tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:25px; color:var(--text-secondary);">Sin resultados consolidados.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:25px; color:var(--text-secondary);">Sin resultados consolidados.</td></tr>`;
       return;
     }
     tbody.innerHTML = listCons.map(c => `
@@ -1205,6 +1232,7 @@ function renderizarTablaTorre() {
         <td style="text-align:right; color:var(--warning); font-weight:800;">${c.cal.toLocaleString()}</td>
         <td style="text-align:right; color:var(--orange); font-weight:800;">${c.ret.toLocaleString()}</td>
         <td style="text-align:right; color:var(--primary); font-weight:800;">${c.asig.toLocaleString()}</td>
+        <td style="text-align:right; color:var(--danger); font-weight:800;">${c.scrap.toLocaleString()}</td>
         <td style="text-align:right; font-weight:900; font-size:13px;">${c.total.toLocaleString()}</td>
       </tr>
     `).join('');
@@ -1214,12 +1242,24 @@ function renderizarTablaTorre() {
 // =========================================================================
 // MODAL DE ESTATUS Y ASIGNACIÓN DE EMBARQUE
 // =========================================================================
+function esUbicacionRestringida(item) {
+  const areaUp = String(item.area || '').toUpperCase();
+  const locUp = String(item.location || '').toUpperCase();
+  return areaUp.includes('CUARENTENA') || locUp.includes('CUARENTENA') || locUp.startsWith('CUA')
+      || areaUp.includes('REWORK') || areaUp.includes('RETRABAJO') || locUp.includes('REWORK') || locUp.includes('RETRABAJO') || locUp.startsWith('RWK')
+      || areaUp.includes('SCRAP') || locUp.includes('SCRAP') || locUp.startsWith('SCR');
+}
+
 function abrirModalEstatus(itemEncoded) {
   if (!currentUser) {
     alert("🔒 CANDADO DE SEGURIDAD: Debes iniciar sesión para cambiar el estatus de calidad/cuarentena o asignar órdenes de embarque.");
     return;
   }
   const item = JSON.parse(decodeURIComponent(itemEncoded));
+  if (esUbicacionRestringida(item)) {
+    alert(`🚫 UBICACIÓN RESTRINGIDA (${item.area || item.location}):\n\nTodo material en CUARENTENA, REWORK o SCRAP es inventario no disponible para Planeación ni Embarques.\n\n• Para liberarlo a HÁBIL o embarcarlo, primero transfiérelo físicamente a una ubicación normal en WMS Operaciones (3. REUBICAR).\n• Si es Scrap definitivo, dalo de baja en 4. AJUSTES (-).`);
+    return;
+  }
   itemSeleccionadoModal = item;
   const stInfo = obtenerInfoEstatusItem(item);
 

@@ -108,7 +108,7 @@ th{font-size:11px;text-transform:uppercase;color:var(--muted);background:var(--t
 
   <div class="banner">
     <span><i class="fas fa-shield-check" style="color:var(--primary)"></i> <strong>Regla Automotriz KRAEM:</strong> <code>PEDIDO_FIRME</code> genera necesidad de Orden de Producción (APS/WO); <code>FORECAST</code> proyecta compra de resinas y componentes en MRP sin ocupar prensas hasta pasar a Firme.</span>
-    <span id="dataStatus" class="badge b-info">Conectando a Supabase...</span>
+    <span id="dataStatus" class="badge b-info">Sincronizando...</span>
   </div>
 
   <div class="kpi-strip">
@@ -434,7 +434,7 @@ async function init(){
     const [partsData, bomData, rStock, rWo, rPack, rLocs, rCli, rPo] = await Promise.all([
       cargarPartesCanonicas(),
       window.fetchAllRows ? window.fetchAllRows('bom_structures', { filter: q => q.neq('is_active', false), orderBy: 'id' }) : client.from('bom_structures').select('*').neq('is_active', false).then(r => r.data || []),
-      window.fetchAllRows ? window.fetchAllRows('v_inventory_by_location', { select: 'part_id, quantity', orderBy: 'part_id', filter: q => q.gt('quantity', 0) }) : client.from('v_inventory_by_location').select('part_id, quantity').gt('quantity', 0).then(r => r.data || []),
+      window.fetchAllRows ? window.fetchAllRows('v_inventory_disponible_planeacion', { select: 'part_id, quantity', orderBy: 'part_id', filter: q => q.gt('quantity', 0) }) : client.from('v_inventory_disponible_planeacion').select('part_id, quantity').gt('quantity', 0).then(r => r.data || []),
       client.from('production_orders').select('id, requerimiento_id, folio, part_id, quantity_planned, status, kitting_status, due_date').in('status', ['PROGRAMADA', 'planned', 'EN_PROCESO']),
       window.fetchAllRows ? window.fetchAllRows('empaques_partes', { select: 'part_id, standard_pack, es_empaque_primario, active', filter: q => q.neq('active', false), orderBy: 'id' }) : client.from('empaques_partes').select('part_id, standard_pack, es_empaque_primario, active').neq('active', false).then(r => r.data || []),
       client.from('locations').select('id, location_code'),
@@ -485,12 +485,12 @@ async function init(){
     await cargarRequerimientosDB();
 
     const st = document.getElementById('dataStatus');
-    st.textContent = `BD En Vivo: ${ptParts.length} PT/Sub · ${boms.length} BOM · ${demands.length} reqs`;
+    st.textContent = `En línea · ${ptParts.length} PT/Sub · ${demands.length} reqs`;
     st.className = 'badge b-ok';
   } catch (e) {
     console.error('Init MRP error:', e);
     const st = document.getElementById('dataStatus');
-    st.textContent = 'Error cargando Supabase: ' + (e.message || e);
+    st.textContent = 'Error de conexión';
     st.className = 'badge b-bad';
   }
 
@@ -704,12 +704,12 @@ async function confirmarImportExcel(replaceOpenForecast){
   for (let i = 0; i < pendingExcelRows.length; i += 200) {
     const chunk = pendingExcelRows.slice(i, i + 200);
     const { error } = await client.from('requerimientos').insert(chunk);
-    if (error) return alert('Error importando lote a Supabase: ' + error.message);
+    if (error) return alert('Error al importar el lote: ' + error.message);
   }
 
   const count = pendingExcelRows.length;
   pendingExcelRows = [];
-  document.getElementById('excelPreviewBox').innerHTML = `<span class="badge b-ok"><i class="fas fa-check"></i> ${count} requerimientos guardados en public.requerimientos.</span>`;
+  document.getElementById('excelPreviewBox').innerHTML = `<span class="badge b-ok"><i class="fas fa-check"></i> ${count} requerimientos importados correctamente.</span>`;
   await cargarRequerimientosDB();
   render();
 }

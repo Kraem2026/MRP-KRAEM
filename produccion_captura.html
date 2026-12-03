@@ -686,13 +686,19 @@ button{
 
     <!-- VISTA 2: CORRIDAS ACTIVAS & CIERRE DE TURNO -->
     <div id="viewCorridasActivas" style="display:none">
+        <!-- ALERTA DE CERO PIEZAS EN WIP DE MÁQUINAS PARADAS -->
+        <div id="wipPendienteBanner" style="margin-bottom:14px;"></div>
+
         <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
                 <div>
-                    <h2 style="margin:0"><i class="fas fa-bolt" style="color:#22c55e"></i> Máquinas Inyectando Actualmente</h2>
-                    <small style="color:var(--muted)">Monitoreo en vivo de turnos en proceso y registro de cierre con entrega a WMS</small>
+                    <h2 style="margin:0"><i class="fas fa-bolt" style="color:#22c55e"></i> Máquinas Inyectando Actualmente (MES en Vivo)</h2>
+                    <small style="color:var(--muted)">Doble reloj (Turno vs Activo), Paros/Ajustes, Scrap al instante, Pull de Materialista y Cierre OEE</small>
                 </div>
-                <button class="btn btn-secondary" onclick="cargarCorridasActivas()"><i class="fas fa-rotate"></i> Actualizar</button>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <a href="wms_operaciones.html?modo=TRANSFERENCIA" class="btn btn-primary btn-sm" style="text-decoration:none;"><i class="fas fa-dolly"></i> Pull Materialista (WMS)</a>
+                    <button class="btn btn-secondary btn-sm" onclick="cargarCorridasActivas()"><i class="fas fa-rotate"></i> Actualizar</button>
+                </div>
             </div>
             <div id="activasContainer">
                 <div style="text-align:center;padding:30px;color:var(--muted)"><i class="fas fa-spinner fa-spin"></i> Cargando corridas activas...</div>
@@ -735,58 +741,113 @@ button{
 
 </div>
 
+<!-- MODAL PARO DE LÍNEA / TIEMPO DE AJUSTE (DOBLE RELOJ MES) -->
+<div class="modal no-print" id="modalParoMes" onclick="if(event.target===this)cerrarModalParoMes()">
+    <div class="modal-card" style="max-width:480px; border-top:5px solid var(--warning);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h3 style="margin:0;color:var(--warning);"><i class="fas fa-pause-circle"></i> Registrar Paro / Ajuste de Máquina</h3>
+            <button class="btn btn-sm btn-secondary" onclick="cerrarModalParoMes()"><i class="fas fa-times"></i></button>
+        </div>
+        <div id="paroMesInfo" style="background:rgba(217,119,6,0.08);border:1px solid rgba(217,119,6,0.3);padding:10px 12px;border-radius:10px;font-size:12.5px;margin-bottom:14px;"></div>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+            <div>
+                <label>Categoría del Paro *</label>
+                <select id="paroMesCategoria" style="font-weight:700;">
+                    <option value="AJUSTE_SMED">🔧 Tiempo de Ajuste / Setup / Cambio de Molde (SMED)</option>
+                    <option value="PARO_NO_PLANEADO">🔴 Paro No Planeado (Falla / Falta Material / Calidad)</option>
+                </select>
+            </div>
+            <div>
+                <label>Motivo Oficial de Paro (Catálogo Planta) *</label>
+                <select id="paroMesMotivo" style="font-weight:700;"></select>
+            </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;">
+            <button class="btn btn-secondary" onclick="cerrarModalParoMes()">Cancelar</button>
+            <button class="btn btn-warning" style="background:var(--warning);color:#000;font-weight:800;" onclick="confirmarInicioParoMes()">
+                <i class="fas fa-pause"></i> Pausar Reloj Activo
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL CAPTURA RÁPIDA DE SCRAP EN VIVO (CONECTADO A public.defects) -->
+<div class="modal no-print" id="modalScrapMes" onclick="if(event.target===this)cerrarModalScrapMes()">
+    <div class="modal-card" style="max-width:480px; border-top:5px solid var(--danger);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+            <h3 style="margin:0;color:var(--danger);"><i class="fas fa-ban"></i> Registrar Scrap en Vivo (Por Defecto)</h3>
+            <button class="btn btn-sm btn-secondary" onclick="cerrarModalScrapMes()"><i class="fas fa-times"></i></button>
+        </div>
+        <div id="scrapMesInfo" style="background:rgba(220,38,38,0.08);border:1px solid rgba(220,38,38,0.3);padding:10px 12px;border-radius:10px;font-size:12.5px;margin-bottom:14px;"></div>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+            <div>
+                <label>Defecto de Calidad (public.defects) *</label>
+                <select id="scrapMesDefecto" style="font-weight:700;"></select>
+            </div>
+            <div>
+                <label>Cantidad de Piezas Scrap *</label>
+                <div style="display:flex;gap:6px;margin-bottom:8px;">
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="setScrapQuickQty(1)">+1</button>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="setScrapQuickQty(2)">+2</button>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="setScrapQuickQty(5)">+5</button>
+                    <button type="button" class="btn btn-sm btn-secondary" onclick="setScrapQuickQty(10)">+10</button>
+                </div>
+                <input type="number" id="scrapMesQty" value="1" min="1" style="font-size:16px;font-weight:900;border-color:var(--danger);">
+            </div>
+        </div>
+        <div style="font-size:11.5px;color:var(--muted);margin-top:10px;">
+            <i class="fas fa-info-circle"></i> Se acumula en vivo para OEE/Pareto y al cerrar el turno se transfiere automáticamente a <b>Scrap (SCR-01)</b> agrupado por defecto.
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
+            <button class="btn btn-secondary" onclick="cerrarModalScrapMes()">Cancelar</button>
+            <button class="btn btn-danger" onclick="confirmarScrapMes()">
+                <i class="fas fa-plus-circle"></i> Guardar Scrap
+            </button>
+        </div>
+    </div>
+</div>
+
 <!-- MODAL DE CIERRE DE CORRIDA & ENTREGA A WMS -->
 <div class="modal no-print" id="modalCierre" onclick="if(event.target===this)cerrarModalCierre()">
     <div class="modal-card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;border-bottom:1px solid var(--border);padding-bottom:10px">
             <div>
-                <h3 style="margin:0"><i class="fas fa-flag-checkered" style="color:var(--danger)"></i> Cierre de Corrida & Ingreso a WMS</h3>
-                <small style="color:var(--muted)">Finaliza el turno, calcula OEE y genera la entrada de inventario de Producto Terminado</small>
+                <h3 style="margin:0"><i class="fas fa-flag-checkered" style="color:var(--danger)"></i> Cierre de Corrida, OEE y Envío Automático de Scrap</h3>
+                <small style="color:var(--muted)">Concilia el turno: suma Pulls de Materialista + remanente WIP y envía Scrap agrupado por defecto a SCR-01</small>
             </div>
             <button class="btn btn-sm btn-secondary" onclick="cerrarModalCierre()"><i class="fas fa-times"></i></button>
         </div>
 
-        <div id="cierreResumenBox" style="background:rgba(37,99,235,0.06);border:1px solid rgba(37,99,235,0.2);padding:12px;border-radius:10px;margin-bottom:16px;font-size:13px">
-            <!-- Resumen dinámico de la corrida -->
-        </div>
+        <div id="cierreResumenBox" style="background:rgba(37,99,235,0.06);border:1px solid rgba(37,99,235,0.2);padding:12px;border-radius:10px;margin-bottom:12px;font-size:12.5px;line-height:1.55;"></div>
+        <div id="cierreScrapAutoBox" style="display:none;background:rgba(220,38,38,0.07);border:1px solid rgba(220,38,38,0.3);padding:10px 12px;border-radius:10px;margin-bottom:14px;font-size:12px;"></div>
 
         <div class="grid">
             <div style="grid-column:span 2">
-                <label style="color:var(--success);font-weight:900;">Piezas Buenas Producidas (PT Conforme) *</label>
-                <input type="number" id="c_good_pieces" placeholder="Ej. 1200" style="font-size:17px;font-weight:900;border-color:var(--success);background:rgba(22,163,74,0.05)" min="1">
+                <label style="color:var(--success);font-weight:900;">Piezas Buenas Remanentes en Mesa / WIP (0 si el Materialista ya recogió todo) *</label>
+                <input type="number" id="c_good_pieces" placeholder="Ej. 0 o remanente (ej. 32)" style="font-size:17px;font-weight:900;border-color:var(--success);background:rgba(22,163,74,0.05)" min="0" value="0">
             </div>
 
             <div>
-                <label style="color:var(--danger);font-weight:800;">Piezas Scrap / Defectos</label>
-                <input type="number" id="c_scrap_pieces" value="0" min="0" placeholder="Ej. 15">
+                <label style="color:var(--danger);font-weight:800;">Scrap Total Capturado en Turno</label>
+                <input type="number" id="c_scrap_pieces" value="0" min="0" readonly style="background:rgba(220,38,38,0.06);font-weight:800;">
             </div>
 
             <div>
-                <label style="color:var(--warning);font-weight:800;">Minutos de Paro Totales</label>
-                <input type="number" id="c_downtime_minutes" value="0" min="0" placeholder="Ej. 25">
+                <label style="color:var(--warning);font-weight:800;">Minutos de Paro Totales (Reloj)</label>
+                <input type="number" id="c_downtime_minutes" value="0" min="0" readonly style="background:rgba(217,119,6,0.06);font-weight:800;">
             </div>
 
-            <div style="grid-column:span 2">
-                <label>Motivo Principal de Paro (si hubo)</label>
-                <select id="c_motivo_paro">
-                    <option value="Sin Paro Relevante">Sin Paro Relevante (Producción Continua)</option>
-                    <option value="Ajuste de Parámetros de Inyección">Ajuste de Parámetros de Inyección</option>
-                    <option value="Cambio / Purga de Resina o Color">Cambio / Purga de Resina o Color</option>
-                    <option value="Falla Mecánica de Molde">Falla Mecánica de Molde</option>
-                    <option value="Falla Eléctrica / Hidráulica Máquina">Falla Eléctrica / Hidráulica Máquina</option>
-                    <option value="Falta de Materia Prima / Insertos">Falta de Materia Prima / Insertos</option>
-                    <option value="Comida / Relevo de Turno">Comida / Relevo de Turno</option>
-                    <option value="Inspección de Calidad">Inspección de Calidad</option>
-                </select>
+            <div style="grid-column:span 2; display:none;">
+                <select id="c_motivo_paro"><option value="Registrado por reloj MES">Registrado por reloj MES</option></select>
             </div>
 
             <div>
                 <label>Lote de Producto Terminado (FIFO) *</label>
-                <input type="text" id="c_lot_number" style="font-weight:800;text-transform:uppercase" placeholder="Ej. 20261125-T1">
+                <input type="text" id="c_lot_number" style="font-weight:800;text-transform:uppercase" placeholder="Ej. 20261203">
             </div>
 
             <div>
-                <label>Ubicación Destino en Almacén WMS *</label>
+                <label>Ubicación WIP del Remanente *</label>
                 <select id="c_location_id"></select>
             </div>
 
@@ -798,7 +859,7 @@ button{
 
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;border-top:1px solid var(--border);padding-top:14px">
             <button class="btn btn-secondary" onclick="cerrarModalCierre()">Cancelar</button>
-            <button class="btn btn-danger" onclick="confirmarCierreCorrida()"><i class="fas fa-check-circle"></i> Confirmar Cierre & Ingresar a WMS</button>
+            <button class="btn btn-danger" onclick="confirmarCierreCorrida()"><i class="fas fa-check-circle"></i> Confirmar Cierre, OEE y Scrap Automático</button>
         </div>
     </div>
 </div>
@@ -867,6 +928,13 @@ let procesos = [];
 let partRoutings = [];
 let checklistExecutions = [];
 let selectedLoadedWo = null;
+let mesDefects = [];
+let mesParosCat = [];
+let runDefectsMap = {};
+let runParosMap = {};
+let mesTickerId = null;
+let currentParoRunId = null;
+let currentScrapRunId = null;
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -893,13 +961,24 @@ async function init(){
             }
         } catch (_) {}
 
-        // 3. Cargar Máquinas (Fuente única mes_machines unificada por id con fallback a machines)
+        // 3. Cargar Máquinas (Fuente única mes_machines; mapear area_general_id -> public.areas.id real)
+        const areaLs = areas.find(a => /LS\b/i.test(a.area_name || ''));
+        const areaNis = areas.find(a => /NISSEI/i.test(a.area_name || ''));
+        const areaHdl = areas.find(a => /HDL/i.test(a.area_name || ''));
+        const resolverAreaWmsDeMaquina = (m) => {
+            const code = String(m.machine_code || m.machine_name || '').toUpperCase();
+            if (code.startsWith('LS') || Number(m.area_general_id) === 1) return areaLs ? areaLs.id : 2;
+            if (code.startsWith('NIS') || Number(m.area_general_id) === 2) return areaNis ? areaNis.id : 1;
+            if (code.startsWith('HDL') || Number(m.area_general_id) === 3) return areaHdl ? areaHdl.id : 12;
+            return m.area_id || null;
+        };
+
         const mesData = (await client.from('mes_machines').select('*').order('machine_code')).data || [];
         let rawMachines = mesData.filter(m => m.active !== false).map(m => ({
             id: m.id,
             machine_code: m.machine_code,
             machine_name: m.machine_code ? `${m.machine_code} - ${m.machine_name || ''}` : (m.machine_name || ('MAQ-' + m.id)),
-            area_id: m.area_general_id || m.area_id,
+            area_id: resolverAreaWmsDeMaquina(m),
             area_general_id: m.area_general_id,
             status: m.status || 'AVAILABLE'
         }));
@@ -945,21 +1024,30 @@ async function init(){
         const { data: employeesData } = await client.from('rh_empleados').select('id,nombre_completo').order('nombre_completo');
         employees = employeesData || [];
 
-        // 7. Cargar Ubicaciones WMS
-        locations = window.fetchAllRows 
-            ? await window.fetchAllRows('locations', { select: 'id,location_code,location_name,type', filter: q => q.eq('active', true), orderBy: 'location_code' })
-            : ((await client.from('locations').select('id,location_code,location_name,type').eq('active', true).limit(500)).data || []);
-
-        if (!locations.length) {
-            locations = [
-                { id: 10, location_code: 'ALM-PT-01', location_name: 'Almacén Producto Terminado' },
-                { id: 11, location_code: 'CARRO-PT-01', location_name: 'Carrito Móvil PT' },
-                { id: 12, location_code: 'ANDEN-EMBARQUE', location_name: 'Andén de Salida' }
-            ];
-        }
+        // 7. Cargar Ubicaciones WMS (fijas + MAQxx-WIP) + Catálogos de Defectos y Paros
+        const rawLocs = window.fetchAllRows
+            ? await window.fetchAllRows('locations', { select: 'id,location_code,location_name,type,area_id,active', orderBy: 'location_code' })
+            : ((await client.from('locations').select('id,location_code,location_name,type,area_id,active').limit(1000)).data || []);
+        locations = (rawLocs || []).filter(l => l.active !== false && l.type !== 'Móvil' && l.type !== 'Contenedor');
 
         const locOpts = locations.map(l => `<option value="${l.id}">${esc(l.location_code)} (${esc(l.location_name || l.type || '')})</option>`).join('');
         document.getElementById('c_location_id').innerHTML = locOpts;
+
+        try {
+            const { data: defs } = await client.from('defects').select('id,Defect_name,categoria,activo').order('Defect_name');
+            mesDefects = (defs || []).filter(d => d.activo !== false && d.Defect_name);
+            document.getElementById('scrapMesDefecto').innerHTML =
+                '<option value="">-- Selecciona el defecto --</option>' +
+                mesDefects.map(d => `<option value="${d.id}" data-name="${esc(d.Defect_name)}">${esc(d.Defect_name)}${d.categoria ? ' (' + esc(d.categoria) + ')' : ''}</option>`).join('');
+        } catch (e) { console.warn('Error cargando defects:', e); }
+
+        try {
+            const { data: parosData } = await client.from('paro').select('id,paro').order('id');
+            mesParosCat = parosData || [];
+            document.getElementById('paroMesMotivo').innerHTML =
+                mesParosCat.map(p => `<option value="${p.id}" data-name="${esc(p.paro)}">${esc(p.paro)}</option>`).join('') ||
+                '<option value="0" data-name="Paro Operativo">Paro Operativo</option>';
+        } catch (e) { console.warn('Error cargando paro:', e); }
 
         // 8. Cargar WOs Programadas y poblar el panel de autollenado
         await cargarWOsProgramadas();
@@ -1009,7 +1097,7 @@ function renderMachines(){
 
     let filtered = machines;
     if(area_id){
-        filtered = machines.filter(m => String(m.area_id) === String(area_id) || String(m.area_general_id) === String(area_id));
+        filtered = machines.filter(m => String(m.area_id) === String(area_id));
     }
 
     filtered.forEach(m => {
@@ -1501,7 +1589,62 @@ function addOperatorRow(){
     document.getElementById('operatorsContainer').appendChild(div);
 }
 
-/* ==================== ARRANQUE DE CORRIDA ==================== */
+/* ==================== ARRANQUE DE CORRIDA (MES ↔ MAQxx-WIP) ==================== */
+function fmtClockHMS(totalSec) {
+    const s = Math.max(0, Math.floor(totalSec || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(r).padStart(2,'0')}`;
+}
+
+function resolverWipLocDeMaquina(machineId) {
+    const maq = machines.find(m => String(m.id) === String(machineId));
+    if (!maq || !maq.machine_code) return null;
+    const targetCode = `${String(maq.machine_code).trim().toUpperCase()}-WIP`;
+    return locations.find(l => String(l.location_code || '').trim().toUpperCase() === targetCode) || null;
+}
+
+function calcularMetricasVivoRun(r, nowMs) {
+    const startMs = r.start_time ? new Date(r.start_time).getTime() : nowMs;
+    const totalSec = Math.max(1, Math.floor((nowMs - startMs) / 1000));
+    const paros = runParosMap[r.id] || [];
+    const paroAbierto = paros.find(p => !p.end_time) || null;
+    const extraPausedSec = (r.status === 'PAUSED' && r.paused_at)
+        ? Math.max(0, Math.floor((nowMs - new Date(r.paused_at).getTime()) / 1000))
+        : 0;
+    const closedPausedSec = Number(r.paused_seconds || 0);
+    const closedSetupSec = Number(r.setup_seconds || 0);
+    const extraSetupSec = (paroAbierto && paroAbierto.categoria === 'AJUSTE_SMED') ? extraPausedSec : 0;
+
+    const totalPausedSec = closedPausedSec + extraPausedSec;
+    const totalSetupSec = closedSetupSec + extraSetupSec;
+    const totalUnplannedSec = Math.max(0, totalPausedSec - totalSetupSec);
+    const activeSec = Math.max(0, totalSec - totalPausedSec);
+
+    const cycleSec = Number(r.cycle_time || 0);
+    const cavs = Number(r.cavities || 1);
+    const teorico = (cycleSec > 0) ? Math.floor(activeSec / cycleSec) * cavs : 0;
+
+    const defs = runDefectsMap[r.id] || [];
+    const scrapTotal = defs.reduce((s, d) => s + (Number(d.qty) || 0), 0);
+    const pulled = Number(r.pulled_good_pieces || 0);
+    const enMesaEst = Math.max(0, teorico - scrapTotal - pulled);
+
+    const dispPct = totalSec > 0 ? Math.min(100, Math.round((activeSec / totalSec) * 100)) : 100;
+    const buenasEst = Math.max(pulled, teorico - scrapTotal);
+    const totalProdEst = buenasEst + scrapTotal;
+    const calPct = totalProdEst > 0 ? Math.min(100, Math.round((buenasEst / totalProdEst) * 100)) : 100;
+    const perfPct = (teorico > 0 && totalProdEst > 0) ? Math.min(100, Math.round((totalProdEst / teorico) * 100)) : 100;
+    const oeePct = Math.round((dispPct / 100) * (perfPct / 100) * (calPct / 100) * 100);
+
+    return {
+        totalSec, activeSec, totalPausedSec, totalSetupSec, totalUnplannedSec,
+        teorico, scrapTotal, pulled, enMesaEst,
+        dispPct, perfPct, calPct, oeePct, paroAbierto, defs
+    };
+}
+
 async function startRun(){
     try{
         const machine_id = document.getElementById('machineSelect').value;
@@ -1527,8 +1670,15 @@ async function startRun(){
             return;
         }
 
+        const firstPartId = outputsRows[0].querySelector('.partSelect').value;
+        const firstPartObj = parts.find(p => String(p.id) === String(firstPartId));
+        const wipLoc = resolverWipLocDeMaquina(machine_id);
+        const nowIso = new Date().toISOString();
+
         const runPayload = {
             machine_id,
+            part_id: firstPartId ? Number(firstPartId) : null,
+            part_name: firstPartObj ? firstPartObj.part_number : null,
             mold_id: mold_id || null,
             shift,
             cycle_time,
@@ -1538,9 +1688,14 @@ async function startRun(){
             resin_color,
             purge_weight_g,
             runner_weight_g,
+            wip_location_id: wipLoc ? wipLoc.id : null,
+            pulled_good_pieces: 0,
+            paused_seconds: 0,
+            setup_seconds: 0,
+            orden_produccion_folio: opVal || null,
             status: 'RUNNING',
             comments: opVal ? `[ORDEN: ${opVal}]` : null,
-            start_time: new Date().toISOString()
+            start_time: nowIso
         };
 
         const { data: runData, error: runError } = await client
@@ -1552,53 +1707,56 @@ async function startRun(){
         if(runError) throw runError;
         const run_id = runData.id;
 
-        // Insertar Outputs de la Corrida
+        // Insertar Outputs de la Corrida (columna real: piece_weight)
         let outputsToInsert = [];
         outputsRows.forEach(row => {
             outputsToInsert.push({
                 run_id,
-                part_id: row.querySelector('.partSelect').value,
+                part_id: Number(row.querySelector('.partSelect').value),
                 side: row.querySelector('.sideSelect').value,
                 cavities: parseInt(row.querySelector('.cavitiesInput').value || 1),
-                piece_weight_g: parseFloat(row.querySelector('.pieceWeightInput').value || 0)
+                piece_weight: parseFloat(row.querySelector('.pieceWeightInput').value || 0)
             });
         });
 
         if(outputsToInsert.length){
-            await client.from('run_outputs').insert(outputsToInsert);
+            const { error: outErr } = await client.from('run_outputs').insert(outputsToInsert);
+            if (outErr) console.warn('run_outputs insert:', outErr.message);
         }
 
         // Insertar Operadores
         const operatorRows = document.querySelectorAll('.operator-row');
         let operatorsToInsert = [];
         operatorRows.forEach(row => {
-            operatorsToInsert.push({
-                run_id,
-                employee_id: row.querySelector('.employeeSelect').value,
-                role: row.querySelector('.roleSelect').value
-            });
+            const empId = row.querySelector('.employeeSelect').value;
+            if (empId) {
+                operatorsToInsert.push({
+                    run_id,
+                    employee_id: empId,
+                    role: row.querySelector('.roleSelect').value
+                });
+            }
         });
-
         if(operatorsToInsert.length){
-            await client.from('run_operators').insert(operatorsToInsert);
+            try { await client.from('run_operators').insert(operatorsToInsert); } catch (_) {}
         }
 
-        // Actualizar estado de la máquina a RUNNING
-        await client.from('machines').update({
+        // Actualizar mes_machines (fuente real de máquinas)
+        await client.from('mes_machines').update({
             status: 'RUNNING',
             current_run_id: run_id,
             current_mold_id: mold_id || null,
-            last_start_time: new Date().toISOString()
+            current_part_id: firstPartId ? Number(firstPartId) : null,
+            last_start_time: nowIso
         }).eq('id', machine_id);
 
-        // Si la corrida está vinculada a una Orden de Producción, actualizar estatus a EN_PROCESO
         if (selectedLoadedWo && selectedLoadedWo.id) {
             try {
                 await client.from('production_orders').update({ status: 'EN_PROCESO' }).eq('id', selectedLoadedWo.id);
             } catch (_) {}
         }
 
-        alert(`✅ ¡Corrida #${run_id} iniciada exitosamente!\nMáquina asignada en estatus RUNNING.`);
+        alert(`✅ ¡Corrida #RUN-${run_id} iniciada!\nUbicación WIP asignada: ${wipLoc ? wipLoc.location_code : 'Piso'}\nDoble reloj activo (Turno y Operación). El Materialista ya puede hacer Pull desde WMS.`);
         cambiarTab('ACTIVAS');
 
     }catch(err){
@@ -1607,24 +1765,60 @@ async function startRun(){
     }
 }
 
-/* ==================== CORRIDAS ACTIVAS & CIERRE ==================== */
+/* ==================== ALERTA CERO WIP EN PRENSAS PARADAS ==================== */
+async function cargarAlertaWipPendiente() {
+    const box = document.getElementById('wipPendienteBanner');
+    if (!box) return;
+    try {
+        const { data, error } = await client.from('v_mes_wip_pendiente').select('*');
+        if (error) { box.innerHTML = ''; return; }
+        const pend = data || [];
+        if (!pend.length) {
+            box.innerHTML = `
+                <div style="background:rgba(22,163,74,0.08);border:1px solid rgba(22,163,74,0.3);border-radius:12px;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;font-size:12.5px;">
+                    <span style="color:var(--success);font-weight:800;"><i class="fas fa-check-circle"></i> Control Cero WIP: Todas las prensas detenidas tienen 0 piezas pendientes en su ubicación WIP.</span>
+                </div>`;
+            return;
+        }
+        const rowsHtml = pend.map(p => `
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:1px dashed rgba(220,38,38,0.25);gap:8px;flex-wrap:wrap;">
+                <span><b>📍 ${esc(p.wip_location)}</b> (${esc(p.machine_name)}) · Parte: <b>${esc(p.part_number)}</b> · Lote: <code>${esc(p.lot_number || 'S/L')}</code></span>
+                <span style="font-weight:900;color:var(--danger);">${Number(p.quantity).toLocaleString()} pzs pendientes</span>
+            </div>
+        `).join('');
+        box.innerHTML = `
+            <div style="background:rgba(220,38,38,0.08);border:1.5px solid var(--danger);border-radius:12px;padding:12px 16px;font-size:12.5px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+                    <strong style="color:var(--danger);"><i class="fas fa-triangle-exclamation"></i> ALERTA WIP REMANENTE: ${pend.length} prensa(s) parada(s) aún tienen piezas sin retirar por Materialista</strong>
+                    <a href="wms_operaciones.html?modo=TRANSFERENCIA" class="btn btn-sm btn-danger" style="text-decoration:none;"><i class="fas fa-dolly"></i> Retirar en WMS (3. REUBICAR)</a>
+                </div>
+                ${rowsHtml}
+            </div>`;
+    } catch (e) { console.warn('cargarAlertaWipPendiente:', e); }
+}
+
+/* ==================== CORRIDAS ACTIVAS (DOBLE RELOJ + PAROS + SCRAP) ==================== */
 async function cargarCorridasActivas(){
     const cont = document.getElementById('activasContainer');
     cont.innerHTML = '<div style="text-align:center;padding:25px;color:var(--muted)"><i class="fas fa-spinner fa-spin"></i> Consultando corridas en ejecución...</div>';
+    cargarAlertaWipPendiente();
 
     try {
         const { data: runsData, error } = await client
             .from('runs')
             .select(`
-                id, machine_id, mold_id, shift, cycle_time, cavities,
-                resin_type, resin_lot, resin_color, start_time, status, comments
+                id, machine_id, part_id, part_name, mold_id, shift, cycle_time, cavities,
+                resin_type, resin_lot, resin_color, start_time, status, comments,
+                wip_location_id, pulled_good_pieces, paused_at, paused_seconds, setup_seconds, orden_produccion_folio
             `)
-            .eq('status', 'RUNNING')
+            .in('status', ['RUNNING', 'PAUSED'])
             .order('id', { ascending: false });
 
         if(error) throw error;
         activeRuns = runsData || [];
         document.getElementById('countActivas').textContent = activeRuns.length;
+
+        if (mesTickerId) { clearInterval(mesTickerId); mesTickerId = null; }
 
         if(!activeRuns.length){
             cont.innerHTML = `
@@ -1637,56 +1831,126 @@ async function cargarCorridasActivas(){
             return;
         }
 
-        // Cargar outputs de estas corridas
         const runIds = activeRuns.map(r => r.id);
-        const { data: allOutputs } = await client.from('run_outputs').select('run_id, part_id, cavities').in('run_id', runIds);
-        const outputsByRun = (allOutputs || []).reduce((acc, o) => {
+        const [resOuts, resDefs, resParos] = await Promise.all([
+            client.from('run_outputs').select('run_id, part_id, cavities').in('run_id', runIds),
+            client.from('run_defects').select('id, run_id, defect_id, defect_name, qty, created_at').in('run_id', runIds).order('id', { ascending: true }),
+            client.from('run_paros').select('id, run_id, paro_id, motivo_texto, categoria, start_time, end_time, minutos, duracion_segundos').in('run_id', runIds).order('id', { ascending: true })
+        ]);
+
+        const outputsByRun = (resOuts.data || []).reduce((acc, o) => {
             if(!acc[o.run_id]) acc[o.run_id] = [];
             acc[o.run_id].push(o);
             return acc;
         }, {});
+        runDefectsMap = (resDefs.data || []).reduce((acc, d) => {
+            if(!acc[d.run_id]) acc[d.run_id] = [];
+            acc[d.run_id].push(d);
+            return acc;
+        }, {});
+        runParosMap = (resParos.data || []).reduce((acc, p) => {
+            if(!acc[p.run_id]) acc[p.run_id] = [];
+            acc[p.run_id].push(p);
+            return acc;
+        }, {});
 
+        const nowMs = Date.now();
         cont.innerHTML = activeRuns.map(r => {
             const maq = machines.find(m => String(m.id) === String(r.machine_id));
-            const maqName = maq ? (maq.machine_name || ('MAQ-' + maq.id)) : `Máquina #${r.machine_id}`;
+            const maqCode = maq ? (maq.machine_code || ('MAQ-' + maq.id)) : `MAQ-${r.machine_id}`;
+            const maqName = maq ? (maq.machine_name || maqCode) : maqCode;
             const moldObj = molds.find(m => String(m.id) === String(r.mold_id));
             const moldName = moldObj ? (moldObj.mold_code || moldObj.name) : (r.mold_id ? `Molde #${r.mold_id}` : 'Sin molde');
-
-            const startDt = new Date(r.start_time);
-            const hrsTranscurridas = Math.max(0, (Date.now() - startDt.getTime()) / 3600000).toFixed(1);
+            const wipLocObj = locations.find(l => Number(l.id) === Number(r.wip_location_id)) || resolverWipLocDeMaquina(r.machine_id);
+            const wipCode = wipLocObj ? wipLocObj.location_code : `${maqCode}-WIP`;
 
             const outs = outputsByRun[r.id] || [];
-            const partsTxt = outs.map(o => {
-                const p = parts.find(x => String(x.id) === String(o.part_id));
-                return p ? `<strong>${esc(p.part_number)}</strong>` : `Parte #${o.part_id}`;
-            }).join(', ') || 'N/D';
+            const partsTxt = outs.length
+                ? outs.map(o => {
+                    const p = parts.find(x => String(x.id) === String(o.part_id));
+                    return p ? `<strong>${esc(p.part_number)}</strong>` : `Parte #${o.part_id}`;
+                  }).join(', ')
+                : `<strong>${esc(r.part_name || 'N/D')}</strong>`;
+
+            const m = calcularMetricasVivoRun(r, nowMs);
+            const esPausa = (r.status === 'PAUSED');
+
+            // Agrupar scrap por defecto para badges en vivo
+            const scrapAgrup = {};
+            m.defs.forEach(d => {
+                const nom = d.defect_name || (mesDefects.find(x => Number(x.id) === Number(d.defect_id))?.Defect_name) || `Defecto #${d.defect_id}`;
+                scrapAgrup[nom] = (scrapAgrup[nom] || 0) + (Number(d.qty) || 0);
+            });
+            const scrapBadges = Object.entries(scrapAgrup).map(([k, v]) =>
+                `<span style="background:rgba(220,38,38,0.12);color:var(--danger);border:1px solid rgba(220,38,38,0.3);padding:2px 7px;border-radius:6px;font-size:11px;font-weight:800;">🚫 ${esc(k)}: ${v}</span>`
+            ).join(' ');
 
             return `
-                <div class="active-run-card">
-                    <div>
-                        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-                            <span class="live-badge"><span class="live-dot"></span> EN CORRIDA</span>
-                            <span style="font-size:12px;color:var(--muted);font-weight:700">Folio: <strong>#RUN-${r.id}</strong></span>
-                            <span style="font-size:12px;color:var(--muted)">· Turno: <strong>${r.shift}</strong></span>
+                <div class="active-run-card" id="runCard-${r.id}" style="display:block;border-left:5px solid ${esPausa ? 'var(--warning)' : 'var(--success)'};margin-bottom:14px;">
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:12px;">
+                        <div>
+                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                                ${esPausa
+                                    ? `<span style="background:rgba(217,119,6,0.18);color:#b45309;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:900;"><i class="fas fa-pause-circle"></i> EN PARO: ${esc(m.paroAbierto?.motivo_texto || 'Detenida')}</span>`
+                                    : `<span class="live-badge"><span class="live-dot"></span> INYECTANDO</span>`}
+                                <span style="font-size:12px;color:var(--muted);font-weight:700">Folio: <strong>#RUN-${r.id}</strong></span>
+                                <span style="background:rgba(37,99,235,0.1);color:var(--primary);padding:2px 8px;border-radius:6px;font-size:11px;font-weight:800;">📍 ${esc(wipCode)}</span>
+                                <span style="font-size:12px;color:var(--muted)">Turno: <strong>${r.shift || 1}</strong></span>
+                            </div>
+                            <div style="font-size:17px;font-weight:900;margin-bottom:3px;">
+                                <i class="fas fa-industry" style="color:var(--primary)"></i> ${esc(maqName)} · <span style="color:var(--muted);font-size:13.5px">${esc(moldName)}</span>
+                            </div>
+                            <div style="font-size:12.5px;color:var(--text);">
+                                Parte: ${partsTxt} · Ciclo: <strong>${r.cycle_time || 0}s</strong> · Cavidades: <strong>${r.cavities || 1}</strong> · Resina: <code>${esc(r.resin_lot || 'S/L')}</code>
+                            </div>
                         </div>
-                        <div style="font-size:17px;font-weight:900;margin-bottom:4px">
-                            <i class="fas fa-industry" style="color:var(--primary)"></i> ${esc(maqName)} · <span style="color:var(--muted);font-size:14px">${esc(moldName)}</span>
-                        </div>
-                        <div style="font-size:12.5px;color:var(--text);margin-bottom:4px">
-                            Partes: ${partsTxt} · Ciclo: <strong>${r.cycle_time || 0}s</strong> · Cavidades: <strong>${r.cavities || 1}</strong>
-                        </div>
-                        <div style="font-size:11.5px;color:var(--muted)">
-                            Resina: <strong>${esc(r.resin_type || 'N/D')}</strong> (Lote: <code>${esc(r.resin_lot || 'S/L')}</code>) · Iniciada hace: <strong>${hrsTranscurridas} hrs</strong>
+
+                        <!-- BOTONES RÁPIDOS DE OPERADOR (0 ESCANEO DE CARRITOS) -->
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                            ${esPausa
+                                ? `<button class="btn btn-success btn-sm" onclick="reanudarCorridaMes(${r.id})" style="font-size:12.5px;padding:10px 14px;"><i class="fas fa-play"></i> Reanudar</button>`
+                                : `<button class="btn btn-sm" onclick="abrirModalParoMes(${r.id})" style="background:var(--warning);color:#000;font-weight:800;font-size:12.5px;padding:10px 14px;"><i class="fas fa-pause"></i> Paro / Ajuste</button>`}
+                            <button class="btn btn-sm" onclick="abrirModalScrapMes(${r.id})" style="background:rgba(220,38,38,0.12);color:var(--danger);border:1px solid rgba(220,38,38,0.4);font-weight:800;font-size:12.5px;padding:10px 14px;"><i class="fas fa-ban"></i> + Scrap</button>
+                            <a href="wms_operaciones.html?modo=PULL_MES" class="btn btn-sm" style="background:rgba(124,58,237,0.12);color:#7c3aed;border:1px solid rgba(124,58,237,0.4);font-weight:800;font-size:12.5px;padding:10px 12px;text-decoration:none;"><i class="fas fa-people-carry-box"></i> Pull WMS</a>
+                            <button class="btn btn-danger btn-sm" onclick="abrirModalCierre(${r.id})" style="font-size:12.5px;padding:10px 14px;"><i class="fas fa-flag-checkered"></i> Cerrar Turno</button>
                         </div>
                     </div>
-                    <div>
-                        <button class="btn btn-danger" onclick="abrirModalCierre(${r.id})" style="font-size:13.5px;padding:12px 18px">
-                            <i class="fas fa-flag-checkered"></i> Finalizar Corrida & Entregar WMS
-                        </button>
+
+                    <!-- DOBLE RELOJ + EFICIENCIA + PULL + SCRAP -->
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(145px, 1fr));gap:8px;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px;">
+                        <div>
+                            <div style="font-size:10px;font-weight:800;color:var(--muted);text-transform:uppercase;">⏱️ Reloj Turno (Total)</div>
+                            <div id="clkTot-${r.id}" style="font-size:16px;font-weight:900;font-family:monospace;">${fmtClockHMS(m.totalSec)}</div>
+                            <div style="font-size:10px;color:var(--muted);">Nunca se detiene</div>
+                        </div>
+                        <div>
+                            <div style="font-size:10px;font-weight:800;color:var(--success);text-transform:uppercase;">🟢 Operación Activa</div>
+                            <div id="clkAct-${r.id}" style="font-size:16px;font-weight:900;font-family:monospace;color:var(--success);">${fmtClockHMS(m.activeSec)}</div>
+                            <div id="clkEff-${r.id}" style="font-size:10px;font-weight:800;color:var(--primary);">Eficiencia: ${m.dispPct}%</div>
+                        </div>
+                        <div>
+                            <div style="font-size:10px;font-weight:800;color:var(--warning);text-transform:uppercase;">⏸️ Paros / Ajustes</div>
+                            <div id="clkParo-${r.id}" style="font-size:16px;font-weight:900;font-family:monospace;color:var(--warning);">${fmtClockHMS(m.totalPausedSec)}</div>
+                            <div id="clkParoDet-${r.id}" style="font-size:10px;color:var(--muted);">Ajuste: ${Math.round(m.totalSetupSec/60)}m · Falla: ${Math.round(m.totalUnplannedSec/60)}m</div>
+                        </div>
+                        <div>
+                            <div style="font-size:10px;font-weight:800;color:var(--primary);text-transform:uppercase;">🚚 Pull Materialista</div>
+                            <div style="font-size:16px;font-weight:900;color:var(--primary);">${m.pulled.toLocaleString()} pzs</div>
+                            <div id="clkTeo-${r.id}" style="font-size:10px;color:var(--muted);">Teór: ${m.teorico} · Mesa: ~${m.enMesaEst}</div>
+                        </div>
+                        <div>
+                            <div style="font-size:10px;font-weight:800;color:var(--danger);text-transform:uppercase;">🔴 Scrap Turno / OEE</div>
+                            <div style="font-size:16px;font-weight:900;color:var(--danger);">${m.scrapTotal.toLocaleString()} pzs</div>
+                            <div id="clkOee-${r.id}" style="font-size:10px;font-weight:800;color:var(--purple);">OEE Vivo: ${m.oeePct}%</div>
+                        </div>
                     </div>
+
+                    ${scrapBadges ? `<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;"><span style="font-size:11px;font-weight:800;color:var(--muted);">Defectos en vivo:</span> ${scrapBadges}</div>` : ''}
                 </div>
             `;
         }).join('');
+
+        iniciarTickerMes();
 
     } catch (e) {
         console.error(e);
@@ -1694,33 +1958,201 @@ async function cargarCorridasActivas(){
     }
 }
 
-/* ==================== MODAL DE CIERRE & ENTRADA WMS ==================== */
+function iniciarTickerMes() {
+    if (mesTickerId) clearInterval(mesTickerId);
+    mesTickerId = setInterval(() => {
+        const nowMs = Date.now();
+        activeRuns.forEach(r => {
+            const elTot = document.getElementById(`clkTot-${r.id}`);
+            if (!elTot) return;
+            const m = calcularMetricasVivoRun(r, nowMs);
+            elTot.textContent = fmtClockHMS(m.totalSec);
+            const elAct = document.getElementById(`clkAct-${r.id}`);
+            if (elAct) elAct.textContent = fmtClockHMS(m.activeSec);
+            const elEff = document.getElementById(`clkEff-${r.id}`);
+            if (elEff) elEff.textContent = `Eficiencia: ${m.dispPct}%`;
+            const elParo = document.getElementById(`clkParo-${r.id}`);
+            if (elParo) elParo.textContent = fmtClockHMS(m.totalPausedSec);
+            const elParoDet = document.getElementById(`clkParoDet-${r.id}`);
+            if (elParoDet) elParoDet.textContent = `Ajuste: ${Math.round(m.totalSetupSec/60)}m · Falla: ${Math.round(m.totalUnplannedSec/60)}m`;
+            const elTeo = document.getElementById(`clkTeo-${r.id}`);
+            if (elTeo) elTeo.textContent = `Teór: ${m.teorico} · Mesa: ~${m.enMesaEst}`;
+            const elOee = document.getElementById(`clkOee-${r.id}`);
+            if (elOee) elOee.textContent = `OEE Vivo: ${m.oeePct}%`;
+        });
+    }, 1000);
+}
+
+/* ==================== PAROS DE LÍNEA & REANUDACIÓN ==================== */
+function abrirModalParoMes(runId) {
+    currentParoRunId = runId;
+    const r = activeRuns.find(x => Number(x.id) === Number(runId));
+    const maq = machines.find(m => String(m.id) === String(r?.machine_id));
+    document.getElementById('paroMesInfo').innerHTML = `<b>Corrida #RUN-${runId}</b> · Prensa: <b>${esc(maq?.machine_name || 'MAQ')}</b><br>Al pausar, el <b>Reloj de Turno</b> seguirá corriendo y el <b>Reloj de Operación Activa</b> se detendrá.`;
+    document.getElementById('modalParoMes').style.display = 'flex';
+}
+function cerrarModalParoMes() {
+    document.getElementById('modalParoMes').style.display = 'none';
+    currentParoRunId = null;
+}
+
+async function confirmarInicioParoMes() {
+    if (!currentParoRunId) return;
+    const r = activeRuns.find(x => Number(x.id) === Number(currentParoRunId));
+    if (!r) return;
+    const cat = document.getElementById('paroMesCategoria').value;
+    const sel = document.getElementById('paroMesMotivo');
+    const paroId = parseInt(sel.value) || null;
+    const motivoTxt = (sel.options[sel.selectedIndex]?.getAttribute('data-name')) || sel.options[sel.selectedIndex]?.text || 'Paro Operativo';
+    const nowIso = new Date().toISOString();
+
+    try {
+        await client.from('run_paros').insert([{
+            run_id: r.id,
+            paro_id: paroId,
+            categoria: cat,
+            motivo_texto: motivoTxt,
+            start_time: nowIso,
+            minutos: 0,
+            duracion_segundos: 0
+        }]);
+        await client.from('runs').update({ status: 'PAUSED', paused_at: nowIso, updated_at: nowIso }).eq('id', r.id);
+        await client.from('mes_machines').update({ status: 'PAUSED', last_status_change: nowIso }).eq('id', r.machine_id);
+        cerrarModalParoMes();
+        cargarCorridasActivas();
+    } catch (e) {
+        alert("Error registrando paro: " + e.message);
+    }
+}
+
+async function reanudarCorridaMes(runId) {
+    const r = activeRuns.find(x => Number(x.id) === Number(runId));
+    if (!r) return;
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const pausedSecNow = r.paused_at ? Math.max(1, Math.floor((nowMs - new Date(r.paused_at).getTime()) / 1000)) : 0;
+    const paros = runParosMap[r.id] || [];
+    const paroAbierto = paros.find(p => !p.end_time);
+
+    try {
+        if (paroAbierto) {
+            await client.from('run_paros').update({
+                end_time: nowIso,
+                duracion_segundos: pausedSecNow,
+                minutos: Math.max(1, Math.round(pausedSecNow / 60))
+            }).eq('id', paroAbierto.id);
+        }
+        const newPausedTotal = Number(r.paused_seconds || 0) + pausedSecNow;
+        const newSetupTotal = Number(r.setup_seconds || 0) + ((paroAbierto && paroAbierto.categoria === 'AJUSTE_SMED') ? pausedSecNow : 0);
+
+        await client.from('runs').update({
+            status: 'RUNNING',
+            paused_at: null,
+            paused_seconds: newPausedTotal,
+            setup_seconds: newSetupTotal,
+            downtime_minutes: Math.round(newPausedTotal / 60),
+            updated_at: nowIso
+        }).eq('id', r.id);
+        await client.from('mes_machines').update({ status: 'RUNNING', last_status_change: nowIso }).eq('id', r.machine_id);
+        cargarCorridasActivas();
+    } catch (e) {
+        alert("Error al reanudar corrida: " + e.message);
+    }
+}
+
+/* ==================== CAPTURA RÁPIDA DE SCRAP EN VIVO ==================== */
+function abrirModalScrapMes(runId) {
+    currentScrapRunId = runId;
+    const r = activeRuns.find(x => Number(x.id) === Number(runId));
+    const maq = machines.find(m => String(m.id) === String(r?.machine_id));
+    document.getElementById('scrapMesInfo').innerHTML = `<b>Corrida #RUN-${runId}</b> · Prensa: <b>${esc(maq?.machine_name || 'MAQ')}</b> · Parte: <b>${esc(r?.part_name || '')}</b>`;
+    document.getElementById('scrapMesDefecto').value = '';
+    document.getElementById('scrapMesQty').value = 1;
+    document.getElementById('modalScrapMes').style.display = 'flex';
+}
+function cerrarModalScrapMes() {
+    document.getElementById('modalScrapMes').style.display = 'none';
+    currentScrapRunId = null;
+}
+function setScrapQuickQty(n) {
+    document.getElementById('scrapMesQty').value = n;
+}
+
+async function confirmarScrapMes() {
+    if (!currentScrapRunId) return;
+    const sel = document.getElementById('scrapMesDefecto');
+    const defectId = parseInt(sel.value) || null;
+    const defectName = sel.options[sel.selectedIndex]?.getAttribute('data-name') || '';
+    const qty = parseInt(document.getElementById('scrapMesQty').value || 0);
+    if (!defectId || !defectName) return alert("⚠️ Selecciona un defecto del catálogo de Calidad.");
+    if (!qty || qty <= 0) return alert("⚠️ Ingresa una cantidad válida mayor a 0.");
+
+    try {
+        const { error } = await client.from('run_defects').insert([{
+            run_id: currentScrapRunId,
+            defect_id: defectId,
+            defect_name: defectName,
+            qty: qty
+        }]);
+        if (error) throw error;
+        cerrarModalScrapMes();
+        cargarCorridasActivas();
+    } catch (e) {
+        alert("Error al registrar scrap: " + e.message);
+    }
+}
+
+/* ==================== MODAL DE CIERRE, OEE & SCRAP AUTOMÁTICO ==================== */
 async function abrirModalCierre(runId){
-    currentCierreRun = activeRuns.find(r => r.id === runId);
+    currentCierreRun = activeRuns.find(r => Number(r.id) === Number(runId));
     if(!currentCierreRun) return;
 
     const maq = machines.find(m => String(m.id) === String(currentCierreRun.machine_id));
     const maqName = maq ? (maq.machine_name || ('MAQ-' + maq.id)) : `Máquina #${currentCierreRun.machine_id}`;
+    const wipLoc = locations.find(l => Number(l.id) === Number(currentCierreRun.wip_location_id)) || resolverWipLocDeMaquina(currentCierreRun.machine_id);
 
-    // Obtener outputs para sugerir parte
     const { data: outs } = await client.from('run_outputs').select('part_id, cavities').eq('run_id', runId);
     currentCierreRun.outputs = outs || [];
 
-    const p = parts.find(x => String(x.id) === String(currentCierreRun.outputs[0]?.part_id));
-    const pNumber = p ? p.part_number : 'PT-INYECCION';
+    const pId = currentCierreRun.outputs[0]?.part_id || currentCierreRun.part_id;
+    const p = parts.find(x => String(x.id) === String(pId));
+    const pNumber = p ? p.part_number : (currentCierreRun.part_name || 'PT-INYECCION');
+
+    const m = calcularMetricasVivoRun(currentCierreRun, Date.now());
+    currentCierreRun._metrics = m;
+
+    // Agrupar defectos de scrap capturados en vivo
+    const scrapByDef = {};
+    m.defs.forEach(d => {
+        const nom = d.defect_name || (mesDefects.find(x => Number(x.id) === Number(d.defect_id))?.Defect_name) || `Defecto #${d.defect_id}`;
+        scrapByDef[nom] = (scrapByDef[nom] || 0) + (Number(d.qty) || 0);
+    });
+    currentCierreRun._scrapByDef = scrapByDef;
 
     document.getElementById('cierreResumenBox').innerHTML = `
-        <strong>Corrida #${currentCierreRun.id}</strong> en <strong>${esc(maqName)}</strong> · Turno <strong>${currentCierreRun.shift}</strong><br>
-        Parte Principal: <strong style="color:var(--primary)">${esc(pNumber)}</strong> · Resina Lote: <code>${esc(currentCierreRun.resin_lot || 'S/L')}</code>
+        <div><strong>Corrida #RUN-${currentCierreRun.id}</strong> en <strong>${esc(maqName)}</strong> (${esc(wipLoc?.location_code || 'WIP')}) · Turno <strong>${currentCierreRun.shift || 1}</strong></div>
+        <div>Parte: <strong style="color:var(--primary)">${esc(pNumber)}</strong> · Retirado por Materialista (Pull): <strong style="color:var(--success)">${m.pulled.toLocaleString()} pzs</strong> · Teórico ciclo: <strong>${m.teorico.toLocaleString()} pzs</strong></div>
+        <div>⏱️ Total: <b>${fmtClockHMS(m.totalSec)}</b> · 🟢 Activo: <b>${fmtClockHMS(m.activeSec)}</b> · 🔧 Ajustes: <b>${Math.round(m.totalSetupSec/60)}m</b> · 🔴 Paros Falla: <b>${Math.round(m.totalUnplannedSec/60)}m</b> · ⚡ Eficiencia: <b>${m.dispPct}%</b></div>
     `;
 
-    // Sugerir lote FIFO estándar: YYYYMMDD-T{turno}
-    const hoyISO = new Date().toISOString().slice(0,10).replace(/-/g,'');
-    document.getElementById('c_lot_number').value = `${hoyISO}-T${currentCierreRun.shift}`;
-    document.getElementById('c_good_pieces').value = '';
-    document.getElementById('c_scrap_pieces').value = 0;
-    document.getElementById('c_downtime_minutes').value = 0;
+    const scrapBox = document.getElementById('cierreScrapAutoBox');
+    const defEntries = Object.entries(scrapByDef);
+    if (defEntries.length) {
+        scrapBox.style.display = 'block';
+        scrapBox.innerHTML = `<strong style="color:var(--danger);"><i class="fas fa-recycle"></i> Envío Automático a Scrap (SCR-01) al cerrar turno (${m.scrapTotal} pzs):</strong><br>` +
+            defEntries.map(([nom, q]) => `• <b>${q} pzs</b> → <code>[DEFECTO: ${esc(nom)}]</code>`).join(' &nbsp;|&nbsp; ');
+    } else {
+        scrapBox.style.display = 'none';
+    }
+
+    const hoy = new Date();
+    const hoyLote = `${hoy.getFullYear()}${String(hoy.getMonth()+1).padStart(2,'0')}${String(hoy.getDate()).padStart(2,'0')}`;
+    document.getElementById('c_lot_number').value = hoyLote;
+    document.getElementById('c_good_pieces').value = 0;
+    document.getElementById('c_scrap_pieces').value = m.scrapTotal;
+    document.getElementById('c_downtime_minutes').value = Math.round(m.totalPausedSec / 60);
     document.getElementById('c_comments').value = '';
+    if (wipLoc) document.getElementById('c_location_id').value = wipLoc.id;
 
     document.getElementById('modalCierre').style.display = 'flex';
 }
@@ -1732,16 +2164,13 @@ function cerrarModalCierre(){
 async function confirmarCierreCorrida(){
     if(!currentCierreRun) return;
 
-    const good_pieces = parseInt(document.getElementById('c_good_pieces').value || 0);
-    const scrap_pieces = parseInt(document.getElementById('c_scrap_pieces').value || 0);
-    const downtime_minutes = parseInt(document.getElementById('c_downtime_minutes').value || 0);
-    const motivo_paro = document.getElementById('c_motivo_paro').value;
+    const remanente_good = parseInt(document.getElementById('c_good_pieces').value || 0);
     const lot_number = document.getElementById('c_lot_number').value.trim().toUpperCase();
     const location_id = parseInt(document.getElementById('c_location_id').value);
     const userComments = document.getElementById('c_comments').value.trim();
 
-    if(!good_pieces || good_pieces <= 0){
-        alert("Por favor ingresa la cantidad de Piezas Buenas producidas.");
+    if(isNaN(remanente_good) || remanente_good < 0){
+        alert("Ingresa una cantidad válida de piezas remanentes (0 o mayor).");
         return;
     }
     if(!lot_number){
@@ -1750,106 +2179,164 @@ async function confirmarCierreCorrida(){
     }
 
     try {
-        const totalPcs = good_pieces + scrap_pieces;
-        const efficiency = totalPcs > 0 ? Math.round((good_pieces / totalPcs) * 100) : 100;
-        const nowIso = new Date().toISOString();
-        const fullComment = `[PARO: ${motivo_paro} (${downtime_minutes}m)] ${userComments}`.trim();
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
 
-        // 1. ACTUALIZAR 'runs' EN SUPABASE
+        // Si la máquina seguía en paro al cerrar, cerrar automáticamente el paro abierto
+        const mFinal = calcularMetricasVivoRun(currentCierreRun, nowMs);
+        if (mFinal.paroAbierto && currentCierreRun.paused_at) {
+            const extraSec = Math.max(1, Math.floor((nowMs - new Date(currentCierreRun.paused_at).getTime()) / 1000));
+            await client.from('run_paros').update({
+                end_time: nowIso,
+                duracion_segundos: extraSec,
+                minutos: Math.max(1, Math.round(extraSec / 60))
+            }).eq('id', mFinal.paroAbierto.id);
+        }
+
+        const totalGood = mFinal.pulled + remanente_good;
+        const totalScrap = mFinal.scrapTotal;
+        const totalProduced = totalGood + totalScrap;
+        const runtimeMin = Math.round((mFinal.activeSec / 60) * 10) / 10;
+        const downtimeMin = Math.round((mFinal.totalPausedSec / 60) * 10) / 10;
+
+        const availPct = mFinal.totalSec > 0 ? Math.min(100, Math.round((mFinal.activeSec / mFinal.totalSec) * 1000) / 10) : 100;
+        const perfPct  = (mFinal.teorico > 0 && totalProduced > 0) ? Math.min(100, Math.round((totalProduced / mFinal.teorico) * 1000) / 10) : 100;
+        const qualPct  = totalProduced > 0 ? Math.min(100, Math.round((totalGood / totalProduced) * 1000) / 10) : 100;
+        const oeePct   = Math.round((availPct / 100) * (perfPct / 100) * (qualPct / 100) * 1000) / 10;
+
+        const fullComment = `[OEE:${oeePct}% | Disp:${availPct}% | Cal:${qualPct}% | Ajustes:${Math.round(mFinal.totalSetupSec/60)}m | Paros:${Math.round(mFinal.totalUnplannedSec/60)}m] ${userComments}`.trim();
+
+        // 1. ACTUALIZAR 'runs'
         const { error: runErr } = await client.from('runs').update({
-            good_pieces,
-            scrap_pieces,
-            downtime_minutes,
-            efficiency,
+            good_pieces: totalGood,
+            scrap_pieces: totalScrap,
+            expected_pieces: mFinal.teorico,
+            runtime_minutes: runtimeMin,
+            downtime_minutes: downtimeMin,
+            paused_seconds: mFinal.totalPausedSec,
+            setup_seconds: mFinal.totalSetupSec,
+            paused_at: null,
+            oee_availability: availPct,
+            oee_performance: perfPct,
+            oee_quality: qualPct,
+            oee_pct: oeePct,
+            efficiency: availPct,
             comments: fullComment,
+            stop_time: nowIso,
             closed_at: nowIso,
             status: 'CERRADA'
         }).eq('id', currentCierreRun.id);
-
         if(runErr) throw runErr;
 
-        // 2. LIBERAR MÁQUINA
-        await client.from('machines').update({
+        // 2. LIBERAR MÁQUINA EN mes_machines
+        await client.from('mes_machines').update({
             status: 'AVAILABLE',
-            current_run_id: null
+            current_run_id: null,
+            last_status_change: nowIso
         }).eq('id', currentCierreRun.machine_id);
 
-        // 3. GENERAR ENTRADA A WMS EN 'inventory_movements'
         let authUserId = null;
-        try {
-            const u = await client.auth.getUser();
-            authUserId = u?.data?.user?.id || null;
-        } catch (_) {}
+        try { authUserId = (await client.auth.getUser())?.data?.user?.id || null; } catch (_) {}
 
         const maq = machines.find(m => String(m.id) === String(currentCierreRun.machine_id));
-        const maqName = maq ? (maq.machine_name || ('MAQ-' + maq.id)) : `MAQ-${currentCierreRun.machine_id}`;
-
-        // Obtener la parte producida
-        const targetPartId = currentCierreRun.outputs[0]?.part_id || null;
+        const maqCode = maq ? (maq.machine_code || ('MAQ-' + maq.id)) : `MAQ-${currentCierreRun.machine_id}`;
+        const targetPartId = currentCierreRun.outputs[0]?.part_id || currentCierreRun.part_id || null;
         const targetPart = parts.find(p => String(p.id) === String(targetPartId));
+        const opFolio = currentCierreRun.orden_produccion_folio || `RUN-${currentCierreRun.id}`;
 
-        // Extraer folio de OP si existe en comentarios
-        let linkedOpFolio = null;
-        if (currentCierreRun.comments && currentCierreRun.comments.includes('[ORDEN:')) {
-            const m = currentCierreRun.comments.match(/\[ORDEN:\s*([^\]]+)\]/);
-            if (m) linkedOpFolio = m[1].trim();
+        const movsToInsert = [];
+
+        // 3. ENTRADA DEL REMANENTE BUENO EN MAQxx-WIP (solo si quedó > 0 sin recoger)
+        if (remanente_good > 0 && targetPartId) {
+            movsToInsert.push({
+                part_id: Number(targetPartId),
+                quantity: remanente_good,
+                movement_type: 'ENTRADA',
+                status_stock: 'DISPONIBLE',
+                to_location_id: location_id,
+                to_container_id: null,
+                lot_number: lot_number,
+                area: 'Producción',
+                comment: `[MES CIERRE #RUN-${currentCierreRun.id} · ${maqCode}] Remanente de fin de turno pendiente de retiro por Materialista`,
+                orden_produccion_folio: opFolio,
+                user_id: authUserId,
+                created_at: nowIso
+            });
         }
 
-        // Si hay OP vinculada, actualizar estatus a CERRADA en production_orders
-        if (linkedOpFolio) {
-            try {
-                const numId = parseInt(linkedOpFolio.replace(/\D/g, ''));
-                if (numId) {
-                    await client.from('production_orders').update({ status: 'CERRADA' }).eq('id', numId);
+        // 4. ENVÍO AUTOMÁTICO DE SCRAP AGRUPADO POR DEFECTO A Scrap (SCR-01)
+        const scrapLoc = locations.find(l => String(l.location_code || '').toUpperCase().startsWith('SCR')) || null;
+        const scrapEntries = Object.entries(currentCierreRun._scrapByDef || {});
+        if (scrapEntries.length && scrapLoc && targetPartId) {
+            const wipLoc = locations.find(l => Number(l.id) === Number(currentCierreRun.wip_location_id)) || resolverWipLocDeMaquina(currentCierreRun.machine_id);
+            scrapEntries.forEach(([defNom, qtyDef], idx) => {
+                if (qtyDef <= 0) return;
+                const grpId = `SCR-RUN-${currentCierreRun.id}-${Date.now()}-${idx}`;
+                const commScrap = `[DEFECTO: ${defNom}] [MES SCRAP #RUN-${currentCierreRun.id} · ${maqCode}] Cierre automático de turno`;
+                if (wipLoc) {
+                    // Entrada en WIP + Transferencia atómica WIP → SCR-01 con el defecto
+                    movsToInsert.push({
+                        part_id: Number(targetPartId), quantity: qtyDef, movement_type: 'ENTRADA', status_stock: 'DISPONIBLE',
+                        to_location_id: wipLoc.id, to_container_id: null, lot_number, area: 'Producción',
+                        comment: commScrap, orden_produccion_folio: opFolio, user_id: authUserId, created_at: nowIso
+                    });
+                    movsToInsert.push({
+                        part_id: Number(targetPartId), quantity: -qtyDef, movement_type: 'TRANSFERENCIA', status_stock: 'DISPONIBLE',
+                        from_location_id: wipLoc.id, from_container_id: null, lot_number, area: 'Producción',
+                        transfer_group_id: grpId, comment: commScrap, orden_produccion_folio: opFolio, user_id: authUserId, created_at: nowIso
+                    });
+                    movsToInsert.push({
+                        part_id: Number(targetPartId), quantity: qtyDef, movement_type: 'TRANSFERENCIA', status_stock: 'DISPONIBLE',
+                        to_location_id: scrapLoc.id, to_container_id: null, lot_number, area: 'Scrap',
+                        transfer_group_id: grpId, comment: commScrap, orden_produccion_folio: opFolio, user_id: authUserId, created_at: nowIso
+                    });
+                } else {
+                    movsToInsert.push({
+                        part_id: Number(targetPartId), quantity: qtyDef, movement_type: 'ENTRADA', status_stock: 'DISPONIBLE',
+                        to_location_id: scrapLoc.id, to_container_id: null, lot_number, area: 'Scrap',
+                        comment: commScrap, orden_produccion_folio: opFolio, user_id: authUserId, created_at: nowIso
+                    });
                 }
-            } catch (_) {}
+            });
         }
 
-        const movementPayload = {
-            part_id: targetPartId,
-            quantity: good_pieces,
-            movement_type: 'ENTRADA',
-            status_stock: 'DISPONIBLE',
-            to_location_id: location_id,
-            lot_number: lot_number,
-            area: 'ALMACEN',
-            comment: `[PRODUCCIÓN MES] Corrida #${currentCierreRun.id} ${linkedOpFolio ? '· OP: ' + linkedOpFolio : ''} · Máq: ${maqName} · Scrap: ${scrap_pieces} pzas · Paro: ${downtime_minutes}m`,
-            orden_produccion_folio: linkedOpFolio || `RUN-${currentCierreRun.id}`,
-            user_id: authUserId,
-            created_at: nowIso
-        };
-
-        const { error: movErr } = await client.from('inventory_movements').insert([movementPayload]);
-        if(movErr) {
-            console.error("Error insertando en inventory_movements:", movErr);
-            alert("⚠️ La corrida se cerró pero hubo un error registrando el movimiento WMS: " + movErr.message);
-        } else {
-            console.log("✅ Movimiento de Entrada PT guardado con éxito.");
+        if (movsToInsert.length) {
+            const { error: movErr } = await client.from('inventory_movements').insert(movsToInsert);
+            if (movErr) {
+                console.error("Error insertando movimientos WMS:", movErr);
+                alert("⚠️ Corrida cerrada pero ocurrió un error en movimientos WMS: " + movErr.message);
+            }
         }
 
         cerrarModalCierre();
 
-        // 4. PREPARAR Y ABRIR ETIQUETA ZEBRA
-        const locObj = locations.find(l => l.id === location_id) || locations[0];
+        const locObj = locations.find(l => Number(l.id) === Number(location_id)) || locations[0];
         currentZebraData = {
             folio: `RUN-${currentCierreRun.id}`,
             part_number: targetPart?.part_number || 'PRODUCTO-TERMINADO',
             part_name: targetPart?.part_name || 'Pieza Inyectada PT',
             lote: lot_number,
-            quantity: good_pieces,
+            quantity: totalGood,
             uom: 'PZA',
-            machine: maqName,
-            location_code: locObj?.location_code || 'ALM-PT',
+            machine: maqCode,
+            location_code: locObj?.location_code || 'WIP',
             fecha: new Date().toLocaleDateString('es-MX')
         };
 
-        alert(`✅ ¡Corrida #${currentCierreRun.id} Finalizada con Éxito!\n\n` +
-              `• Piezas Buenas: ${good_pieces.toLocaleString()} PZA (Ingresadas a Almacén WMS)\n` +
-              `• Lote Asignado: ${lot_number}\n` +
-              `• Máquina ${maqName} liberada a DISPONIBLE.\n` +
-              `• Eficiencia de Corrida: ${efficiency}%`);
+        const scrapMsg = scrapEntries.length
+            ? `• Scrap enviado automáticamente a SCR-01: ${totalScrap} pzs (${scrapEntries.map(([k,v]) => `${v} ${k}`).join(', ')})\n`
+            : `• Scrap del turno: 0 pzs\n`;
+        const wipMsg = remanente_good > 0
+            ? `• Remanente en ${locObj?.location_code || 'WIP'}: ${remanente_good} pzs (alerta activa hasta retiro por Materialista)`
+            : `• Control Cero WIP: 0 piezas pendientes en máquina ✅`;
 
-        abrirModalZebraPt();
+        alert(`✅ ¡Corrida #RUN-${currentCierreRun.id} Cerrada con Éxito!\n\n` +
+              `• Buenas Totales: ${totalGood.toLocaleString()} pzs (Pull: ${mFinal.pulled} + Remanente: ${remanente_good})\n` +
+              scrapMsg +
+              `• OEE Real: ${oeePct}% (Disp: ${availPct}% · Rend: ${perfPct}% · Cal: ${qualPct}%)\n` +
+              `• Ajustes SMED: ${Math.round(mFinal.totalSetupSec/60)}m · Paros Falla: ${Math.round(mFinal.totalUnplannedSec/60)}m\n` +
+              wipMsg);
+
         cargarCorridasActivas();
 
     } catch (e) {
@@ -1970,8 +2457,9 @@ async function cargarHistorialCorridas(){
         const { data, error } = await client
             .from('runs')
             .select(`
-                id, machine_id, mold_id, shift, good_pieces, scrap_pieces,
-                downtime_minutes, efficiency, start_time, closed_at, status, comments
+                id, machine_id, mold_id, shift, good_pieces, pulled_good_pieces, scrap_pieces,
+                downtime_minutes, setup_seconds, efficiency, oee_pct, oee_availability, oee_quality,
+                start_time, closed_at, status, comments
             `)
             .eq('status', 'CERRADA')
             .order('id', { ascending: false })
@@ -1992,8 +2480,14 @@ async function cargarHistorialCorridas(){
             const startStr = r.start_time ? new Date(r.start_time).toLocaleDateString('es-MX', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' }) : '-';
             const endStr = r.closed_at ? new Date(r.closed_at).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' }) : '-';
 
-            const eff = r.efficiency || 0;
+            const eff = (r.oee_pct != null) ? Number(r.oee_pct) : (r.efficiency || 0);
             const effColor = eff >= 85 ? 'var(--success)' : (eff >= 70 ? 'var(--warning)' : 'var(--danger)');
+            const setupMin = Math.round(Number(r.setup_seconds || 0) / 60);
+            const dtTotal = Number(r.downtime_minutes || 0);
+            const dtLabel = setupMin > 0 ? `${dtTotal}m <span style="font-size:10px;color:#d97706">(SMED ${setupMin}m)</span>` : `${dtTotal}m`;
+            const pulledInfo = Number(r.pulled_good_pieces || 0) > 0
+                ? `<div style="font-size:10px;color:var(--muted);font-weight:600">Pull: ${Number(r.pulled_good_pieces).toLocaleString()}</div>`
+                : '';
 
             return `
                 <tr style="border-bottom:1px solid var(--border)">
@@ -2003,9 +2497,9 @@ async function cargarHistorialCorridas(){
                     <td style="padding:10px;text-align:center">${r.shift || 1}</td>
                     <td style="padding:10px;font-size:12px">${startStr}</td>
                     <td style="padding:10px;font-size:12px">${endStr}</td>
-                    <td style="padding:10px;text-align:right;font-weight:bold;color:var(--success)">+${(r.good_pieces || 0).toLocaleString()}</td>
+                    <td style="padding:10px;text-align:right;font-weight:bold;color:var(--success)">+${(r.good_pieces || 0).toLocaleString()}${pulledInfo}</td>
                     <td style="padding:10px;text-align:right;color:var(--danger)">${(r.scrap_pieces || 0).toLocaleString()}</td>
-                    <td style="padding:10px;text-align:right">${r.downtime_minutes || 0}m</td>
+                    <td style="padding:10px;text-align:right">${dtLabel}</td>
                     <td style="padding:10px;text-align:center;font-weight:900;color:${effColor}">${eff}%</td>
                     <td style="padding:10px;text-align:right">
                         <button class="btn btn-sm btn-primary" onclick="reimprimirEtiquetaZebraHist(${r.id}, ${(r.good_pieces || 0)})"><i class="fas fa-barcode"></i> Zebra</button>

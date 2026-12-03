@@ -1133,7 +1133,7 @@
   document.addEventListener('kraem:langchange', function() {
     const btn = document.getElementById('btnUniversalSOPLauncher');
     if (btn) {
-      btn.innerHTML = <i class="fas fa-book-open"></i>  + textoBotonSOP();
+      btn.innerHTML = '<i class="fas fa-book-open"></i> ' + textoBotonSOP();
     }
   });
 

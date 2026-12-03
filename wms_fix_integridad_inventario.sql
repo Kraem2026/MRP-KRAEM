@@ -313,7 +313,7 @@ create or replace view public.v_history_master as
         m.status_stock,
         m.original_movement_id
    from public.inventory_history h
-   left join public.parts p on h.part_number = p.part_number
    join public.inventory_movements m on m.id = h.id
+   left join public.parts p on m.part_id = p.id
    left join public.locations cf on cf.id = m.from_container_id
    left join public.locations ct on ct.id = m.to_container_id;

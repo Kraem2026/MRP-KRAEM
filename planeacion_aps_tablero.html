@@ -91,7 +91,7 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--border);border-r
           <span><i class="fas fa-calendar-week" style="color:var(--accent)"></i> <span id="lblTitle">Tablero APS & Gantt por Máquina</span></span>
           <span style="font-size:10.5px;font-weight:800;color:var(--primary);background:rgba(37,99,235,0.14);padding:2px 7px;border-radius:5px">by APEX SYSTEM</span>
         </h1>
-        <small id="lblSub" style="color:var(--muted)">Demanda FIRME desde BD (excluye Forecast), publicación idempotente a production_orders y Kitting FIFO WMS.</small>
+        <small id="lblSub" style="color:var(--muted)">Programación de pedidos firmes por prensa, empaque retornable y surtido Kitting FIFO.</small>
       </div>
     </div>
     <div class="controls">
@@ -105,14 +105,13 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--border);border-r
     </div>
   </div>
 
-  <div class="banner">
-    <div>
-      <i class="fas fa-database" style="color:var(--primary)"></i>
-      <strong id="lblRuleHead">Fuente única BD:</strong>
-      <span id="lblRuleBody">Lee WOs activas de <code>production_orders</code> + demandas abiertas <code>PEDIDO_FIRME</code> de <code>requerimientos</code> (ignora <code>FORECAST</code>). Divide lotes por empaque retornable y surte Kitting FIFO directo a <code>inventory_movements</code>.</span>
-    </div>
-    <span id="sourceBadge" class="badge b-info">Conectando BD...</span>
-  </div>
+  <details class="banner admin-only-tech" style="display:block">
+    <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <span><i class="fas fa-sliders" style="color:var(--primary)"></i> <strong id="lblRuleHead">Diagnóstico Técnico APS</strong> <span class="badge b-info" style="margin-left:4px">Solo Admin</span></span>
+      <span id="sourceBadge" class="badge b-info">Sincronizando...</span>
+    </summary>
+    <div id="lblRuleBody" style="margin-top:8px;color:var(--muted);font-size:12px">Sincroniza WOs activas + pedidos firmes abiertos (excluye pronósticos). Divide lotes por empaque retornable y surte Kitting FIFO directo a WMS.</div>
+  </details>
 
   <div class="card" style="padding:12px 14px">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
@@ -259,9 +258,9 @@ const fmt = n => Number(n || 0).toLocaleString('es-MX', { maximumFractionDigits:
 const sameId = (a, b) => String(a ?? '') === String(b ?? '');
 
 const APS_I18N = {
-  es: { back:'Cockpit', title:'Tablero APS & Gantt por Máquina', sub:'Demanda FIRME desde BD (excluye Forecast), publicación idempotente a production_orders y Kitting FIFO WMS.', gen:'Generar / Sincronizar APS', pub:'Publicar a Piso MES', kWos:'Órdenes Programadas (WO)', kSmed:'Cambios de Molde (SMED)', kShort:'Cortos de Material', kSplit:'Olas por Empaque', kHrs:'Horas Totales Cargadas' },
-  ko: { back:'조종실', title:'APS 스케줄 보드 및 설비 간트', sub:'확정 주문(DB) 기반 스케줄링(예측 제외), 중복 없는 작업지시 발행 및 FIFO 불출 키팅.', gen:'APS 생성 / 동기화', pub:'MES 작업지시 발행', kWos:'계획 작업지시(WO)', kSmed:'금형 교체(SMED)', kShort:'자재 부족 알림', kSplit:'포장 분할 오더', kHrs:'총 부하 시간' },
-  en: { back:'Cockpit', title:'APS Schedule Board & Machine Gantt', sub:'FIRM DB demand (excludes Forecast), idempotent publishing to production_orders & WMS FIFO Kitting.', gen:'Generate / Sync APS', pub:'Publish to MES Floor', kWos:'Scheduled WOs', kSmed:'Mold Changeovers (SMED)', kShort:'Material Shortages', kSplit:'Packaging Split Waves', kHrs:'Total Loaded Hours' }
+  es: { back:'Cockpit', title:'Tablero APS & Gantt por Máquina', sub:'Programación de pedidos firmes por prensa, empaque retornable y surtido Kitting FIFO.', gen:'Generar / Sincronizar APS', pub:'Publicar a Piso MES', kWos:'Órdenes Programadas (WO)', kSmed:'Cambios de Molde (SMED)', kShort:'Cortos de Material', kSplit:'Olas por Empaque', kHrs:'Horas Totales Cargadas' },
+  ko: { back:'조종실', title:'APS 스케줄 보드 및 설비 간트', sub:'확정 주문 기반 설비 스케줄링, 회수용 포장 분할 및 FIFO 키팅 불출.', gen:'APS 생성 / 동기화', pub:'MES 작업지시 발행', kWos:'계획 작업지시(WO)', kSmed:'금형 교체(SMED)', kShort:'자재 부족 알림', kSplit:'포장 분할 오더', kHrs:'총 부하 시간' },
+  en: { back:'Cockpit', title:'APS Schedule Board & Machine Gantt', sub:'Firm order machine scheduling, returnable packaging waves & WMS FIFO Kitting.', gen:'Generate / Sync APS', pub:'Publish to MES Floor', kWos:'Scheduled WOs', kSmed:'Mold Changeovers (SMED)', kShort:'Material Shortages', kSplit:'Packaging Split Waves', kHrs:'Total Loaded Hours' }
 };
 
 function setLang(lang) {
@@ -342,8 +341,8 @@ async function cargarPartesCanonicas() {
 
 async function refreshInventoryFromDB() {
   const stockRows = window.fetchAllRows
-    ? await window.fetchAllRows('v_inventory_by_location', { select: 'part_id, part_number, area, location_id, location, container_id, container_code, lot_number, quantity, created_at', orderBy: 'part_id', filter: q => q.gt('quantity', 0) })
-    : await client.from('v_inventory_by_location').select('part_id, part_number, area, location_id, location, container_id, container_code, lot_number, quantity, created_at').gt('quantity', 0).then(r => r.data || []);
+    ? await window.fetchAllRows('v_inventory_disponible_planeacion', { select: 'part_id, part_number, area, location_id, location, container_id, container_code, lot_number, quantity, created_at', orderBy: 'part_id', filter: q => q.gt('quantity', 0) })
+    : await client.from('v_inventory_disponible_planeacion').select('part_id, part_number, area, location_id, location, container_id, container_code, lot_number, quantity, created_at').gt('quantity', 0).then(r => r.data || []);
   stockMap = {};
   fifoBucketsByPart = {};
   (Array.isArray(stockRows) ? stockRows : (stockRows?.data || [])).forEach(s => {
@@ -396,12 +395,12 @@ async function init(){
     dbPos = rDbPo.data || [];
 
     const badge = document.getElementById('sourceBadge');
-    badge.textContent = `BD: ${dbPos.length} WOs activas · ${firmDemands.length} Dem. Firmes · ${machines.length} Máq`;
+    badge.textContent = `${dbPos.length} WOs activas · ${firmDemands.length} Pedidos Firmes · ${machines.length} Máq`;
     badge.className = 'badge b-ok';
   } catch (e) {
     console.warn('APS init error:', e);
     const badge = document.getElementById('sourceBadge');
-    badge.textContent = 'Error BD: ' + (e.message || e);
+    badge.textContent = 'Error de conexión';
     badge.className = 'badge b-bad';
   }
 
@@ -594,7 +593,7 @@ async function generarPropuestaAutomatica(){
 
   const badge = document.getElementById('sourceBadge');
   if (badge) {
-    badge.textContent = `BD: ${dbPos.length} WOs activas · ${firmDemands.length} Dem. Firmes · ${machines.length} Máq`;
+    badge.textContent = `${dbPos.length} WOs activas · ${firmDemands.length} Pedidos Firmes · ${machines.length} Máq`;
     badge.className = 'badge b-ok';
   }
   construirTableroDesdeBD();
@@ -875,7 +874,7 @@ async function cancelarWO(idx) {
 
   if (w.po_id && client && client.from) {
     const { error } = await client.from('production_orders').update({ status: 'CANCELADA', updated_at: nowIso }).eq('id', w.po_id);
-    if (error) return alert('Error al cancelar orden en BD: ' + error.message);
+    if (error) return alert('Error al cancelar la orden: ' + error.message);
   }
   wos.splice(idx, 1);
 
@@ -1081,7 +1080,7 @@ async function confirmarKittingWms() {
     await publicarOrdenesAPiso(true);
     w = wos[kitIdx];
   }
-  if (!w || !w.po_id) return alert('Debes publicar la orden a production_orders antes de surtir.');
+  if (!w || !w.po_id) return alert('Debes publicar la orden de producción antes de surtir.');
 
   const plan = buildKittingPlan(w);
   if (!plan.length) return alert('No hay componentes en el BOM para surtir.');
@@ -1150,7 +1149,7 @@ async function confirmarKittingWms() {
 
   cerrarKittingModal();
   reprogramarCascada();
-  alert(`Kitting FIFO completado para ${w.wo} (${movRows.length} movimiento(s) en inventory_movements).`);
+  alert(`Kitting FIFO completado para ${w.wo} (${movRows.length} movimiento(s) registrados en WMS).`);
 }
 
 document.addEventListener('DOMContentLoaded', init);

@@ -188,6 +188,14 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
     document.documentElement.classList.add('kraem-checking');
     document.head.appendChild(gateStyle);
 
+    // Ocultar bloques técnicos de arquitectura/BD a cualquier perfil que no sea ADMIN estricto
+    if (!document.getElementById('kraem-admin-tech-style')) {
+        const techStyle = document.createElement('style');
+        techStyle.id = 'kraem-admin-tech-style';
+        techStyle.textContent = 'html:not(.kraem-is-admin) .admin-only-tech { display: none !important; }';
+        document.head.appendChild(techStyle);
+    }
+
     function redirectToLogin() {
         const currentTarget = (window.location.pathname.split('/').pop() || 'dashboard.html') + window.location.search;
         window.location.replace('index.html?redirect=' + encodeURIComponent(currentTarget));
@@ -236,6 +244,7 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
             }
 
             window.KraemAuth.ready = true;
+            document.documentElement.classList.toggle('kraem-is-admin', window.KraemAuth.isStrictAdmin());
             document.documentElement.classList.remove('kraem-checking');
             if (gateStyle.parentNode) gateStyle.parentNode.removeChild(gateStyle);
             document.dispatchEvent(new CustomEvent('kraem:authready', { detail: window.KraemAuth }));

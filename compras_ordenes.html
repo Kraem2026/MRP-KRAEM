@@ -99,10 +99,10 @@ tr:hover td{background:rgba(148,163,184,0.05)}
         <div class="brand-badge">
           <span class="kraem-brand">KRAEM</span>
           <span class="apex-tag">by APEX SYSTEM</span>
-          <span id="dbStatusBadge" class="badge b-info">Conectando BD...</span>
+          <span id="dbStatusBadge" class="badge b-info admin-only-tech">Sincronizando...</span>
         </div>
         <h1><i class="fas fa-file-invoice-dollar" style="color:var(--primary)"></i> <span id="lblTitle">Gestión de Compras & Órdenes (OC)</span></h1>
-        <p id="lblSub">Órdenes relacionales en PostgreSQL, explosión MRP en vivo por proveedor y descuento automático de OCs en tránsito.</p>
+        <p id="lblSub">Gestión de órdenes de compra, explosión MRP en vivo por proveedor y descuento automático de OCs en tránsito.</p>
       </div>
     </div>
     <div class="controls">
@@ -309,9 +309,9 @@ const norm = s => String(s ?? '').trim().toUpperCase();
 const fmt = n => Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 const PO_I18N = {
-  es: { back:'Volver', title:'Gestión de Compras & Órdenes (OC)', sub:'Órdenes relacionales en PostgreSQL, explosión MRP en vivo por proveedor y descuento automático de OCs en tránsito.', imp:'Cargar Déficits de MRP', kTot:'Total Órdenes Emitidas', kDraft:'Borradores / Pendientes', kTrans:'En Tránsito (OC)', kAmt:'Total Inversión', form:'Generar Nueva Orden de Compra (OC)', hist:'Historial de Órdenes de Compra' },
-  ko: { back:'뒤로', title:'구매 및 발주 관리 (PO)', sub:'PostgreSQL 관계형 발주, 공급업체별 실시간 MRP 부족분 연동 및 미입고 발주 차감.', imp:'MRP 부족분 불러오기', kTot:'총 발행 발주서', kDraft:'임시 저장 / 대기', kTrans:'입고 대기 중 (PO)', kAmt:'총 발주 금액', form:'신규 구매 발주서(PO) 생성', hist:'구매 발주 이력' },
-  en: { back:'Back', title:'Purchasing & Purchase Orders (PO)', sub:'Relational PostgreSQL POs, live MRP shortage explosion grouped by supplier & in-transit PO deduction.', imp:'Load MRP Shortages', kTot:'Total Issued POs', kDraft:'Drafts / Pending', kTrans:'In Transit (PO)', kAmt:'Total Investment', form:'Create New Purchase Order (PO)', hist:'Purchase Order History' }
+  es: { back:'Volver', title:'Gestión de Compras & Órdenes (OC)', sub:'Gestión de órdenes de compra, explosión MRP en vivo por proveedor y descuento automático de OCs en tránsito.', imp:'Cargar Déficits de MRP', kTot:'Total Órdenes Emitidas', kDraft:'Borradores / Pendientes', kTrans:'En Tránsito (OC)', kAmt:'Total Inversión', form:'Generar Nueva Orden de Compra (OC)', hist:'Historial de Órdenes de Compra' },
+  ko: { back:'뒤로', title:'구매 및 발주 관리 (PO)', sub:'공급업체별 실시간 MRP 부족분 연동 및 미입고 발주 자동 차감.', imp:'MRP 부족분 불러오기', kTot:'총 발행 발주서', kDraft:'임시 저장 / 대기', kTrans:'입고 대기 중 (PO)', kAmt:'총 발주 금액', form:'신규 구매 발주서(PO) 생성', hist:'구매 발주 이력' },
+  en: { back:'Back', title:'Purchasing & Purchase Orders (PO)', sub:'Purchase order management, live MRP shortage explosion grouped by supplier & in-transit PO deduction.', imp:'Load MRP Shortages', kTot:'Total Issued POs', kDraft:'Drafts / Pending', kTrans:'In Transit (PO)', kAmt:'Total Investment', form:'Create New Purchase Order (PO)', hist:'Purchase Order History' }
 };
 
 function setLang(lang) {
@@ -477,8 +477,8 @@ async function init(){
   ordenes = [...mapByFolio.values()];
 
   const badge = document.getElementById('dbStatusBadge');
-  badge.textContent = `BD: ${allParts.length} NPs · ${proveedores.length} Prov · ${dbRelCount} OCs BD`;
-  badge.className = 'badge b-ok';
+  badge.textContent = `${allParts.length} NPs · ${proveedores.length} Prov · ${dbRelCount} OCs`;
+  badge.className = 'badge b-ok admin-only-tech';
 
   generarNuevoFolio();
   renderHistorial();
@@ -863,7 +863,7 @@ async function importarRequerimientosMRP(silentIfEmpty = false){
         client.from('requerimientos').select('*').neq('status', 'CANCELADO'),
         client.from('production_orders').select('id, requerimiento_id, part_id, quantity_planned, status, kitting_status, due_date').in('status', ['PROGRAMADA', 'planned', 'EN_PROCESO']),
         window.fetchAllRows ? window.fetchAllRows('bom_structures', { filter: q => q.neq('is_active', false), orderBy: 'id' }) : client.from('bom_structures').select('*').neq('is_active', false).then(r => r.data || []),
-        window.fetchAllRows ? window.fetchAllRows('v_inventory_by_location', { select: 'part_id, quantity', orderBy: 'part_id', filter: q => q.gt('quantity', 0) }) : client.from('v_inventory_by_location').select('part_id, quantity').gt('quantity', 0).then(r => r.data || []),
+        window.fetchAllRows ? window.fetchAllRows('v_inventory_disponible_planeacion', { select: 'part_id, quantity', orderBy: 'part_id', filter: q => q.gt('quantity', 0) }) : client.from('v_inventory_disponible_planeacion').select('part_id, quantity').gt('quantity', 0).then(r => r.data || []),
         client.from('v_compras_pendientes').select('folio, part_id, part_number, cantidad_pendiente').then(r => r, () => ({ data: [] }))
       ]);
 
@@ -952,7 +952,7 @@ async function guardarOC(){
     };
     const { data: insHdr, error: hdrErr } = await client.from('compras_ordenes').insert([headerPayload]).select('*').single();
     if (hdrErr) {
-      alert('Error al guardar Orden de Compra en BD: ' + hdrErr.message);
+      alert('Error al guardar Orden de Compra: ' + hdrErr.message);
       return;
     }
     dbOrdenId = insHdr?.id || null;

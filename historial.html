@@ -288,8 +288,8 @@ tr.row-reversado td { opacity: 0.6; background: rgba(220,38,38,0.03); }
           <th id="thDescHead">Descripción</th>
           <th id="thProjHead">Proyecto</th>
           <th id="thLoteHead">Lote</th>
-          <th id="thOri">Origen (Ubicación / Carro)</th>
-          <th id="thDes">Destino (Ubicación / Carro)</th>
+          <th id="thUbicFija">Ubicación Fija</th>
+          <th id="thUbicMovil">Ubicación Móvil</th>
           <th id="thCant" style="text-align:right;">Cant.</th>
           <th id="thTipoHead">Tipo Mov.</th>
           <th id="thAreaHead">Área</th>
@@ -331,7 +331,7 @@ const i18n = {
     lProj: "Proyecto", lLoc: "Ubicación / Carro", lTipo: "Tipo Movimiento", lArea: "Área", lUser: "Operador",
     optTipoAll: "TODOS", optTipoEnt: "ENTRADA", optTipoSal: "SALIDA", optTipoTra: "TRANSFERENCIA", optTipoAju: "AJUSTE", optTipoRev: "REVERSA",
     thFolio: "Folio", thFecha: "Fecha y Hora", thParte: "N° Parte", thDescHead: "Descripción",
-    thProjHead: "Proyecto", thLoteHead: "Lote", thOri: "Origen (Ubic / Carro)", thDes: "Destino (Ubic / Carro)",
+    thProjHead: "Proyecto", thLoteHead: "Lote", thUbicFija: "Ubicación Fija", thUbicMovil: "Ubicación Móvil",
     thCant: "Cant.", thTipoHead: "Tipo Mov.", thAreaHead: "Área", thCom: "Comentario / OP / Auditoría", thUser: "Operador",
     badgeReversado: "REVERSADO", badgeParcial: "PARCIAL", sinFecha: "Fecha por Lote"
   },
@@ -353,7 +353,7 @@ const i18n = {
     lProj: "프로젝트", lLoc: "위치 / 대차", lTipo: "이동 유형", lArea: "구역 (Area)", lUser: "작업자",
     optTipoAll: "전체 (ALL)", optTipoEnt: "입고 (ENTRADA)", optTipoSal: "출고 (SALIDA)", optTipoTra: "이동 (TRANSFERENCIA)", optTipoAju: "조정 (AJUSTE)", optTipoRev: "역분개 (REVERSA)",
     thFolio: "번호", thFecha: "날짜 및 시간", thParte: "부품 번호", thDescHead: "품명 (설명)",
-    thProjHead: "프로젝트", thLoteHead: "로트 번호", thOri: "출발지 (위치/대차)", thDes: "도착지 (위치/대차)",
+    thProjHead: "프로젝트", thLoteHead: "로트 번호", thUbicFija: "고정 위치", thUbicMovil: "이동 위치 (대차)",
     thCant: "수량", thTipoHead: "이동 유형", thAreaHead: "구역", thCom: "비고 / 작업지시 / 감사", thUser: "작업자",
     badgeReversado: "취소됨", badgeParcial: "잔량", sinFecha: "로트 기준일"
   },
@@ -375,7 +375,7 @@ const i18n = {
     lProj: "Project", lLoc: "Location / Cart", lTipo: "Movement Type", lArea: "Area", lUser: "Operator",
     optTipoAll: "ALL", optTipoEnt: "RECEIPT (IN)", optTipoSal: "ISSUE (OUT)", optTipoTra: "TRANSFER", optTipoAju: "ADJUSTMENT", optTipoRev: "REVERSAL",
     thFolio: "ID", thFecha: "Date & Time", thParte: "Part Number", thDescHead: "Description",
-    thProjHead: "Project", thLoteHead: "Lot #", thOri: "Origin (Loc / Cart)", thDes: "Destination (Loc / Cart)",
+    thProjHead: "Project", thLoteHead: "Lot #", thUbicFija: "Fixed Location", thUbicMovil: "Mobile Location",
     thCant: "Qty", thTipoHead: "Type", thAreaHead: "Area", thCom: "Comment / Order / Audit", thUser: "Operator",
     badgeReversado: "REVERSED", badgeParcial: "PARTIAL", sinFecha: "Date from Lot"
   }
@@ -500,13 +500,32 @@ function renderizar(lista) {
     const fInfo = obtenerFechaSegura(r);
     const userDisplay = r.user_email ? r.user_email.split('@')[0].toUpperCase() : 'OPERADOR';
 
-    const origenDisplay = r.from_container 
-      ? `📍 ${r.from_location || 'Piso'} <span style="color:#d97706; font-weight:800;">[🛒 ${r.from_container}]</span>` 
-      : (r.from_location ? `📍 ${r.from_location}` : '<span style="color:var(--text-secondary);">-</span>');
+    const fromLocClean = (r.from_location && r.from_location !== '-') ? r.from_location : '';
+    const toLocClean = (r.to_location && r.to_location !== '-') ? r.to_location : '';
+    const fromContClean = (r.from_container && r.from_container !== '-') ? r.from_container : '';
+    const toContClean = (r.to_container && r.to_container !== '-') ? r.to_container : '';
 
-    const destinoDisplay = r.to_container 
-      ? `📍 ${r.to_location || 'Piso'} <span style="color:#16a34a; font-weight:800;">[🛒 ${r.to_container}]</span>` 
-      : (r.to_location ? `📍 ${r.to_location}` : '<span style="color:var(--text-secondary);">-</span>');
+    let ubicFijaVal = '-';
+    if (fromLocClean && toLocClean && fromLocClean !== toLocClean) ubicFijaVal = `${fromLocClean} → ${toLocClean}`;
+    else ubicFijaVal = toLocClean || fromLocClean || '-';
+
+    let ubicMovilVal = '-';
+    if (fromContClean && toContClean && fromContClean !== toContClean) ubicMovilVal = `${fromContClean} → ${toContClean}`;
+    else ubicMovilVal = toContClean || fromContClean || '-';
+
+    const dirTag = (r.movement_type === 'TRANSFERENCIA')
+      ? (r.quantity < 0
+          ? ' <span style="background:rgba(217,119,6,0.12); color:#b45309; padding:1px 5px; border-radius:4px; font-size:9.5px; font-weight:800;">ORIGEN</span>'
+          : ' <span style="background:rgba(22,163,74,0.12); color:#15803d; padding:1px 5px; border-radius:4px; font-size:9.5px; font-weight:800;">DESTINO</span>')
+      : '';
+
+    const ubicFijaDisplay = ubicFijaVal !== '-'
+      ? `📍 <b>${ubicFijaVal}</b>${dirTag}`
+      : '<span style="color:var(--text-secondary);">-</span>';
+
+    const ubicMovilDisplay = ubicMovilVal !== '-'
+      ? `<span style="color:${r.quantity < 0 ? '#d97706' : '#16a34a'}; font-weight:800;">🛒 ${ubicMovilVal}</span>`
+      : '<span style="color:var(--text-secondary);">-</span>';
 
     const esReversado = r.reversado === true;
     const badgeReversado = esReversado ? `<span class="badge-audit-rev">${t.badgeReversado}</span>` : '';
@@ -520,6 +539,9 @@ function renderizar(lista) {
     if (commFormat.includes('[FACTURA:')) {
       commFormat = commFormat.replace(/\[FACTURA:\s*([^\]]+)\]/gi, '<span style="background:#f3e8ff; color:#6b21a8; border:1px solid #d8b4fe; padding:1px 6px; border-radius:4px; font-weight:800; font-size:10.5px; display:inline-flex; align-items:center; gap:3px"><i class="fas fa-receipt"></i> Fact: $1</span>');
     }
+    if (commFormat.includes('[DEFECTO:')) {
+      commFormat = commFormat.replace(/\[DEFECTO:\s*([^\]]+)\]/gi, '<span style="background:#fee2e2; color:#b91c1c; border:1px solid #fecaca; padding:1px 6px; border-radius:4px; font-weight:800; font-size:10.5px; display:inline-flex; align-items:center; gap:3px"><i class="fas fa-ban"></i> $1</span>');
+    }
 
     return `
       <tr class="${esReversado ? 'row-reversado' : ''}">
@@ -529,8 +551,8 @@ function renderizar(lista) {
         <td class="col-desc">${r.description || '-'}</td>
         <td><span class="tag-project">${r.project || '-'}</span></td>
         <td><span class="lote-badge">${r.lot_number || 'S/L'}</span></td>
-        <td>${origenDisplay}</td>
-        <td>${destinoDisplay}</td>
+        <td>${ubicFijaDisplay}</td>
+        <td>${ubicMovilDisplay}</td>
         <td style="text-align:right;"><span class="${r.quantity > 0 ? 'pos' : 'neg'}">${r.quantity > 0 ? '+' + r.quantity : r.quantity}</span></td>
         <td><span class="tag-mov ${r.movement_type}">${r.movement_type}</span>${badgeReversado}</td>
         <td><span class="tag-area">${r.area || '-'}</span></td>
@@ -657,16 +679,20 @@ function exportCSV() {
   let csv = '\uFEFF"KRAEM S.A. DE C.V. - SISTEMA DE GESTIÓN DE CALIDAD ISO 9001 / IATF 16949"\n';
   csv += `"DOCUMENTO CONTROLADO:","KR-SYS-WMS-0003","REVISIÓN:","REV 01","FECHA EMISIÓN:","${fechaEmision}"\n`;
   csv += '"TÍTULO DEL REPORTE:","KARDEX MAESTRO Y AUDITORÍA DE TRANSACCIONES WMS (MB51)"\n\n';
-  csv += 'Folio,Fecha_Hora,Numero_Parte,Descripcion,Proyecto,Lote,Origen,Destino,Cantidad,Tipo_Movimiento,Area,Comentario,Operador\n';
+  csv += 'Folio,Fecha_Hora,Numero_Parte,Descripcion,Proyecto,Lote,Ubicacion_Fija,Ubicacion_Movil,Cantidad,Tipo_Movimiento,Area,Comentario,Operador\n';
   datosFiltradosActuales.forEach(r => {
     const fInfo = obtenerFechaSegura(r);
     const userClean = r.user_email ? r.user_email.split('@')[0].toUpperCase() : 'OPERADOR';
-    const oriStr = r.from_container ? `${r.from_location || ''} [${r.from_container}]` : (r.from_location || '-');
-    const destStr = r.to_container ? `${r.to_location || ''} [${r.to_container}]` : (r.to_location || '-');
+    const fromLoc = (r.from_location && r.from_location !== '-') ? r.from_location : '';
+    const toLoc = (r.to_location && r.to_location !== '-') ? r.to_location : '';
+    const fromCont = (r.from_container && r.from_container !== '-') ? r.from_container : '';
+    const toCont = (r.to_container && r.to_container !== '-') ? r.to_container : '';
+    const ubicFijaStr = (fromLoc && toLoc && fromLoc !== toLoc) ? `${fromLoc} -> ${toLoc}` : (toLoc || fromLoc || '-');
+    const ubicMovilStr = (fromCont && toCont && fromCont !== toCont) ? `${fromCont} -> ${toCont}` : (toCont || fromCont || '-');
     const commClean = String(r.comment || '').replace(/"/g, '""');
     const descClean = String(r.description || '').replace(/"/g, '""');
 
-    csv += `"#${r.id || ''}","${fInfo.csv}","${r.part_number || ''}","${descClean}","${r.project || ''}","${r.lot_number || ''}","${oriStr}","${destStr}",${r.quantity},"${r.movement_type}","${r.area || ''}","${commClean}","${userClean}"\n`;
+    csv += `"#${r.id || ''}","${fInfo.csv}","${r.part_number || ''}","${descClean}","${r.project || ''}","${r.lot_number || ''}","${ubicFijaStr}","${ubicMovilStr}",${r.quantity},"${r.movement_type}","${r.area || ''}","${commClean}","${userClean}"\n`;
   });
   csv += '\n"PIE DE CONTROL ISO:","DOCUMENTO CONTROLADO | CÓDIGO: KR-SYS-WMS-0003 | REV 01 | AVALADO EN LISTA MAESTRA KR-SGC-LM-0001"\n';
 
@@ -740,8 +766,8 @@ function setLang(l) {
   document.getElementById('thDescHead').innerText = t.thDescHead;
   document.getElementById('thProjHead').innerText = t.thProjHead;
   document.getElementById('thLoteHead').innerText = t.thLoteHead;
-  document.getElementById('thOri').innerText = t.thOri;
-  document.getElementById('thDes').innerText = t.thDes;
+  document.getElementById('thUbicFija').innerText = t.thUbicFija;
+  document.getElementById('thUbicMovil').innerText = t.thUbicMovil;
   document.getElementById('thCant').innerText = t.thCant;
   document.getElementById('thTipoHead').innerText = t.thTipoHead;
   document.getElementById('thAreaHead').innerText = t.thAreaHead;

@@ -148,6 +148,57 @@ th { background:var(--bg); font-weight:800; color:var(--text-secondary); text-tr
   .tabs { grid-template-columns: repeat(2, 1fr); }
   .tabs button:last-child { grid-column: 1 / -1; }
 }
+.pull-mes-panel {
+  display:none;
+  background:rgba(124,58,237,0.06);
+  border:1.5px solid rgba(124,58,237,0.35);
+  border-radius:14px;
+  padding:14px;
+  margin-bottom:14px;
+}
+.pull-mes-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fill, minmax(235px, 1fr));
+  gap:10px;
+  margin-top:10px;
+}
+.pull-mes-card {
+  background:var(--card);
+  border:2px solid var(--border);
+  border-radius:12px;
+  padding:11px 12px;
+  cursor:pointer;
+  transition:0.15s;
+}
+.pull-mes-card:hover { border-color:var(--purple); transform:translateY(-1px); }
+.pull-mes-card.selected {
+  border-color:var(--purple);
+  background:rgba(124,58,237,0.1);
+  box-shadow:0 0 0 2px rgba(124,58,237,0.2);
+}
+.wip-alert-wms {
+  display:none;
+  background:rgba(239,68,68,0.08);
+  border:1.5px solid rgba(239,68,68,0.45);
+  border-left:5px solid var(--danger);
+  border-radius:12px;
+  padding:11px 14px;
+  margin-bottom:14px;
+}
+.wip-alert-pill {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  background:var(--card);
+  border:1px solid rgba(239,68,68,0.4);
+  color:var(--text);
+  padding:5px 10px;
+  border-radius:8px;
+  font-size:12px;
+  font-weight:800;
+  cursor:pointer;
+}
+.wip-alert-pill:hover { background:rgba(239,68,68,0.12); }
 </style>
 </head>
 <body data-theme="light">
@@ -210,12 +261,25 @@ th { background:var(--bg); font-weight:800; color:var(--text-secondary); text-tr
     </button>
   </div>
 
+  <!-- ALERTA CONTROL CERO WIP (Prensas detenidas con piezas pendientes de retirar) -->
+  <div id="wmsWipPendienteBanner" class="wip-alert-wms">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+      <div style="font-size:12.5px; font-weight:900; color:var(--danger);">
+        <i class="fas fa-triangle-exclamation"></i> ALERTA CERO WIP — Prensas detenidas con remanente pendiente de retirar:
+      </div>
+      <button type="button" class="btn-ctrl" onclick="cargarAlertasWipPendienteWms()" style="padding:4px 10px; font-size:11px;">
+        <i class="fas fa-sync"></i> Actualizar
+      </button>
+    </div>
+    <div id="wmsWipPendienteList" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
+  </div>
+
   <!-- ===================================================================== -->
   <!-- CARD PRINCIPAL DE OPERACIÓN                                           -->
   <!-- ===================================================================== -->
   <div class="main-card" id="cardFormulario">
 
-    <!-- MODO TRANSFERENCIA: PIEZA INDIVIDUAL vs CARRITO COMPLETO vs UBICACIÓN COMPLETA -->
+    <!-- MODO TRANSFERENCIA: PIEZA INDIVIDUAL vs CARRITO COMPLETO vs UBICACIÓN COMPLETA vs PULL MES -->
     <div id="divMoverContenedorCompleto" class="switch-mode-box">
       <span style="font-size:12px; font-weight:800; color:var(--purple);">
         <i class="fas fa-layer-group"></i> <span id="lblModoTransf">Modo de Transferencia:</span>
@@ -224,7 +288,32 @@ th { background:var(--bg); font-weight:800; color:var(--text-secondary); text-tr
         <option value="INDIVIDUAL" id="optTransfInd">🔤 Pieza Individual (Normal)</option>
         <option value="CARRITO" id="optTransfCarr">🛒 Mover Carrito Completo (Todas sus piezas)</option>
         <option value="UBICACION" id="optTransfUbic">📍 Mover Ubicación Fija Completa</option>
+        <option value="PULL_MES" id="optTransfPullMes">🏭 Recoger de Prensa MES (Pull desde MAQ-WIP)</option>
       </select>
+    </div>
+
+    <!-- PANEL PULL MES: RETIRO DIRECTO DESDE PRENSAS ACTIVAS (SIN CLICS PARA EL OPERADOR) -->
+    <div id="divPullMesPanel" class="pull-mes-panel">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div>
+          <div style="font-size:13.5px; font-weight:900; color:var(--purple);">
+            <i class="fas fa-industry"></i> Retiro de Piezas desde Prensa Activa (Pull del Materialista)
+          </div>
+          <div style="font-size:11.5px; color:var(--text-secondary); margin-top:2px;">
+            Toca la prensa en corrida. Al confirmar, el sistema registra automáticamente la entrada en <b>MAQ-WIP</b> y la transferencia al <b>Carrito</b> o <b>Caja de Cartón (Suelto)</b>.
+          </div>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button type="button" class="btn-ctrl" onclick="cargarCorridasPullMes()" style="padding:6px 10px; font-size:11.5px;">
+            <i class="fas fa-sync"></i> Actualizar Prensas
+          </button>
+          <a href="produccion_captura.html" class="btn-ctrl" style="padding:6px 10px; font-size:11.5px; text-decoration:none;">
+            <i class="fas fa-microchip"></i> Ir a MES
+          </a>
+        </div>
+      </div>
+      <div id="pullMesRunsList" class="pull-mes-grid"></div>
+      <div id="pullMesSelectedInfo" style="display:none; margin-top:10px; padding:9px 12px; border-radius:9px; background:rgba(124,58,237,0.12); border:1px solid rgba(124,58,237,0.35); font-size:12px; font-weight:700;"></div>
     </div>
 
     <!-- MODO AJUSTE: POSITIVO / NEGATIVO + MOTIVO DE DISCREPANCIA -->
@@ -239,7 +328,7 @@ th { background:var(--bg); font-weight:800; color:var(--text-secondary); text-tr
         </div>
         <div>
           <label id="lMotivoAjuste" style="color:#d97706;">Motivo de Discrepancia *</label>
-          <select id="motivoAjuste" style="font-weight:700;">
+          <select id="motivoAjuste" onchange="actualizarVisibilidadDefectoScrap()" style="font-weight:700;">
             <option value="DISCREPANCIA_CONTEO" id="optMotConteo">Diferencia en Conteo Físico / Cíclico</option>
             <option value="DISCREPANCIA_BOM" id="optMotBom">Discrepancia en BOM (Estructura)</option>
             <option value="SCRAP_NO_DECLARADO" id="optMotScrap">Pieza Dañada / Scrap no declarado</option>
@@ -362,6 +451,16 @@ th { background:var(--bg); font-weight:800; color:var(--text-secondary); text-tr
       </div>
     </div>
 
+    <!-- BLOQUE DEFECTO DE SCRAP (Catálogo Maestro public.defects — aparece automático si destino es Scrap o Ajuste Scrap) -->
+    <div id="divDefectoScrap" style="display:none; background:rgba(239,68,68,0.07); border:1px solid rgba(239,68,68,0.35); border-left:4px solid var(--danger); padding:14px; border-radius:12px; margin-bottom:14px;">
+      <label id="lDefectoScrap" style="color:var(--danger); display:flex; align-items:center; gap:6px;">
+        <i class="fas fa-ban"></i> Defecto de Scrap (Catálogo de Calidad) *
+      </label>
+      <select id="defectoScrapSelect" style="font-weight:700; border-color:rgba(239,68,68,0.4);">
+        <option value="">-- Selecciona el defecto de Scrap --</option>
+      </select>
+    </div>
+
     <!-- ===================================================================== -->
     <!-- BLOQUE D: CANTIDAD, PARCIALIDADES Y REFERENCIA A ÓRDENES              -->
     <!-- ===================================================================== -->
@@ -416,7 +515,8 @@ th { background:var(--bg); font-weight:800; color:var(--text-secondary); text-tr
             <th id="thParte">Parte</th>
             <th id="thMov">Movimiento</th>
             <th id="thArea">Área</th>
-            <th id="thUbic">Ubicación / Carro</th>
+            <th id="thUbicFija">Ubicación Fija</th>
+            <th id="thUbicMovil">Ubicación Móvil</th>
             <th id="thCant" style="text-align:right;">Cant.</th>
             <th id="thLote">Lote</th>
             <th id="thOperador">Operador</th>
@@ -424,7 +524,7 @@ th { background:var(--bg); font-weight:800; color:var(--text-secondary); text-tr
           </tr>
         </thead>
         <tbody id="reversasTableBody">
-          <tr><td colspan="10" style="text-align:center; padding:20px;">Cargando...</td></tr>
+          <tr><td colspan="11" style="text-align:center; padding:20px;">Cargando...</td></tr>
         </tbody>
       </table>
     </div>
@@ -474,6 +574,27 @@ th { background:var(--bg); font-weight:800; color:var(--text-secondary); text-tr
   </div>
 </div>
 
+<!-- MODAL AVISO DE POSIBLE MOVIMIENTO DUPLICADO (ENTRADAS / SALIDAS) -->
+<div id="modalAvisoDuplicado" class="modal" onclick="if(event.target==this)resolverModalDuplicado(false)">
+  <div class="modal-content" style="max-width:500px; border-top:5px solid var(--warning);">
+    <h3 id="txtModalDupTitle" style="margin:0 0 10px 0; color:#d97706; display:flex; align-items:center; gap:8px;">
+      <i class="fas fa-triangle-exclamation"></i> Posible Movimiento Duplicado
+    </h3>
+    <div id="dupResumenBox" style="background:rgba(245,158,11,0.1); border:1px solid var(--warning); padding:13px 14px; border-radius:10px; font-size:12.5px; margin-bottom:14px; line-height:1.55;"></div>
+    <p id="txtModalDupPregunta" style="font-size:13px; font-weight:700; color:var(--text); margin-bottom:16px;">
+      ¿Estás seguro de que deseas continuar con este movimiento y que NO es una captura duplicada?
+    </p>
+    <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap;">
+      <button class="btn-ctrl" id="btnDupCancel" onclick="resolverModalDuplicado(false)" style="padding:10px 16px; font-weight:800;">
+        <i class="fas fa-times"></i> <span id="txtBtnDupCancel">Cancelar (No registrar)</span>
+      </button>
+      <button class="btn-action" id="btnDupConfirm" onclick="resolverModalDuplicado(true)" style="margin:0; width:auto; height:42px; padding:0 18px; background:#d97706;">
+        <i class="fas fa-check"></i> <span id="txtBtnDupConfirm">Sí, continuar</span>
+      </button>
+    </div>
+  </div>
+</div>
+
 <!-- MODAL ESCÁNER QR -->
 <div id="modalQR" class="modal" onclick="if(event.target==this)cerrarEscaner()">
   <div class="modal-content" style="max-width:400px; text-align:center;">
@@ -486,11 +607,25 @@ th { background:var(--bg); font-weight:800; color:var(--text-secondary); text-tr
 <script>
 const _client = supabase.createClient(_supabaseUrl, _supabaseKey);
 
-let parts=[], locations=[], containers=[], areas=[], empaquesPartes=[], mode='ENTRADA';
+let parts=[], locations=[], containers=[], areas=[], empaquesPartes=[], defects=[], mode='ENTRADA';
 let selPartId=null, selOrigId=null, selOrigContId=null, selDestId=null, selDestContId=null;
 let selOrigItem=null; // fila de stock (v_inventory_by_location) elegida como origen
-// Permite abrir directo una pestaña: wms_operaciones.html?modo=AJUSTE
-(function(){ const q=(new URLSearchParams(location.search).get('modo')||'').toUpperCase(); if(['ENTRADA','SALIDA','TRANSFERENCIA','AJUSTE','REVERSAS'].includes(q)) mode=q; })();
+let pullMesRuns=[], selPullMesRun=null, initialTransferSubMode=null;
+// Permite abrir directo una pestaña: wms_operaciones.html?modo=AJUSTE o ?modo=PULL_MES
+(function(){
+  const sp = new URLSearchParams(location.search);
+  const q = (sp.get('modo') || '').toUpperCase();
+  const sub = (sp.get('sub') || '').toUpperCase();
+  if (q === 'PULL_MES') {
+    mode = 'TRANSFERENCIA';
+    initialTransferSubMode = 'PULL_MES';
+  } else if (['ENTRADA','SALIDA','TRANSFERENCIA','AJUSTE','REVERSAS'].includes(q)) {
+    mode = q;
+    if (q === 'TRANSFERENCIA' && ['INDIVIDUAL','CARRITO','UBICACION','PULL_MES'].includes(sub)) {
+      initialTransferSubMode = sub;
+    }
+  }
+})();
 let currentUserId=null, currentUserEmail=null;
 let selectedMovementToReverse=null;
 let html5QrcodeScanner = null, qrTargetField = '';
@@ -516,6 +651,8 @@ const i18n = {
     optTransfInd: "🔤 Pieza Individual (Normal)",
     optTransfCarr: "🛒 Mover Carrito Completo (Todas sus piezas)",
     optTransfUbic: "📍 Mover Ubicación Fija Completa",
+    optTransfPullMes: "🏭 Recoger de Prensa MES (Pull desde MAQ-WIP)",
+    btnPullMes: "CONFIRMAR RETIRO DE PRENSA (PULL MES)",
     lType: "Tipo de Ajuste *",
     optAjustePos: "(+) Positivo (Sobra inventario)",
     optAjusteNeg: "(-) Negativo (Falta / Merma)",
@@ -562,7 +699,7 @@ const i18n = {
     revTitle: "📜 Movimientos Recientes y Reversas Blindadas",
     revSub: "Si reversas una <b>TRANSFERENCIA</b>, el sistema reversa automáticamente ambos lados (Origen y Destino) para que nunca se descuadre.",
     btnRefresh: "Actualizar",
-    thFolio: "Folio", thHora: "Hora", thParte: "Parte", thMov: "Movimiento", thArea: "Área", thUbic: "Ubicación / Carro", thCant: "Cant.", thLote: "Lote", thOperador: "Operador", thAccion: "Acción",
+    thFolio: "Folio", thHora: "Hora", thParte: "Parte", thMov: "Movimiento", thArea: "Área", thUbicFija: "Ubicación Fija", thUbicMovil: "Ubicación Móvil", thCant: "Cant.", thLote: "Lote", thOperador: "Operador", thAccion: "Acción",
     btnReversarRow: "Reversar",
     stockTitle: "Stock disponible (Toca para cargar)",
     close: "Cerrar",
@@ -599,6 +736,8 @@ const i18n = {
     optTransfInd: "🔤 개별 부품 이동 (일반)",
     optTransfCarr: "🛒 대차(카트) 전체 이동",
     optTransfUbic: "📍 고정 위치(랙) 전체 이동",
+    optTransfPullMes: "🏭 사출기 MES 회수 (MAQ-WIP 풀)",
+    btnPullMes: "사출기 회수 확인 (PULL MES)",
     lType: "조정 유형 *",
     optAjustePos: "(+) 플러스 조정 (재고 과잉)",
     optAjusteNeg: "(-) 마이너스 조정 (재고 부족/손실)",
@@ -645,7 +784,7 @@ const i18n = {
     revTitle: "📜 최근 이동 내역 및 안전 역분개 (취소)",
     revSub: "<b>위치 이동(TRANSFERENCIA)</b>을 취소하면 출발지와 도착지 양쪽이 동시에 자동 복구됩니다.",
     btnRefresh: "새로고침",
-    thFolio: "번호", thHora: "시간", thParte: "부품번호", thMov: "유형", thArea: "구역", thUbic: "위치 / 대차", thCant: "수량", thLote: "로트", thOperador: "작업자", thAccion: "작업",
+    thFolio: "번호", thHora: "시간", thParte: "부품번호", thMov: "유형", thArea: "구역", thUbicFija: "고정 위치", thUbicMovil: "이동 위치 (대차)", thCant: "수량", thLote: "로트", thOperador: "작업자", thAccion: "작업",
     btnReversarRow: "취소(역분개)",
     stockTitle: "가용 재고 목록 (터치하여 선택)",
     close: "닫기",
@@ -682,6 +821,8 @@ const i18n = {
     optTransfInd: "🔤 Single Part (Standard)",
     optTransfCarr: "🛒 Move Full Cart (All items)",
     optTransfUbic: "📍 Move Full Fixed Location",
+    optTransfPullMes: "🏭 Pull from MES Press (MAQ-WIP)",
+    btnPullMes: "CONFIRM PRESS PULL (MES → WMS)",
     lType: "Adjustment Type *",
     optAjustePos: "(+) Positive (Surplus stock)",
     optAjusteNeg: "(-) Negative (Shortage / Scrap)",
@@ -728,7 +869,7 @@ const i18n = {
     revTitle: "📜 Recent Movements & Guarded Reversals",
     revSub: "If you reverse a <b>TRANSFER</b>, the system atomically reverses both sides (Origin & Destination) to prevent discrepancies.",
     btnRefresh: "Refresh",
-    thFolio: "ID", thHora: "Time", thParte: "Part #", thMov: "Movement", thArea: "Area", thUbic: "Location / Cart", thCant: "Qty", thLote: "Lot", thOperador: "Operator", thAccion: "Action",
+    thFolio: "ID", thHora: "Time", thParte: "Part #", thMov: "Movement", thArea: "Area", thUbicFija: "Fixed Loc.", thUbicMovil: "Mobile Cart", thCant: "Qty", thLote: "Lot", thOperador: "Operator", thAccion: "Action",
     btnReversarRow: "Reverse",
     stockTitle: "Available Stock (Tap to load)",
     close: "Close",
@@ -806,7 +947,261 @@ async function cargarCatalogos() {
     : ((await _client.from('empaques_partes').select('*')).data || []);
   if(epRels) empaquesPartes = epRels.filter(r => r.active !== false);
 
+  try {
+    const { data: defs } = await _client
+      .from('defects')
+      .select('id, Defect_name, categoria, destino_sugerido, activo')
+      .order('Defect_name');
+    if (defs) {
+      defects = defs.filter(d => d.activo !== false && d.Defect_name);
+      poblarSelectDefectosScrap();
+    }
+  } catch (e) { console.warn('No se pudo cargar catálogo de defectos:', e); }
+
   setMode(mode);
+  cargarAlertasWipPendienteWms();
+}
+
+// =========================================================================
+// 2B. INTEGRACIÓN MES <-> MAQ-WIP <-> WMS (PULL MATERIALISTA + CERO WIP)
+// =========================================================================
+async function cargarAlertasWipPendienteWms() {
+  const banner = document.getElementById('wmsWipPendienteBanner');
+  const listEl = document.getElementById('wmsWipPendienteList');
+  if (!banner || !listEl) return;
+  try {
+    const { data, error } = await _client
+      .from('v_mes_wip_pendiente')
+      .select('location_id, wip_location, area, part_id, part_number, lot_number, quantity')
+      .gt('quantity', 0)
+      .order('wip_location');
+    if (error) throw error;
+    if (!data || !data.length) {
+      banner.style.display = 'none';
+      return;
+    }
+    banner.style.display = 'block';
+    listEl.innerHTML = data.map((row, i) => `
+      <button type="button" class="wip-alert-pill" onclick="abrirRetiroWipPendiente(${i})" title="Clic para retirar este remanente y dejar la prensa en 0">
+        <span>📍 ${row.wip_location}</span>
+        <span style="color:var(--primary)">${row.part_number || ('ID ' + row.part_id)}</span>
+        <span style="background:rgba(239,68,68,0.16); color:var(--danger); padding:1px 6px; border-radius:999px;">${Number(row.quantity).toLocaleString()} pzs</span>
+      </button>
+    `).join('');
+    window._wmsWipPendientes = data;
+  } catch (e) {
+    console.warn('cargarAlertasWipPendienteWms:', e);
+  }
+}
+
+async function abrirRetiroWipPendiente(idx) {
+  const row = (window._wmsWipPendientes || [])[idx];
+  if (!row) return;
+  document.getElementById('selTransferMode').value = 'INDIVIDUAL';
+  setMode('TRANSFERENCIA');
+  const parteObj = parts.find(p => Number(p.id) === Number(row.part_id));
+  if (parteObj) {
+    await alSeleccionarParte(parteObj);
+  }
+  const { data: st } = await _client
+    .from('v_inventory_by_location')
+    .select('*')
+    .eq('part_id', row.part_id)
+    .eq('location_id', row.location_id)
+    .gt('quantity', 0);
+  const exact = (st || []).find(s => String(s.lot_number || '') === String(row.lot_number || '')) || (st || [])[0];
+  if (exact) {
+    cargarItemEnFormularioOrigen(exact);
+    qty.value = exact.quantity;
+    comment.value = `Retiro remanente Cero WIP desde ${row.wip_location}`;
+  }
+  document.getElementById('divDestino').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+async function cargarCorridasPullMes() {
+  const listEl = document.getElementById('pullMesRunsList');
+  const selInfo = document.getElementById('pullMesSelectedInfo');
+  if (!listEl) return;
+  listEl.innerHTML = `<div style="grid-column:1/-1; font-size:12px; color:var(--text-secondary); padding:8px;"><i class="fas fa-spinner fa-spin"></i> Consultando prensas activas en MES...</div>`;
+  try {
+    const [resRuns, resMaq, resOuts, resDefs] = await Promise.all([
+      _client.from('runs')
+        .select('id, machine_id, wip_location_id, status, shift, start_time, cycle_time, cavities, paused_at, paused_seconds, setup_seconds, pulled_good_pieces, orden_produccion_folio')
+        .in('status', ['RUNNING', 'PAUSED'])
+        .order('id', { ascending: false }),
+      _client.from('mes_machines').select('id, machine_code, machine_name, area_general_id'),
+      _client.from('run_outputs').select('run_id, part_id, cavities'),
+      _client.from('run_defects').select('run_id, qty')
+    ]);
+    if (resRuns.error) throw resRuns.error;
+    const runsAct = resRuns.data || [];
+    const maqMap = new Map((resMaq.data || []).map(m => [Number(m.id), m]));
+    const outMap = new Map();
+    (resOuts.data || []).forEach(o => { if (!outMap.has(o.run_id)) outMap.set(o.run_id, o); });
+    const scrapMap = new Map();
+    (resDefs.data || []).forEach(d => { scrapMap.set(d.run_id, (scrapMap.get(d.run_id) || 0) + Number(d.qty || 0)); });
+
+    const nowMs = Date.now();
+    pullMesRuns = runsAct.map(r => {
+      const m = maqMap.get(Number(r.machine_id));
+      const maqCode = (m && (m.machine_code || m.machine_name)) || `MAQ-${r.machine_id}`;
+      const wipLoc = locations.find(l => Number(l.id) === Number(r.wip_location_id))
+        || locations.find(l => String(l.location_code || '').toUpperCase() === `${maqCode.toUpperCase()}-WIP`);
+      const out = outMap.get(r.id);
+      const partObj = out ? parts.find(p => Number(p.id) === Number(out.part_id)) : null;
+      const startMs = r.start_time ? new Date(r.start_time).getTime() : nowMs;
+      const totalSec = Math.max(0, Math.floor((nowMs - startMs) / 1000));
+      const livePause = (r.status === 'PAUSED' && r.paused_at) ? Math.max(0, Math.floor((nowMs - new Date(r.paused_at).getTime()) / 1000)) : 0;
+      const activeSec = Math.max(0, totalSec - Number(r.paused_seconds || 0) - livePause);
+      const ciclo = Number(r.cycle_time || 30);
+      const cavs = Number((out && out.cavities) || r.cavities || 1);
+      const teoricas = ciclo > 0 ? Math.floor((activeSec / ciclo) * cavs) : 0;
+      const scrapVivo = scrapMap.get(r.id) || 0;
+      const pulled = Number(r.pulled_good_pieces || 0);
+      const estEnMesa = Math.max(0, teoricas - scrapVivo - pulled);
+      return {
+        run_id: r.id,
+        machine_code: maqCode,
+        machine_name: (m && m.machine_name) || maqCode,
+        wip_location_id: (wipLoc && wipLoc.id) || r.wip_location_id,
+        wip_location_code: (wipLoc && wipLoc.location_code) || `${maqCode}-WIP`,
+        part_id: out ? out.part_id : null,
+        part_number: (partObj && partObj.part_number) || (out ? `ID #${out.part_id}` : 'SIN N/P'),
+        status: r.status,
+        pulled,
+        scrapVivo,
+        teoricas,
+        estEnMesa,
+        op_folio: r.orden_produccion_folio || ''
+      };
+    });
+
+    if (!pullMesRuns.length) {
+      selPullMesRun = null;
+      if (selInfo) selInfo.style.display = 'none';
+      listEl.innerHTML = `<div style="grid-column:1/-1; padding:12px; background:var(--card); border:1px dashed var(--border); border-radius:10px; font-size:12.5px; color:var(--text-secondary);">
+        <i class="fas fa-info-circle"></i> No hay prensas inyectando en este momento en MES. Inicia una corrida en <b>MES Producción</b> o usa <b>Pieza Individual</b> para retirar remanentes de máquinas detenidas.
+      </div>`;
+      return;
+    }
+
+    // Conservar selección previa si sigue activa; si solo hay 1 prensa activa, preseleccionarla
+    const prevId = selPullMesRun ? selPullMesRun.run_id : null;
+    const matchPrev = pullMesRuns.find(x => x.run_id === prevId);
+    selPullMesRun = matchPrev || (pullMesRuns.length === 1 ? pullMesRuns[0] : null);
+
+    renderTarjetasPullMes();
+  } catch (e) {
+    listEl.innerHTML = `<div style="grid-column:1/-1; color:var(--danger); font-size:12px; padding:8px;">Error al consultar prensas MES: ${e.message}</div>`;
+  }
+}
+
+function renderTarjetasPullMes() {
+  const listEl = document.getElementById('pullMesRunsList');
+  const selInfo = document.getElementById('pullMesSelectedInfo');
+  if (!listEl) return;
+
+  listEl.innerHTML = pullMesRuns.map(r => {
+    const isSel = selPullMesRun && selPullMesRun.run_id === r.run_id;
+    const badgeSt = r.status === 'PAUSED'
+      ? `<span style="background:rgba(245,158,11,0.18); color:#d97706; padding:2px 6px; border-radius:999px; font-size:10px; font-weight:800;">⏸ EN PARO</span>`
+      : `<span style="background:rgba(22,163,74,0.16); color:#15803d; padding:2px 6px; border-radius:999px; font-size:10px; font-weight:800;">🟢 INYECTANDO</span>`;
+    return `
+      <div class="pull-mes-card ${isSel ? 'selected' : ''}" onclick="seleccionarCorridaPullMes(${r.run_id})">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:5px;">
+          <strong style="font-size:14px;">🏭 ${r.machine_code}</strong>
+          ${badgeSt}
+        </div>
+        <div style="font-size:12.5px; font-weight:900; color:var(--primary); margin-bottom:4px;">📦 ${r.part_number}</div>
+        <div style="font-size:11px; color:var(--text-secondary); display:flex; justify-content:space-between;">
+          <span>WIP: <b>${r.wip_location_code}</b></span>
+          <span>#RUN-${r.run_id}</span>
+        </div>
+        <div style="margin-top:7px; padding-top:6px; border-top:1px dashed var(--border); display:flex; justify-content:space-between; font-size:11.5px;">
+          <span>Pull acum.: <b style="color:var(--purple);">${r.pulled.toLocaleString()} pzs</b></span>
+          <span>Est. mesa: <b>~${r.estEnMesa.toLocaleString()}</b></span>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  if (selPullMesRun && selInfo) {
+    selInfo.style.display = 'block';
+    selInfo.innerHTML = `✅ Prensa seleccionada: <b>${selPullMesRun.machine_code}</b> (${selPullMesRun.wip_location_code}) · N/P: <b>${selPullMesRun.part_number}</b> · Pull acumulado: <b>${selPullMesRun.pulled.toLocaleString()} pzs</b>.<br>
+      <span style="font-weight:600; color:var(--text-secondary);">Elige abajo el <b>Área y Ubicación Fija destino</b>, opcionalmente un <b>Carrito (ej. C15)</b> o déjalo vacío si va en <b>Caja de Cartón / Suelto</b>, captura la cantidad real y confirma.</span>`;
+  } else if (selInfo) {
+    selInfo.style.display = 'none';
+  }
+}
+
+function seleccionarCorridaPullMes(runId) {
+  selPullMesRun = pullMesRuns.find(r => Number(r.run_id) === Number(runId)) || null;
+  if (selPullMesRun && selPullMesRun.op_folio && !document.getElementById('ordenFolioInput').value.trim()) {
+    document.getElementById('ordenFolioInput').value = selPullMesRun.op_folio;
+  }
+  renderTarjetasPullMes();
+  setTimeout(() => { if (document.getElementById('qty')) document.getElementById('qty').focus(); }, 60);
+}
+
+function esAreaReworkOCuarentena(areaTxt, locTxt) {
+  const a = String(areaTxt || '').toUpperCase();
+  const l = String(locTxt || '').toUpperCase();
+  return a.includes('REWORK') || a.includes('RETRABAJO') || a.includes('CUARENTENA')
+      || l.includes('REWORK') || l.includes('RETRABAJO') || l.startsWith('RWK')
+      || l.includes('CUARENTENA') || l.startsWith('CUA');
+}
+
+function esAreaScrap(areaTxt, locTxt) {
+  const a = String(areaTxt || '').toUpperCase();
+  const l = String(locTxt || '').toUpperCase();
+  return a.includes('SCRAP') || l.includes('SCRAP') || l.startsWith('SCR');
+}
+
+function esMotivoScrap(mot) {
+  return String(mot || '').toUpperCase().includes('SCRAP');
+}
+
+function poblarSelectDefectosScrap(incluirDisposicionFinal = false) {
+  const sel = document.getElementById('defectoScrapSelect');
+  if (!sel) return;
+  const prev = sel.value;
+  let html = incluirDisposicionFinal
+    ? `<option value="DISPOSICION_FINAL">♻️ Disposición final / Molino / Trituración (ya clasificado)</option>`
+    : `<option value="">-- Selecciona el defecto de Scrap (obligatorio) --</option>`;
+  (defects || []).forEach(d => {
+    const nom = String(d.Defect_name || '').trim();
+    const cat = d.categoria ? ` (${d.categoria})` : '';
+    const esc = nom.replace(/"/g, '&quot;');
+    html += `<option value="${esc}">${nom}${cat}</option>`;
+  });
+  sel.innerHTML = html;
+  if (prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+}
+
+function actualizarVisibilidadDefectoScrap() {
+  const box = document.getElementById('divDefectoScrap');
+  const lbl = document.getElementById('lDefectoScrap');
+  if (!box) return;
+  const areaDestTxt = (areaDestSelect && areaDestSelect.options[areaDestSelect.selectedIndex])
+    ? areaDestSelect.options[areaDestSelect.selectedIndex].text : '';
+  const destLocTxt = (document.getElementById('destInput') || {}).value || '';
+  const destinoEsScrap = esAreaScrap(areaDestTxt, destLocTxt);
+
+  if ((mode === 'TRANSFERENCIA' || mode === 'ENTRADA') && destinoEsScrap) {
+    poblarSelectDefectosScrap(false);
+    if (lbl) lbl.innerHTML = `<i class="fas fa-ban"></i> Defecto de Scrap (Catálogo de Calidad) *`;
+    box.style.display = 'block';
+    return;
+  }
+
+  if (mode === 'AJUSTE' && ajusteTipo.value === 'NEG' && esMotivoScrap(document.getElementById('motivoAjuste')?.value)) {
+    poblarSelectDefectosScrap(true);
+    if (lbl) lbl.innerHTML = `<i class="fas fa-recycle"></i> Disposición / Defecto de Scrap`;
+    box.style.display = 'block';
+    return;
+  }
+
+  box.style.display = 'none';
 }
 
 // =========================================================================
@@ -835,6 +1230,9 @@ function setMode(m) {
   document.getElementById('divMoverContenedorCompleto').style.display = (m === 'TRANSFERENCIA') ? 'flex' : 'none';
   if(m !== 'TRANSFERENCIA') {
     document.getElementById('selTransferMode').value = 'INDIVIDUAL';
+  } else if (initialTransferSubMode) {
+    document.getElementById('selTransferMode').value = initialTransferSubMode;
+    initialTransferSubMode = null;
   }
   
   // Mostrar Área Destino tanto en ENTRADA como en TRANSFERENCIA
@@ -873,7 +1271,8 @@ function setMode(m) {
   aplicarReglaLoteAutomatico();
   alternarModoContenedorCompleto();
 
-  if (selPartId && (m === 'SALIDA' || m === 'TRANSFERENCIA')) {
+  const transferModeAct = document.getElementById('selTransferMode').value;
+  if (selPartId && (m === 'SALIDA' || (m === 'TRANSFERENCIA' && transferModeAct === 'INDIVIDUAL'))) {
     buscarLoteAutomaticoFIFO();
   } else {
     document.getElementById('fifoAutoBox').style.display = 'none';
@@ -897,15 +1296,40 @@ function toggleInputs() {
   divDestino.style.display = (mode === 'ENTRADA' || mode === 'TRANSFERENCIA' || (mode === 'AJUSTE' && !isNeg)) ? 'block' : 'none';
   divAreaDest.style.display = usaAreaDestino() ? 'block' : 'none';
   resetSelection();
+  actualizarVisibilidadDefectoScrap();
 }
 function alternarModoContenedorCompleto() {
   const transferMode = document.getElementById('selTransferMode').value;
   const divParte = document.getElementById('divPartSearch');
   const divLote = document.getElementById('divLotInput');
   const divCant = document.getElementById('divQtyInput');
+  const divPullMes = document.getElementById('divPullMesPanel');
+  const bloqueOrig = document.getElementById('bloqueOrigen');
   const inputOrigenFijo = document.getElementById('originInput');
   const inputOrigenCont = document.getElementById('contOriginInput');
-  
+  const txtBtn = document.getElementById('txtBtnConfirm');
+  const t = i18n[currentLang] || i18n.es;
+  const isNeg = (mode === 'AJUSTE' && ajusteTipo.value === 'NEG');
+
+  if (divPullMes) divPullMes.style.display = 'none';
+  divParte.style.display = 'block';
+  if (bloqueOrig) bloqueOrig.style.display = (mode === 'AJUSTE' && !isNeg) ? 'none' : 'block';
+  if (mode === 'TRANSFERENCIA' && txtBtn) txtBtn.innerText = t.btnTransf;
+
+  if (mode === 'TRANSFERENCIA' && transferMode === 'PULL_MES') {
+    if (divPullMes) divPullMes.style.display = 'block';
+    divParte.style.display = 'none';
+    document.getElementById('stdPackBanner').style.display = 'none';
+    document.getElementById('fifoAutoBox').style.display = 'none';
+    divLote.style.display = 'none';
+    if (bloqueOrig) bloqueOrig.style.display = 'none';
+    divCant.style.display = 'block';
+    if (txtBtn) txtBtn.innerText = t.btnPullMes || 'CONFIRMAR RETIRO DE PRENSA (PULL MES)';
+    cargarCorridasPullMes();
+    actualizarVisibilidadDefectoScrap();
+    return;
+  }
+
   if(mode === 'TRANSFERENCIA' && transferMode === 'CARRITO') {
     divParte.style.opacity = "0.4"; partSearch.disabled = true; partSearch.value = "--- CARRITO COMPLETO ---";
     divLote.style.display = "none"; divCant.style.display = "none";
@@ -944,6 +1368,7 @@ function resetSelectionDest() {
   selDestId=null; selDestContId=null;
   if(document.getElementById('destInput')) destInput.value='';
   destContInput.value='';
+  actualizarVisibilidadDefectoScrap();
 }
 
 // =========================================================================
@@ -1046,7 +1471,20 @@ async function obtenerMapaEstatusParte(partId, partNumberTxt) {
   return mapa;
 }
 
-function consultarEstatusItem(item, mapaEstatus) {
+function consultarEstatusItem(item, mapaEstatus, incluirReglaArea = true) {
+  if (incluirReglaArea) {
+    const areaUp = String(item.area || '').toUpperCase();
+    const locUp = String(item.location || '').toUpperCase();
+    if (areaUp.includes('CUARENTENA') || locUp.includes('CUARENTENA') || locUp.startsWith('CUA')) {
+      return { status: 'CALIDAD', oe: '' };
+    }
+    if (areaUp.includes('REWORK') || areaUp.includes('RETRABAJO') || locUp.includes('REWORK') || locUp.includes('RETRABAJO') || locUp.startsWith('RWK')) {
+      return { status: 'RETRABAJO', oe: '' };
+    }
+    if (areaUp.includes('SCRAP') || locUp.includes('SCRAP') || locUp.startsWith('SCR')) {
+      return { status: 'SCRAP', oe: '' };
+    }
+  }
   const loc = (item.location || 'SIN UBICACION').toUpperCase();
   const cont = (item.container_code || item.container_id || 'SIN CONTENEDOR').toUpperCase();
   const lot = (item.lot_number || 'S/L').toUpperCase();
@@ -1080,7 +1518,7 @@ async function buscarLoteAutomaticoFIFO() {
     const stInfo = consultarEstatusItem(item, mapaEstatus);
     item._status_stock = stInfo.status;
     item._oe_folio = stInfo.oe;
-    const bloqueadoParaSalida = (stInfo.status === 'CALIDAD' || stInfo.status === 'RETRABAJO');
+    const bloqueadoParaSalida = (stInfo.status === 'CALIDAD' || stInfo.status === 'RETRABAJO' || stInfo.status === 'SCRAP');
 
     let esFifoSeleccionado = false;
     if (!primerHabilItem && (!bloqueadoParaSalida || mode === 'TRANSFERENCIA')) {
@@ -1091,6 +1529,7 @@ async function buscarLoteAutomaticoFIFO() {
     let badgeEstatus = `<span style="background:rgba(16,185,129,0.15); color:#10b981; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:800;">🟢 HÁBIL</span>`;
     if (stInfo.status === 'CALIDAD') badgeEstatus = `<span style="background:rgba(245,158,11,0.2); color:#f59e0b; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:800;">🟡 CUARENTENA / CALIDAD</span>`;
     if (stInfo.status === 'RETRABAJO') badgeEstatus = `<span style="background:rgba(249,115,22,0.2); color:#f97316; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:800;">🟠 EN RETRABAJO</span>`;
+    if (stInfo.status === 'SCRAP') badgeEstatus = `<span style="background:rgba(239,68,68,0.2); color:#ef4444; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:800;">🔴 SCRAP</span>`;
     if (stInfo.status === 'ASIGNADO') badgeEstatus = `<span style="background:rgba(59,130,246,0.2); color:#3b82f6; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:800;">🔵 ASIGNADO (${stInfo.oe || 'EMB'})</span>`;
 
     const div = document.createElement('div');
@@ -1118,7 +1557,11 @@ async function buscarLoteAutomaticoFIFO() {
     `;
     div.onclick = () => {
       if (bloqueadoParaSalida && mode === 'SALIDA') {
-        alert(`🚫 CANDADO DE CALIDAD / CUARENTENA:\n\nEl Lote ${item.lot_number || 'S/L'} en [${item.location}] tiene estatus "${stInfo.status}".\nNo se permite darle SALIDA de almacén hasta que Calidad lo libere a DISPONIBLE en la Torre de Control FIFO.`);
+        if (stInfo.status === 'SCRAP') {
+          alert(`🚫 CANDADO DE SCRAP:\n\nEl Lote ${item.lot_number || 'S/L'} en [${item.location}] está en área de SCRAP.\nNo puede salir como embarque a cliente; para darlo de baja definitiva usa la pestaña 4. AJUSTES (-) con motivo Scrap.`);
+        } else {
+          alert(`🚫 CANDADO DE CALIDAD / CUARENTENA:\n\nEl Lote ${item.lot_number || 'S/L'} en [${item.location}] tiene estatus "${stInfo.status}".\nNo se permite darle SALIDA de almacén hasta que Calidad lo libere o transfiera a una ubicación hábil.`);
+        }
         return;
       }
       document.querySelectorAll('.fifo-lote-item').forEach(el => el.classList.remove('selected'));
@@ -1298,8 +1741,8 @@ async function abrirModalStock() {
     d.style.cursor = 'pointer';
 
     const st = consultarEstatusItem(i, mapaEstatus).status;
-    const bloq = (mode === 'SALIDA' && (st === 'CALIDAD' || st === 'RETRABAJO'));
-    const stTag = st === 'CALIDAD' ? ' <b style="color:#f59e0b">[CUARENTENA]</b>' : (st === 'RETRABAJO' ? ' <b style="color:#f97316">[RETRABAJO]</b>' : (st === 'ASIGNADO' ? ' <b style="color:#3b82f6">[ASIGNADO]</b>' : ''));
+    const bloq = (mode === 'SALIDA' && (st === 'CALIDAD' || st === 'RETRABAJO' || st === 'SCRAP'));
+    const stTag = st === 'CALIDAD' ? ' <b style="color:#f59e0b">[CUARENTENA]</b>' : (st === 'RETRABAJO' ? ' <b style="color:#f97316">[RETRABAJO]</b>' : (st === 'SCRAP' ? ' <b style="color:#ef4444">[SCRAP]</b>' : (st === 'ASIGNADO' ? ' <b style="color:#3b82f6">[ASIGNADO]</b>' : '')));
     const contLabel = i.container_code ? `🛒 ${i.container_code}` : `📦 Suelto`;
     d.innerHTML = `📍 <b>${i.location}</b> [${contLabel}] (${i.area})${stTag}<br>Parte: <b>${i.part_number || ''}</b> - Lote: <b>${i.lot_number || 'S/L'}</b> - <b style="color:var(--success)">${i.quantity} pzas</b>`;
 
@@ -1367,7 +1810,7 @@ function bloquearGuardado(b) {
 function mensajeErrorMovimiento(error) {
   const msg = (error && error.message) ? error.message : String(error);
   if (/transfer_group_id/i.test(msg)) {
-    return "⚠️ Falta aplicar la migración WMS en Supabase (columna transfer_group_id).\nEjecuta wms_fix_integridad_inventario.sql y vuelve a intentar.";
+    return "⚠️ Actualización pendiente del sistema WMS. Contacta al Administrador de TI.";
   }
   if (/stock insuficiente/i.test(msg)) return "❌ " + msg;
   return "❌ No se pudo guardar el movimiento:\n" + msg;
@@ -1388,9 +1831,70 @@ async function procesarGuardado() {
   // El comentario es opcional: se completa solo (en AJUSTE ya viaja el motivo de discrepancia)
   if (mode === 'AJUSTE') {
     const mot = document.getElementById('motivoAjuste').value;
-    comm = `[AJUSTE: ${mot}] ${comm}`.trim();
+    const defAdj = (document.getElementById('defectoScrapSelect')?.value || '').trim();
+    const defTagAdj = (ajusteTipo.value === 'NEG' && esMotivoScrap(mot) && defAdj && defAdj !== 'DISPOSICION_FINAL')
+      ? ` [DEFECTO: ${defAdj}]` : '';
+    comm = `[AJUSTE: ${mot}]${defTagAdj} ${comm}`.trim();
   } else if (!comm) {
     comm = COMENTARIO_DEFAULT[mode] || 'Movimiento WMS';
+  }
+
+  // Cualquier REUBICAR (individual o masivo) o ENTRADA hacia Scrap exige seleccionar Defecto del Catálogo de Calidad
+  if (mode === 'TRANSFERENCIA' || mode === 'ENTRADA') {
+    const areaDestTxtChk = (areaDestSelect.options[areaDestSelect.selectedIndex] || {}).text || '';
+    const destLocTxtChk = (document.getElementById('destInput') || {}).value || '';
+    if (esAreaScrap(areaDestTxtChk, destLocTxtChk)) {
+      const defScrapVal = (document.getElementById('defectoScrapSelect')?.value || '').trim();
+      if (!defScrapVal) {
+        return alert("⚠️ DEFECTO OBLIGATORIO DE SCRAP:\n\nCualquier envío o entrada al área Scrap debe indicar el defecto del Catálogo de Calidad (ej. Tiro corto, Ráfaga, Contaminado, etc.).");
+      }
+      comm = `[DEFECTO: ${defScrapVal}] ${comm}`.trim();
+    }
+  }
+
+  if (mode === 'TRANSFERENCIA' && transferMode === 'PULL_MES') {
+    if (!selPullMesRun) return alert("❌ Selecciona la prensa activa de MES de la cual estás recogiendo piezas.");
+    if (!selPullMesRun.part_id) return alert("❌ Esta corrida MES no tiene un Número de Parte asociado.");
+    const qPull = parseInt(qty.value, 10);
+    if (!qPull || qPull <= 0) return alert("❌ Ingresa una cantidad válida de piezas a retirar de la prensa.");
+    if (!selDestId) return alert("❌ Selecciona la Ubicación Fija de DESTINO (y Carrito opcional; déjalo vacío si va en Caja de Cartón / Suelto).");
+
+    const destLocObj = locations.find(l => Number(l.id) === Number(selDestId));
+    const destContObj = containers.find(c => Number(c.id) === Number(selDestContId));
+    const commPull = ordenFolio ? `[OP:${ordenFolio}] ${comm}` : comm;
+
+    bloquearGuardado(true);
+    try {
+      const { data: resPull, error: errPull } = await _client.rpc('mes_pull_material_wip', {
+        p_run_id: selPullMesRun.run_id,
+        p_part_id: selPullMesRun.part_id,
+        p_qty: qPull,
+        p_to_location_id: selDestId,
+        p_to_container_id: selDestContId || null,
+        p_comment: commPull
+      });
+      if (errPull) throw errPull;
+
+      const medioTxt = destContObj
+        ? `🛒 Carrito ${destContObj.location_code}`
+        : `📦 Caja de Cartón / Suelto (Sin contenedor móvil)`;
+      alert(`✅ ¡Pull MES Registrado con Éxito!\n\n` +
+            `• Prensa / WIP: ${resPull.wip_location} (#RUN-${resPull.run_id})\n` +
+            `• N° Parte: ${selPullMesRun.part_number} · Lote: ${resPull.lot_number}\n` +
+            `• Retirado: +${Number(resPull.qty_pulled).toLocaleString()} pzs (Acumulado corrida: ${Number(resPull.pulled_total).toLocaleString()} pzs)\n` +
+            `• Destino: ${destLocObj ? destLocObj.location_code : selDestId} · ${medioTxt}`);
+
+      qty.value = '';
+      selDestContId = null;
+      if (document.getElementById('destContInput')) destContInput.value = '';
+      comment.value = '';
+      await Promise.all([cargarCorridasPullMes(), cargarAlertasWipPendienteWms()]);
+    } catch (e) {
+      alert(mensajeErrorMovimiento(e));
+    } finally {
+      bloquearGuardado(false);
+    }
+    return;
   }
 
   if (mode === 'TRANSFERENCIA' && transferMode === 'CARRITO') {
@@ -1445,6 +1949,26 @@ async function procesarGuardado() {
   if (requiereDestino && !selDestId) return alert("❌ Debe seleccionar una Ubicación Fija de Destino.");
   if (requiereOrigen && !selOrigId) return alert("❌ Debe seleccionar una Ubicación Fija de Origen (toca el campo para elegir del stock).");
 
+  if (mode === 'AJUSTE') {
+    const motAj = document.getElementById('motivoAjuste').value;
+    const areaObjTxt = isNeg
+      ? ((selOrigItem && selOrigItem.area) || (areaSelect.options[areaSelect.selectedIndex] || {}).text || '')
+      : ((areaDestSelect.options[areaDestSelect.selectedIndex] || {}).text || '');
+    const locObjTxt = isNeg
+      ? ((selOrigItem && selOrigItem.location) || originInput.value || '')
+      : ((document.getElementById('destInput') || {}).value || '');
+
+    if (esAreaReworkOCuarentena(areaObjTxt, locObjTxt)) {
+      return alert("🚫 CANDADO DE CALIDAD:\n\nNo se permiten ajustes de inventario en ubicaciones de REWORK o CUARENTENA.\nUsa 3. REUBICAR para liberar el material a piso o enviarlo a Scrap.");
+    }
+    if (esMotivoScrap(motAj) && (!isNeg || !esAreaScrap(areaObjTxt, locObjTxt))) {
+      return alert("🚫 REGLA DE SCRAP:\n\nLos ajustes por motivo Scrap solo pueden aplicarse como Ajuste (-) Negativo dentro del área Scrap (SCR-01).\nPrimero transfiere el material dañado a Scrap en 3. REUBICAR (seleccionando su defecto).");
+    }
+    if (esAreaScrap(areaObjTxt, locObjTxt) && (!isNeg || !esMotivoScrap(motAj))) {
+      return alert("🚫 REGLA DE SCRAP:\n\nEn el área Scrap (SCR-01) solo se permiten ajustes (-) Negativos con motivo Scrap (baja definitiva).");
+    }
+  }
+
   if (mode === 'TRANSFERENCIA' && selOrigId === selDestId && (selOrigContId || null) === (selDestContId || null)) {
     return alert("❌ El origen y el destino son exactamente iguales (misma ubicación y mismo contenedor).");
   }
@@ -1488,25 +2012,29 @@ async function procesarGuardado() {
 
     const lista = ordenarFIFO(todosLosLotes);
     if (lista.length > 0) {
-      // El lote que se va a sacar no puede estar en cuarentena / retrabajo
+      // El lote que se va a sacar no puede estar en cuarentena / retrabajo / scrap
       const stSel = consultarEstatusItem({
+        area: areaText,
         location: (selOrigItem && selOrigItem.location) || originInput.value,
         container_code: (selOrigItem && selOrigItem.container_code) || null,
         container_id: selOrigContId,
         lot_number: loteFormateado
       }, mapaEstatus).status;
-      if (stSel === 'CALIDAD' || stSel === 'RETRABAJO') {
-        return alert(`🚫 CANDADO DE CALIDAD:\nEste lote tiene estatus "${stSel}". No se permite SALIDA hasta que Calidad lo libere a DISPONIBLE en la Torre de Control FIFO.`);
+      if (stSel === 'CALIDAD' || stSel === 'RETRABAJO' || stSel === 'SCRAP') {
+        if (stSel === 'SCRAP') {
+          return alert(`🚫 CANDADO DE SCRAP:\nEste lote está en SCRAP y no puede salir como embarque. Para darlo de baja definitiva usa 4. AJUSTES (-) con motivo Scrap.`);
+        }
+        return alert(`🚫 CANDADO DE CALIDAD:\nEste lote tiene estatus "${stSel}". No se permite SALIDA hasta que Calidad lo libere o transfiera a una ubicación hábil.`);
       }
 
       // Solo lotes HÁBILES participan en el FIFO
       const lotesHabiles = lista.filter(l => {
         const st = consultarEstatusItem(l, mapaEstatus).status;
-        return st !== 'CALIDAD' && st !== 'RETRABAJO';
+        return st !== 'CALIDAD' && st !== 'RETRABAJO' && st !== 'SCRAP';
       });
 
       if (lotesHabiles.length === 0) {
-        return alert(`🚫 BLOQUEO DE CALIDAD:\nTodos los lotes disponibles en ${areaText} están en CUARENTENA o RETRABAJO. Deben liberarse primero en la Torre de Control FIFO.`);
+        return alert(`🚫 BLOQUEO DE CALIDAD / SCRAP:\nTodos los lotes disponibles en ${areaText} están en CUARENTENA, RETRABAJO o SCRAP.`);
       }
 
       const loteMasViejoGlobal = lotesHabiles[0].lot_number || '';
@@ -1523,10 +2051,265 @@ async function procesarGuardado() {
     }
   }
 
+    if (mode === 'ENTRADA' || mode === 'SALIDA') {
+      const dupCheck = await verificarPosibleDuplicado(q);
+      if (dupCheck && dupCheck.alerta) {
+        const continuar = await mostrarModalDuplicado(dupCheck);
+        if (!continuar) return;
+        comm = `${comm} [CONFIRMADO ADICIONAL]`.trim();
+      }
+    }
+
   bloquearGuardado(true);
   try { await guardarMovimiento(currentUserId, q, comm, loteFormateado, ordenFolio); }
   catch (e) { alert(mensajeErrorMovimiento(e)); }
   finally { bloquearGuardado(false); }
+}
+
+// =========================================================================
+// 6B. AVISO INTELIGENTE ANTI-DUPLICACIÓN (ENTRADAS Y SALIDAS)
+// Ventana: todo el día actual y al menos 6 horas continuas (cubre turno nocturno)
+// =========================================================================
+let _resolverDupModal = null;
+
+function resolverModalDuplicado(acepta) {
+  document.getElementById('modalAvisoDuplicado').style.display = 'none';
+  if (typeof _resolverDupModal === 'function') {
+    const fn = _resolverDupModal;
+    _resolverDupModal = null;
+    fn(!!acepta);
+  }
+}
+
+function formatearTiempoTranscurrido(dt) {
+  const mins = Math.max(0, Math.round((Date.now() - dt.getTime()) / 60000));
+  if (currentLang === 'en') {
+    if (mins < 1) return 'less than 1 minute ago';
+    if (mins === 1) return '1 minute ago';
+    if (mins < 60) return `${mins} minutes ago`;
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return m ? `${h}h ${m}m ago` : `${h} hour${h > 1 ? 's' : ''} ago`;
+  }
+  if (currentLang === 'ko') {
+    if (mins < 1) return '1분 미만 전';
+    if (mins < 60) return `${mins}분 전`;
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return m ? `${h}시간 ${m}분 전` : `${h}시간 전`;
+  }
+  if (mins < 1) return 'hace menos de 1 minuto';
+  if (mins === 1) return 'hace 1 minuto';
+  if (mins < 60) return `hace ${mins} minutos`;
+  const h = Math.floor(mins / 60), m = mins % 60;
+  const hTxt = h === 1 ? '1 hora' : `${h} horas`;
+  const mTxt = m === 1 ? '1 minuto' : `${m} minutos`;
+  return m ? `hace ${hTxt} y ${mTxt}` : `hace ${hTxt}`;
+}
+
+async function verificarPosibleDuplicado(q) {
+  try {
+    const partObj = parts.find(p => Number(p.id) === Number(selPartId));
+    const partCode = (partObj && partObj.part_number) || partSearch.value.trim();
+    if (!partCode) return { alerta: false };
+
+    const ahora = new Date();
+    const inicioHoyLocal = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate(), 0, 0, 0, 0);
+    const hace6Horas = new Date(ahora.getTime() - 6 * 60 * 60 * 1000);
+    const desde = inicioHoyLocal < hace6Horas ? inicioHoyLocal : hace6Horas;
+    const desdeUTC = desde.toISOString().replace('Z', '');
+
+    const { data: recientes, error } = await _client
+      .from('v_history_master')
+      .select('id, created_at, part_number, movement_type, area, from_location, to_location, from_container, to_container, quantity, user_email, reversado, es_reversa')
+      .eq('part_number', partCode)
+      .eq('movement_type', mode)
+      .eq('reversado', false)
+      .eq('es_reversa', false)
+      .gte('created_at', desdeUTC)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(20);
+
+    if (error) {
+      console.warn('verificarPosibleDuplicado:', error.message);
+      return { alerta: false };
+    }
+
+    const lista = recientes || [];
+
+    if (mode === 'ENTRADA') {
+      const destLocObj = locations.find(l => Number(l.id) === Number(selDestId));
+      const destContObj = containers.find(c => Number(c.id) === Number(selDestContId));
+      const destLocCode = destLocObj ? destLocObj.location_code : '';
+      const destContCode = destContObj ? destContObj.location_code : '';
+
+      let stockActualCarrito = 0;
+      if (selDestContId) {
+        const { data: stCarro } = await _client
+          .from('v_inventory_by_location')
+          .select('quantity')
+          .eq('part_id', selPartId)
+          .eq('container_id', selDestContId)
+          .gt('quantity', 0);
+        stockActualCarrito = (stCarro || []).reduce((s, r) => s + Number(r.quantity || 0), 0);
+      }
+
+      let matches = [];
+      if (destContCode) {
+        // Misma pieza + mismo carrito dentro de hoy / últimas 6 h (priorizar misma cantidad si existe)
+        matches = lista.filter(r => String(r.to_container || '').toUpperCase() === destContCode.toUpperCase());
+        const exactos = matches.filter(r => Math.abs(Number(r.quantity)) === q);
+        if (exactos.length) matches = exactos.concat(matches.filter(r => Math.abs(Number(r.quantity)) !== q));
+      } else {
+        // Suelto sin carrito: misma pieza + misma ubicación fija + misma cantidad
+        matches = lista.filter(r =>
+          !r.to_container &&
+          String(r.to_location || '').toUpperCase() === destLocCode.toUpperCase() &&
+          Math.abs(Number(r.quantity)) === q
+        );
+      }
+
+      if (matches.length > 0) {
+        return {
+          alerta: true,
+          tipo: 'ENTRADA',
+          prev: matches[0],
+          extraCount: matches.length - 1,
+          partCode,
+          nuevaQty: q,
+          locCode: destLocCode,
+          contCode: destContCode,
+          stockActualCarrito
+        };
+      }
+
+      // Incluso si la entrada fue de un día anterior, avisar si el carrito YA tiene stock activo de la misma pieza
+      if (destContCode && stockActualCarrito > 0) {
+        return {
+          alerta: true,
+          tipo: 'ENTRADA_STOCK_CARRO',
+          prev: null,
+          extraCount: 0,
+          partCode,
+          nuevaQty: q,
+          locCode: destLocCode,
+          contCode: destContCode,
+          stockActualCarrito
+        };
+      }
+      return { alerta: false };
+    }
+
+    if (mode === 'SALIDA') {
+      const origLocObj = locations.find(l => Number(l.id) === Number(selOrigId));
+      const origContObj = containers.find(c => Number(c.id) === Number(selOrigContId));
+      const origLocCode = (selOrigItem && selOrigItem.location) || (origLocObj ? origLocObj.location_code : '');
+      const origContCode = (selOrigItem && selOrigItem.container_code) || (origContObj ? origContObj.location_code : '');
+
+      let matches = [];
+      if (origContCode) {
+        // Misma pieza + mismo carrito + misma cantidad dentro de hoy / últimas 6 h
+        matches = lista.filter(r =>
+          String(r.from_container || '').toUpperCase() === origContCode.toUpperCase() &&
+          Math.abs(Number(r.quantity)) === q
+        );
+      } else {
+        // Suelto sin carrito: misma pieza + misma ubicación fija + misma cantidad
+        matches = lista.filter(r =>
+          !r.from_container &&
+          String(r.from_location || '').toUpperCase() === origLocCode.toUpperCase() &&
+          Math.abs(Number(r.quantity)) === q
+        );
+      }
+
+      if (matches.length > 0) {
+        return {
+          alerta: true,
+          tipo: 'SALIDA',
+          prev: matches[0],
+          extraCount: matches.length - 1,
+          partCode,
+          nuevaQty: q,
+          locCode: origLocCode,
+          contCode: origContCode,
+          stockActualCarrito: 0
+        };
+      }
+    }
+
+    return { alerta: false };
+  } catch (e) {
+    console.warn('Error en verificarPosibleDuplicado:', e);
+    return { alerta: false };
+  }
+}
+
+function mostrarModalDuplicado(info) {
+  return new Promise(resolve => {
+    _resolverDupModal = resolve;
+    const titleEl = document.getElementById('txtModalDupTitle');
+    const boxEl = document.getElementById('dupResumenBox');
+    const pregEl = document.getElementById('txtModalDupPregunta');
+    const btnCancelTxt = document.getElementById('txtBtnDupCancel');
+    const btnConfirmTxt = document.getElementById('txtBtnDupConfirm');
+
+    const esEntrada = info.tipo === 'ENTRADA' || info.tipo === 'ENTRADA_STOCK_CARRO';
+    const movLabel = esEntrada ? 'ENTRADA' : 'SALIDA';
+
+    titleEl.innerHTML = `<i class="fas fa-triangle-exclamation"></i> ${
+      esEntrada ? 'POSIBLE ENTRADA DUPLICADA' : 'POSIBLE SALIDA DUPLICADA'
+    }`;
+
+    if (info.tipo === 'ENTRADA_STOCK_CARRO') {
+      boxEl.innerHTML = `
+        <div style="margin-bottom:6px; font-weight:800; color:#b45309;">
+          🛒 El carrito <b>${info.contCode}</b> ya tiene stock activo de este Número de Parte en el sistema.
+        </div>
+        <div>📦 N° de Parte: <b>${info.partCode}</b></div>
+        <div>🛒 Ubicación Móvil: <b>${info.contCode}</b> • 📍 Destino nuevo: <b>${info.locCode || '-'}</b></div>
+        <div>📊 Existencia actual en carrito: <b style="color:var(--primary);">${info.stockActualCarrito} pzs</b> • Nueva entrada: <b>+${info.nuevaQty} pzs</b></div>
+      `;
+    } else {
+      const p = info.prev;
+      const dt = parseFechaDB(p.created_at);
+      const haceTxt = !isNaN(dt.getTime()) ? formatearTiempoTranscurrido(dt) : 'recientemente';
+      const horaTxt = !isNaN(dt.getTime())
+        ? dt.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit' }) + ' ' + dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : '-';
+      const prevQty = Math.abs(Number(p.quantity) || 0);
+      const mismaCant = prevQty === info.nuevaQty;
+      const oper = (p.user_email || 'OPERADOR').split('@')[0].toUpperCase();
+      const prevLoc = esEntrada ? (p.to_location || '-') : (p.from_location || '-');
+      const prevCont = esEntrada ? (p.to_container || '') : (p.from_container || '');
+
+      boxEl.innerHTML = `
+        <div style="margin-bottom:8px; font-weight:800; color:#b45309;">
+          ⏱️ Ya se registró una <b>${movLabel}</b> similar <u>${haceTxt}</u> (${horaTxt}):
+        </div>
+        <div>🔖 Folio previo: <b>#${p.id}</b> • 👤 Operador: <b>${oper}</b></div>
+        <div>📦 N° de Parte: <b>${info.partCode}</b></div>
+        <div>📍 Ubicación Fija: <b>${prevLoc}</b> (${p.area || '-'}) • 🛒 Ubicación Móvil: <b>${prevCont || '- (Suelto)'}</b></div>
+        <div>🔢 Cantidad previa: <b>${prevQty} pzs</b> ${
+          mismaCant
+            ? '<span style="background:#fee2e2; color:#b91c1c; padding:1px 6px; border-radius:4px; font-size:11px; font-weight:800;">MISMA CANTIDAD</span>'
+            : `• Nueva: <b>${info.nuevaQty} pzs</b>`
+        }</div>
+        ${esEntrada && info.stockActualCarrito > 0
+          ? `<div style="margin-top:4px;">📊 Stock actual en carrito <b>${info.contCode}</b>: <b style="color:var(--primary);">${info.stockActualCarrito} pzs</b></div>`
+          : ''}
+        ${info.extraCount > 0
+          ? `<div style="margin-top:4px; font-size:11px; color:var(--text-secondary);">+ ${info.extraCount} movimiento(s) similar(es) adicional(es) en el mismo periodo.</div>`
+          : ''}
+      `;
+    }
+
+    pregEl.innerText = esEntrada
+      ? '¿Estás seguro de que es una ENTRADA adicional real y NO una captura duplicada del mismo carrito?'
+      : '¿Estás seguro de que deseas continuar con esta SALIDA y NO es una salida duplicada?';
+    btnCancelTxt.innerText = 'Cancelar (No registrar)';
+    btnConfirmTxt.innerText = esEntrada ? 'Sí, continuar entrada' : 'Sí, continuar salida';
+
+    document.getElementById('modalAvisoDuplicado').style.display = 'flex';
+  });
 }
 
 // El estatus de calidad (CALIDAD / RETRABAJO / ASIGNADO) vive en marcas por ubicación+carro+lote.
@@ -1542,7 +2325,8 @@ async function propagarEstatusTransferencia(userId, movs) {
       if (!cache[it.part_id]) cache[it.part_id] = await obtenerMapaEstatusParte(it.part_id, it.part_number);
       const st = consultarEstatusItem(
         { location: codeLoc(it.fromLocId), container_code: codeCont(it.fromContId), lot_number: it.lot },
-        cache[it.part_id]
+        cache[it.part_id],
+        false
       );
       if (!st || st.status === 'DISPONIBLE') continue;
 
@@ -1695,7 +2479,7 @@ async function guardarMovimiento(userId, q, comm, loteEspecifico, ordenFolio) {
 // =========================================================================
 async function cargarMovimientosRecientes() {
   const tbody = document.getElementById('reversasTableBody');
-  tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:20px;">Cargando movimientos...</td></tr>`;
+  tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:20px;">Cargando movimientos...</td></tr>`;
 
   const { data, error } = await _client.from('v_history_master')
     .select('*')
@@ -1704,14 +2488,29 @@ async function cargarMovimientosRecientes() {
     .limit(50);
 
   if (error || !data) {
-    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; color:var(--danger); padding:20px;">Error al cargar historial.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; color:var(--danger); padding:20px;">Error al cargar historial.</td></tr>`;
     return;
   }
+
+  // Identificar transfer_group_id que involucren REWORK o CUARENTENA para bloquear ambos lados visualmente
+  const gruposCalidad = new Set();
+  data.forEach(r => {
+    const locT = (r.to_location && r.to_location !== '-') ? r.to_location : '';
+    const locF = (r.from_location && r.from_location !== '-') ? r.from_location : '';
+    if (r.transfer_group_id && (esAreaReworkOCuarentena(r.area, locT) || esAreaReworkOCuarentena(r.area, locF))) {
+      gruposCalidad.add(r.transfer_group_id);
+    }
+  });
 
   tbody.innerHTML = data.map(m => {
     const esReversado = m.reversado === true;
     const esReversaMisma = m.movement_type === 'REVERSA';
     const esMarcaEstatus = Number(m.quantity) === 0;
+    const locT = (m.to_location && m.to_location !== '-') ? m.to_location : '';
+    const locF = (m.from_location && m.from_location !== '-') ? m.from_location : '';
+    const esMovCalidad = esAreaReworkOCuarentena(m.area, locT)
+      || esAreaReworkOCuarentena(m.area, locF)
+      || (m.transfer_group_id && gruposCalidad.has(m.transfer_group_id));
 
     let botonAccion = '';
     if (esReversado) {
@@ -1720,11 +2519,20 @@ async function cargarMovimientosRecientes() {
       botonAccion = `<span style="font-size:10px; color:var(--text-secondary); font-weight:bold;">ESTATUS</span>`;
     } else if (esReversaMisma) {
       botonAccion = `<span style="font-size:10px; color:var(--text-secondary); font-weight:bold;">REVERSA</span>`;
+    } else if (esMovCalidad) {
+      botonAccion = `<span title="No se permiten reversas en REWORK o CUARENTENA" style="background:rgba(245,158,11,0.16); color:#b45309; border:1px solid rgba(245,158,11,0.35); padding:3px 7px; border-radius:6px; font-size:10px; font-weight:800; display:inline-flex; align-items:center; gap:4px;"><i class="fas fa-lock"></i> CALIDAD</span>`;
     } else {
-      const ubicTxt = m.to_container || m.from_container || m.to_location || m.from_location || 'Piso';
+      const locFijaBtn = (m.to_location && m.to_location !== '-') ? m.to_location : ((m.from_location && m.from_location !== '-') ? m.from_location : '-');
+      const locMovilBtn = m.to_container || m.from_container || '';
+      const ubicTxt = locMovilBtn ? `${locFijaBtn} / ${locMovilBtn}` : locFijaBtn;
       const escArg = s => String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
       botonAccion = `<button class="btn-reversar" onclick="abrirModalReversa('${escArg(m.id)}', '${escArg(m.part_number)}', '${escArg(m.quantity)}', '${escArg(m.movement_type)}', '${escArg(ubicTxt)}')"><i class="fas fa-undo"></i> Reversar</button>`;
     }
+
+    const locFijaRaw = (m.to_location && m.to_location !== '-') ? m.to_location : ((m.from_location && m.from_location !== '-') ? m.from_location : '-');
+    const locMovilRaw = m.to_container || m.from_container || '';
+    const locFijaCell = locFijaRaw !== '-' ? `📍 <b>${locFijaRaw}</b>` : '<span style="color:var(--text-secondary);">-</span>';
+    const locMovilCell = locMovilRaw ? `🛒 <b>${locMovilRaw}</b>` : '<span style="color:var(--text-secondary);">-</span>';
 
     let horaSegura = '-';
     if (m.created_at) {
@@ -1745,7 +2553,8 @@ async function cargarMovimientosRecientes() {
         <td><b>${m.part_number || '-'}</b></td>
         <td><span class="badge-std" style="font-size:10px; background:${m.movement_type==='ENTRADA'?'var(--success)':m.movement_type==='SALIDA'?'var(--warning)':m.movement_type==='AJUSTE'?'#d97706':'var(--purple)'};">${m.movement_type}</span></td>
         <td><b>${m.area || '-'}</b></td>
-        <td>${m.to_container ? '🛒 ' + m.to_container : (m.from_container ? '🛒 ' + m.from_container : (m.to_location || m.from_location || '📍 Piso'))}</td>
+        <td>${locFijaCell}</td>
+        <td>${locMovilCell}</td>
         <td style="text-align:right; font-weight:800;">${m.quantity}</td>
         <td>${m.lot_number || '-'}</td>
         <td style="font-weight:700; color:var(--primary);">👤 ${(m.user_email || 'OPERADOR').split('@')[0]}</td>
@@ -1936,6 +2745,9 @@ function setLang(lang) {
   document.getElementById('optTransfInd').innerText = t.optTransfInd;
   document.getElementById('optTransfCarr').innerText = t.optTransfCarr;
   document.getElementById('optTransfUbic').innerText = t.optTransfUbic;
+  if (document.getElementById('optTransfPullMes') && t.optTransfPullMes) {
+    document.getElementById('optTransfPullMes').innerText = t.optTransfPullMes;
+  }
 
   document.getElementById('lType').innerText = t.lType;
   document.getElementById('optAjustePos').innerText = t.optAjustePos;
@@ -1980,7 +2792,8 @@ function setLang(lang) {
   document.getElementById('thParte').innerText = t.thParte;
   document.getElementById('thMov').innerText = t.thMov;
   document.getElementById('thArea').innerText = t.thArea;
-  document.getElementById('thUbic').innerText = t.thUbic;
+  document.getElementById('thUbicFija').innerText = t.thUbicFija;
+  document.getElementById('thUbicMovil').innerText = t.thUbicMovil;
   document.getElementById('thCant').innerText = t.thCant;
   document.getElementById('thLote').innerText = t.thLote;
   document.getElementById('thOperador').innerText = t.thOperador;
