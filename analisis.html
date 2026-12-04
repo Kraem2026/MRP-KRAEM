@@ -6,6 +6,7 @@
     <title>KRAEM | BI Analytics 80/20</title>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="config.js"></script>
+    <script src="kraem_plantas.js"></script>
   <script src="kraem_nav.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -122,15 +123,31 @@
     let db_parts = [], db_personal = [], db_machines = [], rawData = [], myChart = null, trendChart = null;
 
     async function init() {
-        // Áreas desde catálogo maestro `areas` (admin_areas) + áreas ya registradas históricamente
-        const [rAreas, rTurnos, rHistAreas] = await Promise.all([
-            client.from('areas').select('area_name').eq('active', true).order('area_name'),
+        if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+            await window.KraemPlant.loadFromSupabase();
+        }
+        const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
+
+        // Áreas desde catálogo maestro `areas` filtradas por planta activa
+        const [rAreas, rAreasGen, rTurnos, rHistAreas] = await Promise.all([
+            client.from('areas').select('area_name, area_general_id').eq('active', true).order('area_name'),
+            client.from('areas_generales').select('id, planta_id, active').eq('active', true),
             client.from('rh_turnos').select('id, nombre').order('nombre'),
             client.from('inspeccion_produccion').select('area').limit(500)
         ]);
-        const areaSet = new Set((rAreas.data || []).map(a => a.area_name).filter(Boolean));
-        (rHistAreas.data || []).forEach(r => { if (r.area) areaSet.add(r.area); });
+        const agFiltered = window.KraemPlant ? window.KraemPlant.filterAreasGenerales(rAreasGen.data || []) : (rAreasGen.data || []);
+        const activeAgIds = new Set(agFiltered.map(a => Number(a.id)));
+        const areasPlanta = (rAreas.data || []).filter(a => {
+            if (a.area_general_id != null) return activeAgIds.size === 0 || activeAgIds.has(Number(a.area_general_id));
+            return activePlantId === 1;
+        });
+
+        const areaSet = new Set(areasPlanta.map(a => a.area_name).filter(Boolean));
+        if (activePlantId === 1) {
+            (rHistAreas.data || []).forEach(r => { if (r.area) areaSet.add(r.area); });
+        }
         const sArea = document.getElementById('f_area');
+        sArea.innerHTML = '<option value="">Todas</option>';
         [...areaSet].sort().forEach(nombre => {
             sArea.innerHTML += `<option value="${nombre}">${nombre}</option>`;
         });
@@ -158,7 +175,9 @@
         });
 
         // NOTA: Usamos 'part_name' para coincidir con tu pantalla de captura
-        const parts = window.fetchAllRows ? await window.fetchAllRows('parts', { select: 'part_number, part_name', orderBy: 'part_number' }) : ((await client.from('parts').select('part_number, part_name')).data || []);
+        const parts = window.fetchAllRows
+            ? await window.fetchAllRows('parts', { select: 'part_number, part_name', filter: q => q.eq('is_archived_duplicate', false), orderBy: 'part_number' })
+            : ((await client.from('parts').select('part_number, part_name').eq('is_archived_duplicate', false)).data || []);
         db_parts = parts || [];
         
         const { data: pers } = await client.from('rh_empleados').select('nombre_completo');
@@ -205,8 +224,6 @@
     }
 
     async function fetchData() {
-        let query = client.from('inspeccion_produccion').select('*').order('fecha', {ascending: false});
-        
         const desde = document.getElementById('f_desde').value;
         const hasta = document.getElementById('f_hasta').value;
         const area = document.getElementById('f_area').value;
@@ -219,17 +236,25 @@
         const turno = document.getElementById('f_turno').value;
         const maquina = document.getElementById('m_input').value;
 
-        if(desde) query = query.gte('fecha', desde);
-        if(hasta) query = query.lte('fecha', hasta);
-        if(area) query = query.eq('area', area);
-        if(defecto) query = query.eq('tipo_defecto', defecto);
-        if(destino) query = query.eq('destino', destino);
-        if(np) query = query.eq('num_parte', np);
-        if(turno) query = query.eq('turno', turno);
-        if(maquina) query = query.ilike('maquina', `%${maquina}%`);
+        const buildQ = () => {
+            let q = client.from('inspeccion_produccion').select('*').order('fecha', {ascending: false}).order('id', {ascending: false});
+            if(desde) q = q.gte('fecha', desde);
+            if(hasta) q = q.lte('fecha', hasta);
+            if(area) q = q.eq('area', area);
+            if(defecto) q = q.eq('tipo_defecto', defecto);
+            if(destino) q = q.eq('destino', destino);
+            if(np) q = q.eq('num_parte', np);
+            if(turno) q = q.eq('turno', turno);
+            if(maquina) q = q.ilike('maquina', `%${maquina}%`);
+            return q;
+        };
 
-        const { data, error } = await query;
-        if(error) console.error(error);
+        let data = [];
+        try {
+            data = window.fetchAllQuery ? await window.fetchAllQuery(buildQ) : ((await buildQ()).data || []);
+        } catch (error) {
+            console.error(error);
+        }
 
         // Cruce de datos con la tabla 'parts' local para asegurar la descripción
         rawData = data ? data.map(r => {
@@ -253,12 +278,14 @@
         let tIns = 0, tDef = 0, tScrap = 0, pMap = {}, trendMap = {};
 
         rawData.forEach(r => {
-            tIns += r.cant_inspeccionada; tDef += r.cant_defectuosa;
-            if(r.destino === 'SCRAP') tScrap += r.cant_defectuosa;
-            if(r.tipo_defecto && r.tipo_defecto !== 'NINGUNO') { pMap[r.tipo_defecto] = (pMap[r.tipo_defecto] || 0) + r.cant_defectuosa; }
+            const ci = Number(r.cant_inspeccionada) || 0;
+            const cd = Number(r.cant_defectuosa) || 0;
+            tIns += ci; tDef += cd;
+            if(r.destino === 'SCRAP') tScrap += cd;
+            if(r.tipo_defecto && r.tipo_defecto !== 'NINGUNO') { pMap[r.tipo_defecto] = (pMap[r.tipo_defecto] || 0) + cd; }
             
             // Agrupación de cantidad defectuosa por fecha para la nueva gráfica de tendencia
-            if(r.fecha) { trendMap[r.fecha] = (trendMap[r.fecha] || 0) + r.cant_defectuosa; }
+            if(r.fecha) { trendMap[r.fecha] = (trendMap[r.fecha] || 0) + cd; }
 
             tbody.innerHTML += `<tr>
                 <td>${r.fecha}</td>
@@ -268,8 +295,8 @@
                 <td>T${r.turno}</td>
                 <td>${(r.operador||"").split(' ')[0]}</td>
                 <td>${(r.inspector||"").split(' ')[0]}</td>
-                <td>${r.cant_inspeccionada}</td>
-                <td style="color:red; font-weight:bold">${r.cant_defectuosa}</td>
+                <td>${ci}</td>
+                <td style="color:red; font-weight:bold">${cd}</td>
                 <td>${r.tipo_defecto}</td>
                 <td>${r.destino}</td>
             </tr>`;
@@ -277,7 +304,7 @@
 
         document.getElementById('m_total').innerText = tIns.toLocaleString();
         document.getElementById('m_def').innerText = tDef.toLocaleString();
-        document.getElementById('m_ok').innerText = (tIns - tDef).toLocaleString();
+        document.getElementById('m_ok').innerText = Math.max(0, tIns - tDef).toLocaleString();
         document.getElementById('m_yield').innerText = tIns > 0 ? (((tIns-tDef)/tIns)*100).toFixed(1) + "%" : "0%";
         document.getElementById('m_scrap').innerText = tScrap.toLocaleString();
         renderChart(pMap);
@@ -291,7 +318,7 @@
         const counts = sorted.map(i => i[1]);
         const totalDefectos = counts.reduce((a, b) => a + b, 0);
         let acumulado = 0;
-        const porcentajesAcu = counts.map(c => { acumulado += c; return ((acumulado / totalDefectos) * 100).toFixed(1); });
+        const porcentajesAcu = counts.map(c => { acumulado += c; return totalDefectos > 0 ? ((acumulado / totalDefectos) * 100).toFixed(1) : '0.0'; });
 
         if (myChart) myChart.destroy();
         myChart = new Chart(ctx, {

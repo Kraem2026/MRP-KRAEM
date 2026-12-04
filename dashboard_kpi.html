@@ -6,6 +6,7 @@
   <title>KRAEM MRP | Dashboard Ejecutivo de KPIs</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
+  <script src="kraem_plantas.js"></script>
   <script src="kraem_nav.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
@@ -630,42 +631,67 @@ async function cargarTodo() {
   const cfgAvailFb = Number(KraemSettings.get('kpi', 'oee_avail_fallback_pct', 88));
   const cfgIraTol = Number(KraemSettings.get('wms', 'ira_tolerance_qty', 0));
 
-  // DATOS REALES DESDE SUPABASE FILTRADOS POR EL PERÍODO SELECCIONADO
-  const [rMach, rRuns, rInsp, rPlan, rOrd, rParts, rIra] = await Promise.all([
-    client.from('mes_machines').select('id, machine_code, machine_name, tonnage, status, oee_target_pct').eq('active', true).order('machine_code'),
-    client.from('runs').select('id, machine_id, status, start_time').gte('start_time', startIso).lte('start_time', endIso).order('id', { ascending: false }).limit(500),
+  if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+    await window.KraemPlant.loadFromSupabase();
+  }
+  const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
+
+  // DATOS REALES DESDE SUPABASE FILTRADOS POR EL PERÍODO SELECCIONADO Y PLANTA ACTIVA
+  const [rMach, rAreasGen, rRuns, rInsp, rPlan, rOrd, rParts, rIra] = await Promise.all([
+    client.from('mes_machines').select('id, machine_code, machine_name, area_general_id, tonnage, status, oee_target_pct').eq('active', true).order('machine_code'),
+    client.from('areas_generales').select('id, planta_id, active').eq('active', true),
+    client.from('runs').select('id, machine_id, status, start_time, good_pieces, scrap_pieces, oee_availability, oee_performance, oee_quality, oee_pct').gte('start_time', startIso).lte('start_time', endIso).order('id', { ascending: false }).limit(500),
     client.from('inspeccion_produccion').select('maquina, cant_inspeccionada, cant_defectuosa, fecha').gte('fecha', startDate).lte('fecha', endDate).order('id', { ascending: false }).limit(1000),
     client.from('production_plan').select('id, part_id, machine_id, planned_qty, plan_date, status').gte('plan_date', startDate).lte('plan_date', endDate).order('plan_date', { ascending: false }).limit(300),
-    client.from('production_orders').select('id, folio, part_id, machine_id, quantity_planned, status, created_at').gte('created_at', startIso).lte('created_at', endIso).order('id', { ascending: false }).limit(300),
+    client.from('production_orders').select('id, folio, part_id, machine_id, quantity_planned, quantity_produced, status, created_at').neq('status', 'CANCELADA').gte('created_at', startIso).lte('created_at', endIso).order('id', { ascending: false }).limit(300),
     window.fetchAllRows ? window.fetchAllRows('parts', { select: 'id, part_number', orderBy: 'id' }) : client.from('parts').select('id, part_number'),
     client.from('v_history_master').select('*').or('comment.ilike.%[AUDIT_IRA:%,comment.ilike.%Audit: Sis%').gte('created_at', startIso).lte('created_at', endIso).order('created_at', { ascending: false }).limit(500)
   ]);
 
-  const machs = rMach.data || [];
-  const runs = rRuns.data || [];
+  const agFiltered = window.KraemPlant ? window.KraemPlant.filterAreasGenerales(rAreasGen.data || []) : (rAreasGen.data || []);
+  const activeAgIds = new Set(agFiltered.map(a => Number(a.id)));
+  const machs = (rMach.data || []).filter(m => {
+    if (m.area_general_id != null) return activeAgIds.size === 0 || activeAgIds.has(Number(m.area_general_id));
+    return activePlantId === 1;
+  });
+  const machIdSet = new Set(machs.map(m => Number(m.id)));
+  const runs = (rRuns.data || []).filter(r => !r.machine_id || machIdSet.has(Number(r.machine_id)));
   const insp = rInsp.data || [];
   const totInsp = insp.reduce((s, r) => s + (Number(r.cant_inspeccionada) || 0), 0);
   const totDef = insp.reduce((s, r) => s + (Number(r.cant_defectuosa) || 0), 0);
-  const calGlobal = totInsp > 0 ? ((totInsp - totDef) / totInsp) * 100 : null;
+  const calInsp = totInsp > 0 ? ((totInsp - totDef) / totInsp) * 100 : null;
   const targetAvg = machs.length ? machs.reduce((s, m) => s + (Number(m.oee_target_pct) || cfgOeeTarget), 0) / machs.length : cfgOeeTarget;
-  const dispReal = runs.length && machs.length ? Math.min(100, Math.max(75, (machs.filter(m => m.status === 'RUNNING' || m.status === 'Producción').length / machs.length) * 100 || cfgAvailFb)) : null;
-  const rendReal = runs.length ? cfgPerfDef : null;
-  const oeeReal = (dispReal !== null && rendReal !== null && calGlobal !== null)
-    ? (dispReal / 100) * (rendReal / 100) * (calGlobal / 100) * 100
-    : calGlobal;
+
+  const runsWithOee = runs.filter(r => r.oee_pct != null && Number(r.oee_pct) > 0);
+  const avgRunField = (arr, k) => {
+    const vals = arr.map(x => x[k]).filter(v => v !== null && v !== undefined).map(Number);
+    return vals.length ? (vals.reduce((a, b) => a + b, 0) / vals.length) : null;
+  };
+  const dispReal = runsWithOee.length
+    ? avgRunField(runsWithOee, 'oee_availability')
+    : (runs.length && machs.length ? Math.min(100, Math.max(75, (machs.filter(m => m.status === 'RUNNING' || m.status === 'Producción').length / machs.length) * 100 || cfgAvailFb)) : null);
+  const rendReal = runsWithOee.length ? avgRunField(runsWithOee, 'oee_performance') : (runs.length ? cfgPerfDef : null);
+  const calGlobal = runsWithOee.length ? (avgRunField(runsWithOee, 'oee_quality') ?? calInsp) : calInsp;
+  const oeeReal = runsWithOee.length
+    ? avgRunField(runsWithOee, 'oee_pct')
+    : ((dispReal !== null && rendReal !== null && calGlobal !== null) ? (dispReal / 100) * (rendReal / 100) * (calGlobal / 100) * 100 : calGlobal);
 
   renderOee({
     oee: oeeReal, target: targetAvg, disp: dispReal, rend: rendReal, cal: calGlobal,
-    calSub: totInsp > 0 ? `${(totInsp - totDef).toLocaleString()} OK de ${totInsp.toLocaleString()} insp.` : 'Sin inspecciones registradas',
+    calSub: runsWithOee.length
+      ? `Promedio real de ${runsWithOee.length} corrida(s) MES`
+      : (totInsp > 0 ? `${(totInsp - totDef).toLocaleString()} OK de ${totInsp.toLocaleString()} insp.` : 'Sin inspecciones registradas'),
     machines: machs.map(m => {
+      const mRuns = runsWithOee.filter(r => Number(r.machine_id) === Number(m.id));
       const mInsp = insp.filter(i => String(i.maquina || '').toUpperCase().includes(String(m.machine_code || '').toUpperCase()));
       const mTot = mInsp.reduce((s, r) => s + (Number(r.cant_inspeccionada) || 0), 0);
       const mDef = mInsp.reduce((s, r) => s + (Number(r.cant_defectuosa) || 0), 0);
-      const mCal = mTot > 0 ? ((mTot - mDef) / mTot) * 100 : calGlobal;
+      const mCal = mRuns.length ? avgRunField(mRuns, 'oee_quality') : (mTot > 0 ? ((mTot - mDef) / mTot) * 100 : calGlobal);
+      const mOee = mRuns.length ? avgRunField(mRuns, 'oee_pct') : mCal;
       return {
         code: m.machine_code, name: m.machine_name, tonnage: m.tonnage,
         status: m.status || 'Disponible', target: Number(m.oee_target_pct) || cfgOeeTarget,
-        cal: mCal, oee: mCal
+        cal: mCal, oee: mOee
       };
     })
   });
@@ -689,11 +715,13 @@ async function cargarTodo() {
   const ordRows = (rOrd.data || []).map(o => {
     const done = ['COMPLETADA', 'CERRADA', 'FINALIZADA'].includes(String(o.status));
     const qty = Number(o.quantity_planned) || 0;
+    const realQty = Number(o.quantity_produced || 0) || (done ? qty : 0);
+    const pct = qty > 0 ? Math.min(100, (realQty / qty) * 100) : (done ? 100 : 0);
     return {
       wo: o.folio || `WO-${o.id}`, date: (o.created_at || '').slice(0, 10) || '-', part: partsMap[o.part_id] || `#${o.part_id}`,
       machine: machMap[o.machine_id] || '-', plan: qty,
-      real: done ? qty : 0, pct: done ? 100 : 0,
-      badge: done ? 'b-ok' : 'b-warn', status: o.status || 'PROGRAMADA', done
+      real: realQty, pct,
+      badge: done ? 'b-ok' : (realQty > 0 ? 'b-info' : 'b-warn'), status: o.status || 'PROGRAMADA', done
     };
   });
   const allPlan = [...ordRows, ...planRows];
@@ -758,6 +786,8 @@ document.addEventListener('DOMContentLoaded', () => {
   } else {
     document.addEventListener('kraem:authready', cargarTodo, { once: true });
   }
+  document.addEventListener('kraem:plantchange', cargarTodo);
+  document.addEventListener('kraem:plantsupdated', cargarTodo);
 });
 </script>
 </body>

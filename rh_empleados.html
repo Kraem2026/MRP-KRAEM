@@ -10,6 +10,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     
     <script src="config.js"></script>
+    <script src="kraem_plantas.js"></script>
   <script src="kraem_nav.js"></script>
     
     <style>
@@ -344,8 +345,11 @@
 
         async function init() {
             try {
-                const { data: areas } = await client.from('areas_generales').select('id, nombre').order('nombre');
-                cat_areas = areas || [];
+                if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+                    await window.KraemPlant.loadFromSupabase();
+                }
+                const { data: areas } = await client.from('areas_generales').select('id, nombre, planta_id').order('nombre');
+                cat_areas = window.KraemPlant ? window.KraemPlant.filterAreasGenerales(areas || []) : (areas || []);
 
                 const { data: puestos } = await client.from('rh_puestos').select('id, nombre').order('nombre');
                 cat_puestos = puestos || [];
@@ -397,7 +401,10 @@
                 return;
             }
 
-            db_empleados = data.map(e => {
+            const activeAgIds = new Set(cat_areas.map(a => Number(a.id)));
+            const scopedData = data.filter(e => activeAgIds.size === 0 || activeAgIds.has(Number(e.area_general_id)));
+
+            db_empleados = scopedData.map(e => {
                 const areaObj = cat_areas.find(a => String(a.id) === String(e.area_general_id));
                 const puestoObj = cat_puestos.find(p => String(p.id) === String(e.puesto_id));
                 const rutaObj = cat_rutas.find(r => String(r.id) === String(e.ruta_id));
@@ -772,6 +779,8 @@
             }
         }
         document.addEventListener('kraem:authready', aplicarPermisoEdicionRH);
+        document.addEventListener('kraem:plantchange', init);
+        document.addEventListener('kraem:plantsupdated', init);
         document.addEventListener('DOMContentLoaded', () => {
             init();
             if (window.KraemAuth && window.KraemAuth.ready) aplicarPermisoEdicionRH();

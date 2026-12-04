@@ -6,6 +6,7 @@
     <title>KRAEM | Control de Asistencia</title>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="config.js"></script>
+    <script src="kraem_plantas.js"></script>
   <script src="kraem_nav.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <style>
@@ -172,6 +173,9 @@
         document.getElementById('fecha-texto-largo').innerText = dateObj.toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
 
         try {
+            if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+                await window.KraemPlant.loadFromSupabase();
+            }
             // CORRECCIÓN: Usamos 'rh_puestos!puesto_id(nombre)' para enlazar explícitamente a través de la columna de tu tabla
             const [resEmp, resAreas, resTurnos, resSol, resAsis] = await Promise.all([
                 client.from('rh_empleados').select('id, nombre_completo, foto_url, area_general_id, turno_id, puesto_id, rh_puestos!puesto_id(nombre)').eq('estatus', 'ACTIVO').order('nombre_completo'),
@@ -181,8 +185,9 @@
                 client.from('rh_asistencia_diaria').select('*').eq('fecha', fechaTrabajoGlobal)
             ]);
 
-            empleados = resEmp.data || [];
-            áreas = resAreas.data || [];
+            áreas = window.KraemPlant ? window.KraemPlant.filterAreasGenerales(resAreas.data || []) : (resAreas.data || []);
+            const activeAgIds = new Set(áreas.map(a => Number(a.id)));
+            empleados = (resEmp.data || []).filter(e => activeAgIds.size === 0 || activeAgIds.has(Number(e.area_general_id)));
             turnosMaster = resTurnos.data || [];
             solicitudes = resSol.data || [];
 
@@ -459,6 +464,8 @@
     }
 
     document.addEventListener('DOMContentLoaded', cargarDatos);
+    document.addEventListener('kraem:plantchange', cargarDatos);
+    document.addEventListener('kraem:plantsupdated', cargarDatos);
 </script>
 </body>
 </html>

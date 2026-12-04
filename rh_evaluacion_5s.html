@@ -6,6 +6,7 @@
     <title>KRAEM | Auditoría 5S</title>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="config.js"></script>
+    <script src="kraem_plantas.js"></script>
   <script src="kraem_nav.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <style>
@@ -350,8 +351,13 @@ async function init(){
         }
     }
     try{
-        const { data: areas, error: errAreas } = await client.from('areas_generales').select('*').eq('active', true).order('nombre');
+        if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+            await window.KraemPlant.loadFromSupabase();
+        }
+        const { data: rawAreas, error: errAreas } = await client.from('areas_generales').select('*').eq('active', true).order('nombre');
         if(errAreas) throw errAreas;
+        const areas = window.KraemPlant ? window.KraemPlant.filterAreasGenerales(rawAreas || []) : (rawAreas || []);
+        const activeAgIds = new Set(areas.map(a => Number(a.id)));
         document.getElementById('area_select').innerHTML = '<option value="">Seleccione...</option>' + areas.map(a => `<option value="${a.id}">${a.nombre}</option>`).join('');
 
         const { data: turnos, error: errTurnos } = await client.from('rh_turnos').select('*').order('nombre');
@@ -361,7 +367,7 @@ async function init(){
 
         const { data: emps, error: errEmp } = await client.from('rh_empleados').select('*').eq('estatus', 'ACTIVO').order('nombre_completo');
         if(errEmp) throw errEmp;
-        listaEmpleados = emps;
+        listaEmpleados = (emps || []).filter(e => activeAgIds.size === 0 || activeAgIds.has(Number(e.area_general_id)));
 
         filtrarOperadores();
         cargarAuditorCompleto();
@@ -643,6 +649,8 @@ async function guardar(){
 }
 
 window.onload = init;
+document.addEventListener('kraem:plantchange', init);
+document.addEventListener('kraem:plantsupdated', init);
 </script>
 </body>
 </html>

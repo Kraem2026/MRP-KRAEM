@@ -6,6 +6,7 @@
     <title>Panel Estratégico 5S | KRAEM</title>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="config.js"></script>
+    <script src="kraem_plantas.js"></script>
   <script src="kraem_nav.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
@@ -189,6 +190,8 @@ function cargarPreguntasConfiguradas() {
     }
 }
 
+let activePlantAreaIds5s = new Set();
+
 async function init() {
     cargarPreguntasConfiguradas();
     const hoy = new Date();
@@ -196,17 +199,26 @@ async function init() {
     document.getElementById('f-inicio').value = primero.toISOString().split('T')[0];
     document.getElementById('f-fin').value = hoy.toISOString().split('T')[0];
 
-    const { data: areas } = await client.from('areas_generales').select('*').eq('active', true).order('nombre');
+    if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+        await window.KraemPlant.loadFromSupabase();
+    }
+
+    const { data: rawAreas } = await client.from('areas_generales').select('*').eq('active', true).order('nombre');
+    const areas = window.KraemPlant ? window.KraemPlant.filterAreasGenerales(rawAreas || []) : (rawAreas || []);
+    activePlantAreaIds5s = new Set(areas.map(a => Number(a.id)));
+
     const { data: turnos } = await client.from('rh_turnos').select('*').order('nombre');
-    const { data: emps } = await client.from('rh_empleados').select('*').eq('estatus', 'ACTIVO').order('nombre_completo');
+    const { data: rawEmps } = await client.from('rh_empleados').select('*').eq('estatus', 'ACTIVO').order('nombre_completo');
     
-    masterEmpleados = emps || [];
+    masterEmpleados = (rawEmps || []).filter(e => activePlantAreaIds5s.size === 0 || activePlantAreaIds5s.has(Number(e.area_general_id)));
     masterTurnos = turnos || [];
 
     const aSel = document.getElementById('f-area');
+    aSel.innerHTML = '<option value="">Todas</option>';
     areas?.forEach(a => aSel.innerHTML += `<option value="${a.id}">${a.nombre}</option>`);
     
     const tSel = document.getElementById('f-turno');
+    tSel.innerHTML = '<option value="">Todos</option>';
     turnos?.forEach(t => tSel.innerHTML += `<option value="${t.id}">${t.nombre}</option>`);
 
     manejarCambioTipo();
@@ -287,22 +299,30 @@ async function loadData() {
     let fFin = new Date(fin);
     fFin.setHours(23,59,59,999);
 
-    let query = client.from('rh_evaluaciones_5s')
-        .select('*, areas_generales(nombre), mes_machines(machine_code), rh_empleados!empleado_id(nombre_completo), rh_turnos(nombre), auditor:rh_empleados!auditor_id(nombre_completo)')
-        .gte('created_at', inicio)
-        .lte('created_at', fFin.toISOString())
-        .order('created_at', { ascending: true });
+    const build5sQuery = () => {
+        let query = client.from('rh_evaluaciones_5s')
+            .select('*, areas_generales(nombre), mes_machines(machine_code), rh_empleados!empleado_id(nombre_completo), rh_turnos(nombre), auditor:rh_empleados!auditor_id(nombre_completo)')
+            .gte('created_at', inicio)
+            .lte('created_at', fFin.toISOString())
+            .order('created_at', { ascending: true });
 
-    if(tipo) query = query.eq('tipo_auditoria', tipo);
-    if(area) query = query.eq('area_general_id', area);
-    if(turno) query = query.eq('turno_id', turno);
-    if(maquina) query = query.eq('machine_id', maquina);
-    if(operador) query = query.eq('empleado_id', operador);
+        if(tipo) query = query.eq('tipo_auditoria', tipo);
+        if(area) query = query.eq('area_general_id', area);
+        if(turno) query = query.eq('turno_id', turno);
+        if(maquina) query = query.eq('machine_id', maquina);
+        if(operador) query = query.eq('empleado_id', operador);
+        return query;
+    };
 
-    const { data, error } = await query;
-    if(error) { console.error("Error cargando auditorías:", error); return; }
-    
-    lastFetchedData = data || [];
+    let data = [];
+    try {
+        data = window.fetchAllQuery ? await window.fetchAllQuery(build5sQuery) : ((await build5sQuery()).data || []);
+    } catch (error) {
+        console.error("Error cargando auditorías:", error);
+        return;
+    }
+
+    lastFetchedData = (data || []).filter(r => area || activePlantAreaIds5s.size === 0 || activePlantAreaIds5s.has(Number(r.area_general_id)));
     processDashboard(lastFetchedData);
 }
 
@@ -1092,6 +1112,8 @@ async function generateAuditableQuestionsPDF() {
 }
 
 window.onload = init;
+document.addEventListener('kraem:plantchange', init);
+document.addEventListener('kraem:plantsupdated', init);
 </script>
 </body>
 </html>
