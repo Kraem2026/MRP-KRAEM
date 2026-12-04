@@ -84,6 +84,7 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
     const MODULE_BY_PAGE = {
         'dashboard.html': 'dashboard', 'dashboard_kpi.html': 'dashboard',
         'configuracion_sistema.html': 'configuracion',
+        'apex_clientes_admin.html': 'configuracion',
         'rh_empleados.html': 'rh_personal', 'admin_rh.html': 'rh_personal', 'rh_turnos.html': 'rh_personal',
         'rh_reporte_asistencia.html': 'rh_prenomina',
         'rh_solicitudes.html': 'rh_solicitudes',

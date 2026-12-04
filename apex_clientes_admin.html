@@ -1,0 +1,1197 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>APEX SYSTEM | Consola Privada de Clientes y Cobranza</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="kraem_nav.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<style>
+  :root {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --text: #0f172a;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --accent: #2563eb;
+    --emerald: #059669;
+    --emerald-bg: rgba(16, 185, 129, 0.12);
+    --amber: #d97706;
+    --amber-bg: rgba(245, 158, 11, 0.13);
+    --rose: #e11d48;
+    --rose-bg: rgba(244, 63, 94, 0.12);
+    --blue-bg: rgba(59, 130, 246, 0.11);
+  }
+  [data-theme="dark"] {
+    --bg: #090d16;
+    --surface: #111827;
+    --surface-2: #0f172a;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --border: #1e293b;
+    --accent: #3b82f6;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+  }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* Gate */
+  #accessDeniedBox {
+    max-width: 480px;
+    margin: 90px auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 28px;
+    text-align: center;
+  }
+
+  /* Topbar */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-mark {
+    width: 32px; height: 32px; border-radius: 8px;
+    background: #0f172a; color: #f59e0b; border: 1px solid #334155;
+    display: flex; align-items: center; justify-content: center; font-size: 14px;
+  }
+  .brand h1 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+  .brand small { display: block; font-size: 11px; color: var(--muted); }
+  .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    border-radius: 7px;
+    padding: 6px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background .15s, border-color .15s;
+  }
+  .btn:hover { background: var(--surface-2); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-primary:hover { filter: brightness(1.06); background: var(--accent); }
+  .btn-success { background: var(--emerald); border-color: var(--emerald); color: #fff; }
+  .btn-success:hover { filter: brightness(1.06); background: var(--emerald); }
+  .btn-danger-soft { background: var(--rose-bg); color: var(--rose); border-color: rgba(244,63,94,0.25); }
+  .btn-sm { padding: 4px 8px; font-size: 11.5px; }
+
+  .main { max-width: 1580px; margin: 0 auto; padding: 14px 18px 40px; }
+
+  /* Dense KPI Strip */
+  .kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .kpi-cell {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .kpi-cell.clickable { cursor: pointer; }
+  .kpi-cell.clickable:hover { border-color: var(--accent); }
+  .kpi-cell.active-filter { border-color: var(--accent); background: var(--blue-bg); }
+  .kpi-lbl { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; display: flex; justify-content: space-between; align-items: center; }
+  .kpi-val { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kpi-sub { font-size: 11px; color: var(--muted); }
+
+  /* Toolbar */
+  .toolbar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+    padding: 10px 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .toolbar-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1; }
+  input, select, textarea {
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 6px 9px;
+    font-size: 12.5px;
+    font-family: inherit;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+  .search-wrap { position: relative; min-width: 250px; flex: 1; max-width: 380px; }
+  .search-wrap input { width: 100%; padding-left: 28px; padding-right: 48px; }
+  .search-wrap i { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 12px; }
+  .kbd {
+    position: absolute; right: 7px; top: 50%; transform: translateY(-50%);
+    font-size: 10px; padding: 1px 5px; border: 1px solid var(--border);
+    border-radius: 4px; color: var(--muted); background: var(--surface);
+  }
+
+  /* Data Grid */
+  .grid-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0 0 8px 8px;
+    overflow: auto;
+    max-height: calc(100vh - 250px);
+  }
+  table { width: 100%; border-collapse: collapse; min-width: 980px; }
+  thead th {
+    position: sticky; top: 0; z-index: 10;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    padding: 8px 10px;
+    text-align: left;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  tbody td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+    font-size: 12.5px;
+  }
+  tbody tr { cursor: pointer; transition: background .1s; }
+  tbody tr:hover td { background: var(--surface-2); }
+  tbody tr.selected td { background: var(--blue-bg); }
+
+  /* Chips */
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 600;
+    border: 1px solid transparent; white-space: nowrap;
+  }
+  .chip-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .chip-ok { background: var(--emerald-bg); color: var(--emerald); border-color: rgba(16,185,129,0.25); }
+  .chip-warn { background: var(--amber-bg); color: var(--amber); border-color: rgba(245,158,11,0.28); }
+  .chip-bad { background: var(--rose-bg); color: var(--rose); border-color: rgba(244,63,94,0.28); }
+  .chip-info { background: var(--blue-bg); color: var(--accent); border-color: rgba(59,130,246,0.25); }
+  .chip-muted { background: var(--surface-2); color: var(--muted); border-color: var(--border); }
+
+  /* Slide-Over Inspector Drawer */
+  .drawer-backdrop {
+    position: fixed; inset: 0; background: rgba(2,6,23,0.45);
+    display: none; z-index: 80;
+  }
+  .drawer {
+    position: fixed; top: 0; right: -580px; bottom: 0; width: 100%; max-width: 560px;
+    background: var(--surface); border-left: 1px solid var(--border);
+    z-index: 90; display: flex; flex-direction: column;
+    transition: right .2s ease;
+  }
+  .drawer.open { right: 0; }
+  .drawer-head {
+    padding: 12px 16px; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+  }
+  .drawer-tabs {
+    display: flex; gap: 2px; padding: 6px 12px 0;
+    border-bottom: 1px solid var(--border); background: var(--surface-2);
+    overflow-x: auto;
+  }
+  .dtab {
+    border: none; background: transparent; color: var(--muted);
+    padding: 8px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+    border-bottom: 2px solid transparent; white-space: nowrap;
+  }
+  .dtab.active { color: var(--accent); border-bottom-color: var(--accent); background: var(--surface); border-radius: 6px 6px 0 0; }
+  .drawer-body { flex: 1; overflow-y: auto; padding: 14px 16px; }
+  .form-2col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .fg { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .fg label { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; }
+  .mods-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 4px; }
+  .mod-check {
+    display: flex; align-items: center; gap: 7px; padding: 6px 8px;
+    border: 1px solid var(--border); border-radius: 6px; font-size: 12px; cursor: pointer;
+    background: var(--bg);
+  }
+  .sub-card {
+    border: 1px solid var(--border); border-radius: 8px; padding: 11px;
+    background: var(--bg); margin-bottom: 12px;
+  }
+  .sub-card h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.03em; }
+  .mini-table { width: 100%; border-collapse: collapse; min-width: 0; }
+  .mini-table th, .mini-table td { padding: 6px 7px; border-bottom: 1px solid var(--border); font-size: 11.5px; }
+  .mini-table th { background: var(--surface-2); position: static; }
+
+  /* Modal */
+  .modal-back {
+    position: fixed; inset: 0; background: rgba(2,6,23,0.55);
+    display: none; align-items: center; justify-content: center; z-index: 100; padding: 14px;
+  }
+  .modal-box {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    width: 100%; max-width: 660px; max-height: 90vh; overflow-y: auto; padding: 18px;
+  }
+  .toast {
+    position: fixed; bottom: 18px; right: 18px; z-index: 200;
+    background: #0f172a; color: #f8fafc; border: 1px solid #334155;
+    padding: 9px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+    display: none; align-items: center; gap: 8px;
+  }
+  @media(max-width:640px) { .form-2col, .mods-grid { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div id="accessDeniedBox" style="display:none;">
+  <div style="font-size:34px;color:var(--rose);margin-bottom:10px;"><i class="fas fa-shield-halved"></i></div>
+  <h2 style="margin:0 0 8px;">Acceso Restringido — Solo SUPERADMIN</h2>
+  <p style="color:var(--muted);margin:0 0 18px;line-height:1.5;">
+    Este módulo administra información confidencial de clientes y facturación de APEX SYSTEM y está protegido por verificación de rol y RLS en Supabase.
+  </p>
+  <button class="btn btn-primary" onclick="window.location.replace('dashboard.html')"><i class="fas fa-arrow-left"></i> Volver al Dashboard</button>
+</div>
+
+<div id="workspace" style="display:none;">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark"><i class="fas fa-crown"></i></div>
+      <div>
+        <h1>APEX SYSTEM · Administración de Clientes &amp; Cobranza <span class="chip chip-info" style="margin-left:6px;"><span class="chip-dot"></span> SUPERADMIN RLS</span></h1>
+        <small>Contratos SaaS, módulos liberados, modificaciones, gastos indirectos, historial de pagos y cobranza</small>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="userBadge" class="chip chip-muted mono">...</span>
+      <button class="btn" onclick="cargarTodo()"><i class="fas fa-rotate"></i> Actualizar</button>
+      <button class="btn" onclick="toggleTheme()" title="Tema"><i id="themeIcon" class="fas fa-moon"></i></button>
+      <button class="btn" onclick="window.location.href='configuracion_sistema.html'"><i class="fas fa-arrow-left"></i> Configuración</button>
+    </div>
+  </header>
+
+  <main class="main">
+    <!-- KPI STRIP -->
+    <section class="kpi-strip">
+      <div class="kpi-cell clickable" id="kpiCardAll" onclick="setStatusFilter('TODOS')">
+        <div class="kpi-lbl">Clientes Activos <i class="fas fa-building"></i></div>
+        <div class="kpi-val num" id="kpiActivos">0</div>
+        <div class="kpi-sub" id="kpiTotSub">0 registrados en total</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-lbl">MRR Mensual Estimado <i class="fas fa-chart-line"></i></div>
+        <div class="kpi-val mono" id="kpiMrr">$0.00</div>
+        <div class="kpi-sub" id="kpiMrrSub">Cuotas base + extras recurrentes</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-lbl">Cobrado Mes Actual <i class="fas fa-check-circle" style="color:var(--emerald)"></i></div>
+        <div class="kpi-val mono" style="color:var(--emerald)" id="kpiCobradoMes">$0.00</div>
+        <div class="kpi-sub" id="kpiCobradoSub">Pagos confirmados en el mes</div>
+      </div>
+      <div class="kpi-cell clickable" id="kpiCardAtrasado" onclick="setStatusFilter('ATRASADO')">
+        <div class="kpi-lbl">Pagos Atrasados <i class="fas fa-triangle-exclamation" style="color:var(--rose)"></i></div>
+        <div class="kpi-val num" style="color:var(--rose)" id="kpiAtrasados">0</div>
+        <div class="kpi-sub mono" id="kpiAtrasadoMonto">$0.00 vencido (clic filtrar)</div>
+      </div>
+      <div class="kpi-cell clickable" id="kpiCardProximo" onclick="setStatusFilter('PROXIMO_VENCER')">
+        <div class="kpi-lbl">Próximos a Vencer (&le;7d) <i class="fas fa-clock" style="color:var(--amber)"></i></div>
+        <div class="kpi-val num" style="color:var(--amber)" id="kpiProximos">0</div>
+        <div class="kpi-sub">Requieren aviso preventivo</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-lbl">Extras / Modif. Pendientes <i class="fas fa-code-pull-request" style="color:var(--accent)"></i></div>
+        <div class="kpi-val mono" style="color:var(--accent)" id="kpiExtrasPend">$0.00</div>
+        <div class="kpi-sub" id="kpiExtrasCount">0 solicitudes por cobrar</div>
+      </div>
+    </section>
+
+    <!-- TOOLBAR -->
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <div class="search-wrap">
+          <i class="fas fa-search"></i>
+          <input id="qSearch" placeholder="Buscar cliente, código, contacto o correo..." oninput="renderTabla()">
+          <span class="kbd">Ctrl+K</span>
+        </div>
+        <select id="fCobranza" onchange="renderTabla()">
+          <option value="TODOS">Todos los estatus de cobranza</option>
+          <option value="AL_CORRIENTE">Al corriente</option>
+          <option value="PROXIMO_VENCER">Próximo a vencer (&le;7 días)</option>
+          <option value="ATRASADO">Atrasado / Vencido</option>
+          <option value="SUSPENDIDO">Suspendido / Cancelado</option>
+        </select>
+        <select id="fPaquete" onchange="renderTabla()">
+          <option value="">Todos los paquetes</option>
+          <option value="BASICO">BÁSICO</option>
+          <option value="ESTANDAR">ESTÁNDAR</option>
+          <option value="ENTERPRISE">ENTERPRISE</option>
+          <option value="A_LA_MEDIDA">A LA MEDIDA</option>
+        </select>
+      </div>
+      <button class="btn btn-primary" onclick="abrirModalNuevoCliente()"><i class="fas fa-plus"></i> Nuevo Cliente</button>
+    </div>
+
+    <!-- TABLE -->
+    <div class="grid-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Código</th>
+            <th>Cliente / Contacto</th>
+            <th>Paquete &amp; Módulos</th>
+            <th style="text-align:right">Mensualidad Total</th>
+            <th style="text-align:right">Extras Pend.</th>
+            <th>Próx. Vencimiento</th>
+            <th>Estatus Cobranza</th>
+            <th style="text-align:right">Acciones</th>
+          </tr>
+        </thead>
+        <tbody id="tbodyClientes">
+          <tr><td colspan="8" style="text-align:center;padding:30px;color:var(--muted)">Cargando clientes desde Supabase...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</div>
+
+<!-- SLIDE-OVER INSPECTOR DRAWER -->
+<div class="drawer-backdrop" id="drawerBackdrop" onclick="cerrarDrawer()"></div>
+<aside class="drawer" id="clientDrawer">
+  <div class="drawer-head">
+    <div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="mono chip chip-muted" id="drCode">CLI-001</span>
+        <span id="drStatusBadge"></span>
+      </div>
+      <h2 id="drTitle" style="margin:6px 0 2px;font-size:16px;">Cliente</h2>
+      <small id="drSub" style="color:var(--muted);"></small>
+    </div>
+    <button class="btn btn-sm" onclick="cerrarDrawer()"><i class="fas fa-times"></i></button>
+  </div>
+
+  <div class="drawer-tabs">
+    <button class="dtab active" id="dtab-resumen" onclick="setDrawerTab('resumen')">1. Resumen y Módulos</button>
+    <button class="dtab" id="dtab-extras" onclick="setDrawerTab('extras')">2. Extras y Modificaciones</button>
+    <button class="dtab" id="dtab-pagos" onclick="setDrawerTab('pagos')">3. Historial de Pagos</button>
+    <button class="dtab" id="dtab-correo" onclick="setDrawerTab('correo')">4. Enviar Correo</button>
+  </div>
+
+  <div class="drawer-body">
+    <!-- TAB 1: RESUMEN -->
+    <div id="dpane-resumen">
+      <div class="form-2col">
+        <div class="fg"><label>Código Cliente *</label><input id="ed_codigo" class="mono" style="text-transform:uppercase"></div>
+        <div class="fg"><label>Nombre Comercial *</label><input id="ed_comercial"></div>
+      </div>
+      <div class="fg"><label>Razón Social *</label><input id="ed_razon"></div>
+      <div class="form-2col">
+        <div class="fg"><label>Contacto Principal</label><input id="ed_contacto"></div>
+        <div class="fg"><label>Correo Facturación / Cobranza</label><input id="ed_email" type="email"></div>
+      </div>
+      <div class="form-2col">
+        <div class="fg"><label>Teléfono</label><input id="ed_tel"></div>
+        <div class="fg"><label>Paquete Contratado</label>
+          <select id="ed_paquete">
+            <option value="BASICO">BÁSICO</option>
+            <option value="ESTANDAR">ESTÁNDAR</option>
+            <option value="ENTERPRISE">ENTERPRISE</option>
+            <option value="A_LA_MEDIDA">A LA MEDIDA</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-2col">
+        <div class="fg"><label>Moneda</label>
+          <select id="ed_moneda"><option value="MXN">MXN</option><option value="USD">USD</option></select>
+        </div>
+        <div class="fg"><label>Cuota Mensual Base *</label><input id="ed_cuota" type="number" step="0.01" min="0" class="mono"></div>
+      </div>
+      <div class="form-2col">
+        <div class="fg"><label>Costo Implementación / Setup</label><input id="ed_impl" type="number" step="0.01" min="0" class="mono"></div>
+        <div class="fg"><label>Día de Corte (1–28)</label><input id="ed_dia" type="number" min="1" max="28"></div>
+      </div>
+      <div class="form-2col">
+        <div class="fg"><label>Fecha Inicio</label><input id="ed_inicio" type="date"></div>
+        <div class="fg"><label>Próximo Vencimiento</label><input id="ed_venc" type="date"></div>
+      </div>
+      <div class="fg"><label>Estatus de Cuenta</label>
+        <select id="ed_estatus">
+          <option value="ACTIVO">ACTIVO</option>
+          <option value="PRUEBA">PRUEBA / DEMO</option>
+          <option value="SUSPENDIDO">SUSPENDIDO</option>
+          <option value="CANCELADO">CANCELADO</option>
+        </select>
+      </div>
+      <div class="fg">
+        <label>Módulos Liberados en Contrato</label>
+        <div class="mods-grid" id="edModulosGrid"></div>
+      </div>
+      <div class="fg"><label>Notas Privadas / Acuerdos Técnicos</label><textarea id="ed_notas" rows="3"></textarea></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">
+        <button class="btn btn-primary" onclick="guardarCambiosCliente()"><i class="fas fa-save"></i> Guardar Cambios del Cliente</button>
+      </div>
+    </div>
+
+    <!-- TAB 2: EXTRAS & MODIFICACIONES -->
+    <div id="dpane-extras" style="display:none;">
+      <div class="sub-card">
+        <h4>+ Agregar Cargo Extra / Modificación / Gasto Indirecto</h4>
+        <div class="form-2col">
+          <div class="fg"><label>Tipo</label>
+            <select id="ex_tipo">
+              <option value="MODIFICACION">Solicitud de Modificación</option>
+              <option value="SOPORTE_TECNICO">Soporte / Hora Técnica</option>
+              <option value="GASTO_INDIRECTO">Gasto Indirecto (Servidor/Licencia)</option>
+              <option value="MODULO_EXTRA">Liberación Módulo Extra</option>
+              <option value="OTRO">Otro Ingreso</option>
+            </select>
+          </div>
+          <div class="fg"><label>Monto *</label><input id="ex_monto" type="number" step="0.01" min="0" placeholder="0.00" class="mono"></div>
+        </div>
+        <div class="fg"><label>Concepto *</label><input id="ex_concepto" placeholder="Ej. Reporte personalizado de mermas PDF"></div>
+        <div class="fg"><label>Detalle técnico / alcance</label><textarea id="ex_desc" rows="2"></textarea></div>
+        <div class="form-2col" style="align-items:center;">
+          <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
+            <input type="checkbox" id="ex_recurrente" style="width:auto;"> Sumar a mensualidad recurrente
+          </label>
+          <div class="fg" style="margin:0;"><label>Fecha solicitud</label><input id="ex_fecha" type="date"></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;margin-top:10px;">
+          <button class="btn btn-primary btn-sm" onclick="agregarCargoExtra()"><i class="fas fa-plus"></i> Registrar Cargo Extra</button>
+        </div>
+      </div>
+
+      <table class="mini-table">
+        <thead><tr><th>Fecha / Tipo</th><th>Concepto</th><th style="text-align:right">Monto</th><th>Estatus</th><th></th></tr></thead>
+        <tbody id="tbodyExtras"></tbody>
+      </table>
+    </div>
+
+    <!-- TAB 3: HISTORIAL DE PAGOS -->
+    <div id="dpane-pagos" style="display:none;">
+      <div class="sub-card">
+        <h4>+ Registrar Pago o Cargo de Mensualidad</h4>
+        <div class="form-2col">
+          <div class="fg"><label>Periodo (YYYY-MM)</label><input id="pg_periodo" class="mono" placeholder="2026-12"></div>
+          <div class="fg"><label>Monto *</label><input id="pg_monto" type="number" step="0.01" min="0" class="mono"></div>
+        </div>
+        <div class="fg"><label>Concepto *</label><input id="pg_concepto" placeholder="Mensualidad ERP + Extras"></div>
+        <div class="form-2col">
+          <div class="fg"><label>Fecha Vencimiento *</label><input id="pg_venc" type="date"></div>
+          <div class="fg"><label>Fecha Pago (si pagado)</label><input id="pg_fecha" type="date"></div>
+        </div>
+        <div class="form-2col">
+          <div class="fg"><label>Estatus</label>
+            <select id="pg_estatus">
+              <option value="PAGADO">PAGADO</option>
+              <option value="PENDIENTE">PENDIENTE</option>
+              <option value="PARCIAL">PARCIAL</option>
+              <option value="ATRASADO">ATRASADO</option>
+            </select>
+          </div>
+          <div class="fg"><label>Método / Referencia</label><input id="pg_ref" placeholder="SPEI #..."></div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px;">
+          <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer;">
+            <input type="checkbox" id="pg_avanzar" checked style="width:auto;"> Si es PAGADO, recorrer Próx. Vencimiento +1 mes
+          </label>
+          <button class="btn btn-success btn-sm" onclick="registrarPago()"><i class="fas fa-check"></i> Guardar Pago</button>
+        </div>
+      </div>
+
+      <table class="mini-table">
+        <thead><tr><th>Periodo / Concepto</th><th>Vence / Pagó</th><th style="text-align:right">Monto</th><th>Estatus</th><th></th></tr></thead>
+        <tbody id="tbodyPagos"></tbody>
+      </table>
+    </div>
+
+    <!-- TAB 4: ENVIAR CORREO -->
+    <div id="dpane-correo" style="display:none;">
+      <div class="sub-card">
+        <h4>Generar Aviso / Solicitud de Pago</h4>
+        <div class="form-2col">
+          <div class="fg"><label>Plantilla de Correo</label>
+            <select id="em_tipo" onchange="generarPlantillaCorreo()">
+              <option value="AVISO_VENCIMIENTO">Aviso próximo a vencer</option>
+              <option value="COBRO_ATRASADO">Recordatorio de pago atrasado</option>
+              <option value="ESTADO_CUENTA">Estado de cuenta mensual + extras</option>
+            </select>
+          </div>
+          <div class="fg"><label>Destinatario</label><input id="em_to" type="email" placeholder="cliente@empresa.com"></div>
+        </div>
+        <div class="fg"><label>Asunto</label><input id="em_subject"></div>
+        <div class="fg"><label>Cuerpo del Correo (editable)</label><textarea id="em_body" rows="9"></textarea></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-sm" onclick="enviarRecordatorio('CLIPBOARD')"><i class="fas fa-copy"></i> Copiar Texto y Registrar Log</button>
+          <button class="btn btn-primary btn-sm" onclick="enviarRecordatorio('MAILTO')"><i class="fas fa-paper-plane"></i> Abrir en Correo y Registrar</button>
+        </div>
+      </div>
+
+      <h4 style="margin:12px 0 6px;font-size:11.5px;text-transform:uppercase;color:var(--muted);">Historial de Recordatorios Enviados</h4>
+      <table class="mini-table">
+        <thead><tr><th>Fecha</th><th>Tipo</th><th>Asunto</th><th>Canal</th></tr></thead>
+        <tbody id="tbodyLogs"></tbody>
+      </table>
+    </div>
+  </div>
+</aside>
+
+<!-- MODAL NUEVO CLIENTE -->
+<div class="modal-back" id="modalNuevoCliente" onclick="if(event.target===this)cerrarModalNuevo()">
+  <div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;border-bottom:1px solid var(--border);padding-bottom:8px;">
+      <h3 style="margin:0;font-size:15px;"><i class="fas fa-user-plus" style="color:var(--accent)"></i> Alta de Nuevo Cliente SaaS (APEX SYSTEM)</h3>
+      <button class="btn btn-sm" onclick="cerrarModalNuevo()"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="form-2col">
+      <div class="fg"><label>Código Único *</label><input id="nc_codigo" class="mono" placeholder="Ej. CLI-002" style="text-transform:uppercase"></div>
+      <div class="fg"><label>Nombre Comercial *</label><input id="nc_comercial" placeholder="Ej. Moldes del Norte"></div>
+    </div>
+    <div class="fg"><label>Razón Social *</label><input id="nc_razon" placeholder="Ej. Moldes e Inyección del Norte S.A. de C.V."></div>
+    <div class="form-2col">
+      <div class="fg"><label>Contacto</label><input id="nc_contacto"></div>
+      <div class="fg"><label>Correo Cobranza</label><input id="nc_email" type="email"></div>
+    </div>
+    <div class="form-2col">
+      <div class="fg"><label>Teléfono</label><input id="nc_tel"></div>
+      <div class="fg"><label>Paquete</label>
+        <select id="nc_paquete">
+          <option value="BASICO">BÁSICO</option>
+          <option value="ESTANDAR" selected>ESTÁNDAR</option>
+          <option value="ENTERPRISE">ENTERPRISE</option>
+          <option value="A_LA_MEDIDA">A LA MEDIDA</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-2col">
+      <div class="fg"><label>Moneda</label><select id="nc_moneda"><option value="MXN">MXN</option><option value="USD">USD</option></select></div>
+      <div class="fg"><label>Cuota Mensual Base *</label><input id="nc_cuota" type="number" step="0.01" min="0" value="0" class="mono"></div>
+    </div>
+    <div class="form-2col">
+      <div class="fg"><label>Costo Implementación</label><input id="nc_impl" type="number" step="0.01" min="0" value="0" class="mono"></div>
+      <div class="fg"><label>Próximo Vencimiento *</label><input id="nc_venc" type="date"></div>
+    </div>
+    <div class="fg">
+      <label>Módulos Liberados</label>
+      <div class="mods-grid" id="ncModulosGrid"></div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+      <button class="btn" onclick="cerrarModalNuevo()">Cancelar</button>
+      <button class="btn btn-primary" onclick="crearNuevoCliente()"><i class="fas fa-save"></i> Crear Cliente</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toastBox"><i class="fas fa-check-circle" style="color:#10b981"></i><span id="toastMsg">OK</span></div>
+
+<script>
+const CATALOGO_MODULOS = [
+  'Ingeniería & BOM',
+  'Moldes & Máquinas',
+  'WMS Almacenes / FIFO',
+  'Compras y Recibo',
+  'Planeación MRP / APS',
+  'Producción MES Piso',
+  'Calidad SGC & FPY',
+  'RH, Asistencia y 5S',
+  'KPIs Ejecutivos',
+  'Multi-Planta'
+];
+
+let clientes = [];
+let cargosExtras = [];
+let pagos = [];
+let logsCorreo = [];
+let activeClientId = null;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = (v, cur = 'MXN') => `${cur === 'USD' ? 'US$' : '$'}${Number(v || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const todayISO = () => new Date().toISOString().slice(0, 10);
+
+function toast(msg) {
+  const b = document.getElementById('toastBox');
+  document.getElementById('toastMsg').textContent = msg;
+  b.style.display = 'flex';
+  clearTimeout(b._t);
+  b._t = setTimeout(() => { b.style.display = 'none'; }, 2800);
+}
+
+function toggleTheme() {
+  const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('theme', next);
+  document.getElementById('themeIcon').className = next === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
+}
+
+function applyTheme() {
+  const t = localStorage.getItem('theme') || 'light';
+  document.documentElement.setAttribute('data-theme', t);
+  const ic = document.getElementById('themeIcon');
+  if (ic) ic.className = t === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
+}
+
+function renderModulosChecks(containerId, selectedList = []) {
+  const set = new Set(Array.isArray(selectedList) ? selectedList : []);
+  document.getElementById(containerId).innerHTML = CATALOGO_MODULOS.map(mod => `
+    <label class="mod-check">
+      <input type="checkbox" value="${esc(mod)}" ${set.has(mod) ? 'checked' : ''} style="width:auto;margin:0;">
+      <span>${esc(mod)}</span>
+    </label>
+  `).join('');
+}
+
+function readModulosChecks(containerId) {
+  return Array.from(document.querySelectorAll(`#${containerId} input[type="checkbox"]:checked`)).map(c => c.value);
+}
+
+function calcClienteResumen(c) {
+  const extrasCli = cargosExtras.filter(x => Number(x.cliente_id) === Number(c.id) && x.estatus !== 'CANCELADO');
+  const pagosCli = pagos.filter(p => Number(p.cliente_id) === Number(c.id) && p.estatus !== 'CANCELADO');
+
+  const extrasRec = extrasCli.filter(x => x.recurrente).reduce((s, x) => s + Number(x.monto || 0), 0);
+  const extrasPend = extrasCli.filter(x => !x.recurrente && ['PENDIENTE', 'FACTURADO'].includes(x.estatus)).reduce((s, x) => s + Number(x.monto || 0), 0);
+  const mensualidadTotal = Number(c.cuota_mensual || 0) + extrasRec;
+
+  const pagosPend = pagosCli.filter(p => ['PENDIENTE', 'ATRASADO', 'PARCIAL'].includes(p.estatus));
+  const today = todayISO();
+
+  let statusKey = 'AL_CORRIENTE';
+  let statusLabel = 'AL CORRIENTE';
+  let statusChip = 'chip-ok';
+
+  if (['SUSPENDIDO', 'CANCELADO'].includes(c.estatus_cuenta)) {
+    statusKey = 'SUSPENDIDO';
+    statusLabel = c.estatus_cuenta;
+    statusChip = 'chip-muted';
+  } else {
+    const hasOverduePay = pagosPend.some(p => p.estatus === 'ATRASADO' || (p.fecha_vencimiento && p.fecha_vencimiento < today));
+    const dueDate = c.proximo_vencimiento || null;
+    let daysDiff = null;
+    if (dueDate) {
+      daysDiff = Math.ceil((new Date(dueDate + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
+    }
+    if (hasOverduePay || (daysDiff !== null && daysDiff < 0)) {
+      statusKey = 'ATRASADO';
+      statusLabel = daysDiff !== null && daysDiff < 0 ? `ATRASADO (${Math.abs(daysDiff)}d)` : 'ATRASADO';
+      statusChip = 'chip-bad';
+    } else if (daysDiff !== null && daysDiff <= 7) {
+      statusKey = 'PROXIMO_VENCER';
+      statusLabel = daysDiff === 0 ? 'VENCE HOY' : `VENCE EN ${daysDiff}d`;
+      statusChip = 'chip-warn';
+    } else if (c.estatus_cuenta === 'PRUEBA') {
+      statusLabel = 'PRUEBA';
+      statusChip = 'chip-info';
+    }
+  }
+
+  return { extrasCli, pagosCli, extrasRec, extrasPend, mensualidadTotal, statusKey, statusLabel, statusChip };
+}
+
+async function cargarTodo() {
+  try {
+    const [rCli, rExt, rPag, rLog] = await Promise.all([
+      client.from('saas_clientes').select('*').order('id', { ascending: true }),
+      client.from('saas_cargos_extras').select('*').order('fecha_solicitud', { ascending: false }),
+      client.from('saas_pagos').select('*').order('fecha_vencimiento', { ascending: false }),
+      client.from('saas_recordatorios_log').select('*').order('created_at', { ascending: false })
+    ]);
+    if (rCli.error) throw rCli.error;
+    clientes = rCli.data || [];
+    cargosExtras = rExt.data || [];
+    pagos = rPag.data || [];
+    logsCorreo = rLog.data || [];
+
+    renderKPIs();
+    renderTabla();
+    if (activeClientId) renderDrawerContenido();
+  } catch (err) {
+    document.getElementById('tbodyClientes').innerHTML =
+      `<tr><td colspan="8" style="text-align:center;color:var(--rose);padding:24px;">Error consultando consola privada: ${esc(err.message)}</td></tr>`;
+  }
+}
+
+function renderKPIs() {
+  const curMonth = todayISO().slice(0, 7);
+  let activos = 0, mrr = 0, atrasados = 0, atrasadoMonto = 0, proximos = 0, extrasPend = 0, extrasPendCount = 0;
+
+  clientes.forEach(c => {
+    const r = calcClienteResumen(c);
+    if (c.estatus_cuenta === 'ACTIVO') {
+      activos++;
+      mrr += r.mensualidadTotal;
+    }
+    if (r.statusKey === 'ATRASADO') {
+      atrasados++;
+      const pendSum = r.pagosCli.filter(p => ['PENDIENTE', 'ATRASADO', 'PARCIAL'].includes(p.estatus)).reduce((s, p) => s + Number(p.monto || 0), 0);
+      atrasadoMonto += (pendSum > 0 ? pendSum : r.mensualidadTotal);
+    }
+    if (r.statusKey === 'PROXIMO_VENCER') proximos++;
+    r.extrasCli.filter(x => !x.recurrente && ['PENDIENTE', 'FACTURADO'].includes(x.estatus)).forEach(x => {
+      extrasPend += Number(x.monto || 0);
+      extrasPendCount++;
+    });
+  });
+
+  const cobradoMes = pagos
+    .filter(p => p.estatus === 'PAGADO' && String(p.fecha_pago || '').startsWith(curMonth))
+    .reduce((s, p) => s + Number(p.monto || 0), 0);
+
+  document.getElementById('kpiActivos').textContent = activos;
+  document.getElementById('kpiTotSub').textContent = `${clientes.length} registrados en total`;
+  document.getElementById('kpiMrr').textContent = money(mrr);
+  document.getElementById('kpiCobradoMes').textContent = money(cobradoMes);
+  document.getElementById('kpiAtrasados').textContent = atrasados;
+  document.getElementById('kpiAtrasadoMonto').textContent = `${money(atrasadoMonto)} vencido`;
+  document.getElementById('kpiProximos').textContent = proximos;
+  document.getElementById('kpiExtrasPend').textContent = money(extrasPend);
+  document.getElementById('kpiExtrasCount').textContent = `${extrasPendCount} solicitudes por cobrar`;
+}
+
+function setStatusFilter(st) {
+  document.getElementById('fCobranza').value = st;
+  ['kpiCardAll', 'kpiCardAtrasado', 'kpiCardProximo'].forEach(id => document.getElementById(id)?.classList.remove('active-filter'));
+  if (st === 'ATRASADO') document.getElementById('kpiCardAtrasado').classList.add('active-filter');
+  else if (st === 'PROXIMO_VENCER') document.getElementById('kpiCardProximo').classList.add('active-filter');
+  else document.getElementById('kpiCardAll').classList.add('active-filter');
+  renderTabla();
+}
+
+function renderTabla() {
+  const q = document.getElementById('qSearch').value.trim().toUpperCase();
+  const fSt = document.getElementById('fCobranza').value;
+  const fPk = document.getElementById('fPaquete').value;
+
+  const list = clientes.filter(c => {
+    const r = calcClienteResumen(c);
+    const txt = `${c.codigo_cliente} ${c.nombre_comercial} ${c.razon_social} ${c.contacto_nombre || ''} ${c.contacto_email || ''}`.toUpperCase();
+    return (!q || txt.includes(q))
+      && (fSt === 'TODOS' || r.statusKey === fSt)
+      && (!fPk || c.paquete_contratado === fPk);
+  });
+
+  const tb = document.getElementById('tbodyClientes');
+  if (!list.length) {
+    tb.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:30px;color:var(--muted)">No hay clientes registrados con los filtros actuales. Haz clic en <b>+ Nuevo Cliente</b> para dar de alta tu primer cliente.</td></tr>`;
+    return;
+  }
+
+  tb.innerHTML = list.map(c => {
+    const r = calcClienteResumen(c);
+    const modCount = Array.isArray(c.modulos_liberados) ? c.modulos_liberados.length : 0;
+    const isSel = Number(c.id) === Number(activeClientId);
+    return `
+      <tr class="${isSel ? 'selected' : ''}" onclick="abrirDrawer(${c.id})">
+        <td class="mono" style="font-weight:700;">${esc(c.codigo_cliente)}</td>
+        <td>
+          <div style="font-weight:700;">${esc(c.nombre_comercial)}</div>
+          <div style="font-size:11px;color:var(--muted);">${esc(c.contacto_nombre || c.razon_social)}${c.contacto_email ? ' · ' + esc(c.contacto_email) : ''}</div>
+        </td>
+        <td>
+          <span class="chip chip-info">${esc(c.paquete_contratado)}</span>
+          <span class="chip chip-muted">${modCount} mód.</span>
+        </td>
+        <td style="text-align:right;" class="mono">
+          <div style="font-weight:700;">${money(r.mensualidadTotal, c.moneda)}</div>
+          ${r.extrasRec > 0 ? `<div style="font-size:10.5px;color:var(--muted);">Base ${money(c.cuota_mensual, c.moneda)} + Rec ${money(r.extrasRec, c.moneda)}</div>` : ''}
+        </td>
+        <td style="text-align:right;" class="mono">
+          ${r.extrasPend > 0 ? `<span style="color:var(--accent);font-weight:700;">${money(r.extrasPend, c.moneda)}</span>` : `<span style="color:var(--muted)">$0.00</span>`}
+        </td>
+        <td class="mono">${esc(c.proximo_vencimiento || 'N/D')}</td>
+        <td><span class="chip ${r.statusChip}"><span class="chip-dot"></span>${esc(r.statusLabel)}</span></td>
+        <td style="text-align:right;white-space:nowrap;" onclick="event.stopPropagation()">
+          <button class="btn btn-sm" onclick="abrirDrawer(${c.id}, 'correo')" title="Enviar recordatorio de pago"><i class="fas fa-envelope"></i></button>
+          <button class="btn btn-sm btn-primary" onclick="abrirDrawer(${c.id})">Inspeccionar &rarr;</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+/* ==================== DRAWER INSPECTOR ==================== */
+function abrirDrawer(id, tab = 'resumen') {
+  activeClientId = id;
+  renderTabla();
+  renderDrawerContenido();
+  setDrawerTab(tab);
+  document.getElementById('drawerBackdrop').style.display = 'block';
+  document.getElementById('clientDrawer').classList.add('open');
+}
+
+function cerrarDrawer() {
+  document.getElementById('clientDrawer').classList.remove('open');
+  document.getElementById('drawerBackdrop').style.display = 'none';
+}
+
+function setDrawerTab(tab) {
+  ['resumen', 'extras', 'pagos', 'correo'].forEach(t => {
+    document.getElementById('dtab-' + t).classList.toggle('active', t === tab);
+    document.getElementById('dpane-' + t).style.display = (t === tab) ? 'block' : 'none';
+  });
+  if (tab === 'correo') generarPlantillaCorreo();
+}
+
+function renderDrawerContenido() {
+  const c = clientes.find(x => Number(x.id) === Number(activeClientId));
+  if (!c) return;
+  const r = calcClienteResumen(c);
+
+  document.getElementById('drCode').textContent = c.codigo_cliente;
+  document.getElementById('drStatusBadge').innerHTML = `<span class="chip ${r.statusChip}"><span class="chip-dot"></span>${esc(r.statusLabel)}</span>`;
+  document.getElementById('drTitle').textContent = c.nombre_comercial;
+  document.getElementById('drSub').textContent = `${c.razon_social} · Total mensual actual: ${money(r.mensualidadTotal, c.moneda)}`;
+
+  // Tab 1 fields
+  document.getElementById('ed_codigo').value = c.codigo_cliente || '';
+  document.getElementById('ed_comercial').value = c.nombre_comercial || '';
+  document.getElementById('ed_razon').value = c.razon_social || '';
+  document.getElementById('ed_contacto').value = c.contacto_nombre || '';
+  document.getElementById('ed_email').value = c.contacto_email || '';
+  document.getElementById('ed_tel').value = c.contacto_telefono || '';
+  document.getElementById('ed_paquete').value = c.paquete_contratado || 'ESTANDAR';
+  document.getElementById('ed_moneda').value = c.moneda || 'MXN';
+  document.getElementById('ed_cuota').value = Number(c.cuota_mensual || 0);
+  document.getElementById('ed_impl').value = Number(c.costo_implementacion || 0);
+  document.getElementById('ed_dia').value = Number(c.dia_corte || 1);
+  document.getElementById('ed_inicio').value = c.fecha_inicio || '';
+  document.getElementById('ed_venc').value = c.proximo_vencimiento || '';
+  document.getElementById('ed_estatus').value = c.estatus_cuenta || 'ACTIVO';
+  document.getElementById('ed_notas').value = c.notas_privadas || '';
+  renderModulosChecks('edModulosGrid', c.modulos_liberados || []);
+
+  // Tab 2: Extras
+  document.getElementById('ex_fecha').value = todayISO();
+  document.getElementById('tbodyExtras').innerHTML = r.extrasCli.length ? r.extrasCli.map(ex => {
+    const stCls = ex.estatus === 'COBRADO' ? 'chip-ok' : ex.estatus === 'CANCELADO' ? 'chip-muted' : 'chip-warn';
+    return `
+      <tr>
+        <td><div class="mono">${esc(ex.fecha_solicitud)}</div><div style="font-size:10px;color:var(--muted)">${esc(ex.tipo)}${ex.recurrente ? ' · RECURRENTE' : ''}</div></td>
+        <td><b>${esc(ex.concepto)}</b>${ex.descripcion ? `<div style="font-size:10.5px;color:var(--muted)">${esc(ex.descripcion)}</div>` : ''}</td>
+        <td style="text-align:right;" class="mono">${money(ex.monto, c.moneda)}</td>
+        <td><span class="chip ${stCls}">${esc(ex.estatus)}</span></td>
+        <td style="text-align:right;white-space:nowrap;">
+          ${ex.estatus !== 'COBRADO' ? `<button class="btn btn-sm btn-success" onclick="cambiarEstatusExtra(${ex.id}, 'COBRADO')" title="Marcar cobrado"><i class="fas fa-check"></i></button>` : ''}
+          ${ex.estatus !== 'CANCELADO' ? `<button class="btn btn-sm btn-danger-soft" onclick="cambiarEstatusExtra(${ex.id}, 'CANCELADO')" title="Cancelar"><i class="fas fa-ban"></i></button>` : ''}
+        </td>
+      </tr>
+    `;
+  }).join('') : `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:14px;">Sin cargos extras ni modificaciones registradas.</td></tr>`;
+
+  // Tab 3: Pagos
+  document.getElementById('pg_periodo').value = todayISO().slice(0, 7);
+  document.getElementById('pg_monto').value = r.mensualidadTotal;
+  document.getElementById('pg_concepto').value = `Mensualidad ${c.paquete_contratado} (${todayISO().slice(0, 7)})`;
+  document.getElementById('pg_venc').value = c.proximo_vencimiento || todayISO();
+  document.getElementById('pg_fecha').value = todayISO();
+  document.getElementById('tbodyPagos').innerHTML = r.pagosCli.length ? r.pagosCli.map(p => {
+    const stCls = p.estatus === 'PAGADO' ? 'chip-ok' : (p.estatus === 'ATRASADO' ? 'chip-bad' : 'chip-warn');
+    return `
+      <tr>
+        <td><div class="mono" style="font-weight:700">${esc(p.periodo || '-')}</div><div style="font-size:10.5px;color:var(--muted)">${esc(p.concepto)}${p.referencia ? ' · ' + esc(p.referencia) : ''}</div></td>
+        <td class="mono"><div>V: ${esc(p.fecha_vencimiento)}</div>${p.fecha_pago ? `<div style="color:var(--emerald)">P: ${esc(p.fecha_pago)}</div>` : ''}</td>
+        <td style="text-align:right;" class="mono">${money(p.monto, c.moneda)}</td>
+        <td><span class="chip ${stCls}">${esc(p.estatus)}</span></td>
+        <td style="text-align:right;">
+          ${p.estatus !== 'PAGADO' ? `<button class="btn btn-sm btn-success" onclick="marcarPagoPagado(${p.id})" title="Marcar Pagado"><i class="fas fa-check"></i> Pagado</button>` : ''}
+        </td>
+      </tr>
+    `;
+  }).join('') : `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:14px;">Sin historial de pagos registrado.</td></tr>`;
+
+  // Tab 4: Logs de correo
+  const logsCli = logsCorreo.filter(l => Number(l.cliente_id) === Number(c.id));
+  document.getElementById('em_to').value = c.contacto_email || '';
+  document.getElementById('tbodyLogs').innerHTML = logsCli.length ? logsCli.map(l => `
+    <tr>
+      <td class="mono">${esc(String(l.created_at || '').slice(0, 16).replace('T', ' '))}</td>
+      <td><span class="chip chip-info">${esc(l.tipo)}</span></td>
+      <td>${esc(l.asunto)}</td>
+      <td class="mono">${esc(l.canal)}</td>
+    </tr>
+  `).join('') : `<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:12px;">Sin recordatorios registrados.</td></tr>`;
+}
+
+async function guardarCambiosCliente() {
+  if (!activeClientId) return;
+  const payload = {
+    codigo_cliente: document.getElementById('ed_codigo').value.trim().toUpperCase(),
+    nombre_comercial: document.getElementById('ed_comercial').value.trim(),
+    razon_social: document.getElementById('ed_razon').value.trim(),
+    contacto_nombre: document.getElementById('ed_contacto').value.trim() || null,
+    contacto_email: document.getElementById('ed_email').value.trim() || null,
+    contacto_telefono: document.getElementById('ed_tel').value.trim() || null,
+    paquete_contratado: document.getElementById('ed_paquete').value,
+    moneda: document.getElementById('ed_moneda').value,
+    cuota_mensual: Number(document.getElementById('ed_cuota').value || 0),
+    costo_implementacion: Number(document.getElementById('ed_impl').value || 0),
+    dia_corte: Math.min(28, Math.max(1, parseInt(document.getElementById('ed_dia').value || 1, 10))),
+    fecha_inicio: document.getElementById('ed_inicio').value || null,
+    proximo_vencimiento: document.getElementById('ed_venc').value || null,
+    estatus_cuenta: document.getElementById('ed_estatus').value,
+    modulos_liberados: readModulosChecks('edModulosGrid'),
+    notas_privadas: document.getElementById('ed_notas').value.trim() || null,
+    updated_at: new Date().toISOString()
+  };
+  if (!payload.codigo_cliente || !payload.nombre_comercial || !payload.razon_social) {
+    return alert('Código, Nombre Comercial y Razón Social son obligatorios.');
+  }
+  const { error } = await client.from('saas_clientes').update(payload).eq('id', activeClientId);
+  if (error) return alert('Error guardando cliente: ' + error.message);
+  toast('Cliente actualizado correctamente');
+  await cargarTodo();
+}
+
+async function agregarCargoExtra() {
+  if (!activeClientId) return;
+  const concepto = document.getElementById('ex_concepto').value.trim();
+  const monto = Number(document.getElementById('ex_monto').value || 0);
+  if (!concepto || monto <= 0) return alert('Ingresa concepto y monto mayor a 0.');
+
+  const { error } = await client.from('saas_cargos_extras').insert([{
+    cliente_id: activeClientId,
+    tipo: document.getElementById('ex_tipo').value,
+    concepto,
+    descripcion: document.getElementById('ex_desc').value.trim() || null,
+    monto,
+    recurrente: document.getElementById('ex_recurrente').checked,
+    estatus: 'PENDIENTE',
+    fecha_solicitud: document.getElementById('ex_fecha').value || todayISO()
+  }]);
+  if (error) return alert('Error: ' + error.message);
+  document.getElementById('ex_concepto').value = '';
+  document.getElementById('ex_desc').value = '';
+  document.getElementById('ex_monto').value = '';
+  toast('Cargo extra agregado');
+  await cargarTodo();
+}
+
+async function cambiarEstatusExtra(id, estatus) {
+  const { error } = await client.from('saas_cargos_extras').update({ estatus }).eq('id', id);
+  if (error) return alert('Error: ' + error.message);
+  toast(`Cargo marcado como ${estatus}`);
+  await cargarTodo();
+}
+
+function addOneMonth(dateStr) {
+  if (!dateStr) return null;
+  const d = new Date(dateStr + 'T00:00:00');
+  d.setMonth(d.getMonth() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+async function registrarPago() {
+  if (!activeClientId) return;
+  const c = clientes.find(x => Number(x.id) === Number(activeClientId));
+  const concepto = document.getElementById('pg_concepto').value.trim();
+  const monto = Number(document.getElementById('pg_monto').value || 0);
+  const fechaVenc = document.getElementById('pg_venc').value || todayISO();
+  const estatus = document.getElementById('pg_estatus').value;
+  if (!concepto || monto <= 0) return alert('Concepto y monto son obligatorios.');
+
+  const { error } = await client.from('saas_pagos').insert([{
+    cliente_id: activeClientId,
+    periodo: document.getElementById('pg_periodo').value.trim() || todayISO().slice(0, 7),
+    concepto,
+    monto,
+    fecha_vencimiento: fechaVenc,
+    fecha_pago: estatus === 'PAGADO' ? (document.getElementById('pg_fecha').value || todayISO()) : null,
+    estatus,
+    referencia: document.getElementById('pg_ref').value.trim() || null
+  }]);
+  if (error) return alert('Error registrando pago: ' + error.message);
+
+  if (estatus === 'PAGADO' && document.getElementById('pg_avanzar').checked && c) {
+    const nextVenc = addOneMonth(c.proximo_vencimiento || fechaVenc);
+    if (nextVenc) {
+      await client.from('saas_clientes').update({ proximo_vencimiento: nextVenc, updated_at: new Date().toISOString() }).eq('id', activeClientId);
+    }
+  }
+  toast('Pago registrado correctamente');
+  await cargarTodo();
+}
+
+async function marcarPagoPagado(pagoId) {
+  const { error } = await client.from('saas_pagos').update({
+    estatus: 'PAGADO',
+    fecha_pago: todayISO()
+  }).eq('id', pagoId);
+  if (error) return alert('Error: ' + error.message);
+  toast('Pago confirmado');
+  await cargarTodo();
+}
+
+function generarPlantillaCorreo() {
+  const c = clientes.find(x => Number(x.id) === Number(activeClientId));
+  if (!c) return;
+  const r = calcClienteResumen(c);
+  const tipo = document.getElementById('em_tipo').value;
+  const extrasPendList = r.extrasCli.filter(x => !x.recurrente && ['PENDIENTE', 'FACTURADO'].includes(x.estatus));
+  const totalConExtras = r.mensualidadTotal + r.extrasPend;
+
+  const extrasTxt = extrasPendList.length
+    ? `\nCargos adicionales / modificaciones pendientes:\n` +
+      extrasPendList.map(x => `  - ${x.concepto}: ${money(x.monto, c.moneda)}`).join('\n') + `\n`
+    : '';
+
+  let subject = '';
+  let body = '';
+  if (tipo === 'COBRO_ATRASADO') {
+    subject = `[APEX SYSTEM] Recordatorio de pago vencido — ${c.nombre_comercial}`;
+    body = `Estimado(a) ${c.contacto_nombre || c.nombre_comercial},\n\n` +
+      `Esperamos se encuentre muy bien. Le compartimos el recordatorio de su suscripción APEX SYSTEM (${c.paquete_contratado}), cuyo vencimiento fue el ${c.proximo_vencimiento || 'periodo actual'}.\n\n` +
+      `Resumen de saldo:\n` +
+      `  - Mensualidad del servicio (${c.moneda}): ${money(r.mensualidadTotal, c.moneda)}\n` +
+      extrasTxt +
+      `  - TOTAL A LIQUIDAR: ${money(totalConExtras, c.moneda)}\n\n` +
+      `Agradecemos mucho nos comparta su comprobante de transferencia a este correo para actualizar su estado de cuenta.\n\nSaludos cordiales,\nAdministración APEX SYSTEM`;
+  } else if (tipo === 'ESTADO_CUENTA') {
+    subject = `[APEX SYSTEM] Estado de cuenta y cargos del mes — ${c.nombre_comercial}`;
+    body = `Estimado(a) ${c.contacto_nombre || c.nombre_comercial},\n\n` +
+      `Adjuntamos el detalle de su cuenta APEX SYSTEM (${c.paquete_contratado}):\n\n` +
+      `  - Cuota mensual base: ${money(c.cuota_mensual, c.moneda)}\n` +
+      (r.extrasRec > 0 ? `  - Módulos/servicios recurrentes: ${money(r.extrasRec, c.moneda)}\n` : '') +
+      extrasTxt +
+      `  - Próxima fecha de vencimiento: ${c.proximo_vencimiento || 'Por definir'}\n` +
+      `  - TOTAL ESTIMADO: ${money(totalConExtras, c.moneda)}\n\nQuedamos a su disposición para cualquier duda técnica o administrativa.\n\nSaludos cordiales,\nAPEX SYSTEM`;
+  } else {
+    subject = `[APEX SYSTEM] Aviso de próximo vencimiento (${c.proximo_vencimiento || ''}) — ${c.nombre_comercial}`;
+    body = `Estimado(a) ${c.contacto_nombre || c.nombre_comercial},\n\n` +
+      `Le recordamos amablemente que su mensualidad de APEX SYSTEM (${c.paquete_contratado}) vence el próximo ${c.proximo_vencimiento || 'corte mensual'}.\n\n` +
+      `  - Mensualidad: ${money(r.mensualidadTotal, c.moneda)}\n` +
+      extrasTxt +
+      `  - TOTAL: ${money(totalConExtras, c.moneda)}\n\n` +
+      `Muchas gracias por su confianza.\n\nSaludos cordiales,\nAPEX SYSTEM`;
+  }
+  document.getElementById('em_subject').value = subject;
+  document.getElementById('em_body').value = body;
+}
+
+async function enviarRecordatorio(canal) {
+  if (!activeClientId) return;
+  const to = document.getElementById('em_to').value.trim();
+  const subject = document.getElementById('em_subject').value.trim();
+  const body = document.getElementById('em_body').value.trim();
+  const tipo = document.getElementById('em_tipo').value;
+  if (!subject || !body) return alert('Asunto y mensaje son obligatorios.');
+  if (canal === 'MAILTO' && !to) return alert('Captura el correo del cliente antes de abrir el cliente de correo.');
+
+  await client.from('saas_recordatorios_log').insert([{
+    cliente_id: activeClientId,
+    destinatario_email: to || null,
+    asunto: subject,
+    tipo,
+    canal
+  }]);
+  await client.from('saas_clientes').update({ ultimo_recordatorio_at: new Date().toISOString() }).eq('id', activeClientId);
+
+  if (canal === 'CLIPBOARD') {
+    await navigator.clipboard.writeText(`Para: ${to}\nAsunto: ${subject}\n\n${body}`);
+    toast('Correo copiado al portapapeles y registrado');
+  } else {
+    const mailtoUrl = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    window.location.href = mailtoUrl;
+    toast('Abriendo cliente de correo y registrado');
+  }
+  await cargarTodo();
+}
+
+/* ==================== MODAL NUEVO CLIENTE ==================== */
+function abrirModalNuevoCliente() {
+  ['nc_codigo', 'nc_comercial', 'nc_razon', 'nc_contacto', 'nc_email', 'nc_tel'].forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('nc_codigo').value = `CLI-${String(clientes.length + 1).padStart(3, '0')}`;
+  document.getElementById('nc_cuota').value = 0;
+  document.getElementById('nc_impl').value = 0;
+  document.getElementById('nc_venc').value = addOneMonth(todayISO());
+  renderModulosChecks('ncModulosGrid', ['Ingeniería & BOM', 'WMS Almacenes / FIFO', 'Producción MES Piso']);
+  document.getElementById('modalNuevoCliente').style.display = 'flex';
+}
+
+function cerrarModalNuevo() {
+  document.getElementById('modalNuevoCliente').style.display = 'none';
+}
+
+async function crearNuevoCliente() {
+  const payload = {
+    codigo_cliente: document.getElementById('nc_codigo').value.trim().toUpperCase(),
+    nombre_comercial: document.getElementById('nc_comercial').value.trim(),
+    razon_social: document.getElementById('nc_razon').value.trim(),
+    contacto_nombre: document.getElementById('nc_contacto').value.trim() || null,
+    contacto_email: document.getElementById('nc_email').value.trim() || null,
+    contacto_telefono: document.getElementById('nc_tel').value.trim() || null,
+    paquete_contratado: document.getElementById('nc_paquete').value,
+    moneda: document.getElementById('nc_moneda').value,
+    cuota_mensual: Number(document.getElementById('nc_cuota').value || 0),
+    costo_implementacion: Number(document.getElementById('nc_impl').value || 0),
+    proximo_vencimiento: document.getElementById('nc_venc').value || null,
+    modulos_liberados: readModulosChecks('ncModulosGrid'),
+    estatus_cuenta: 'ACTIVO'
+  };
+  if (!payload.codigo_cliente || !payload.nombre_comercial || !payload.razon_social) {
+    return alert('Código, Nombre Comercial y Razón Social son obligatorios.');
+  }
+  const { error } = await client.from('saas_clientes').insert([payload]);
+  if (error) return alert('Error creando cliente: ' + error.message);
+  cerrarModalNuevo();
+  toast('Cliente registrado en APEX SYSTEM');
+  await cargarTodo();
+}
+
+function bootConsole() {
+  applyTheme();
+  const isSA = !!(window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin());
+  if (!isSA) {
+    document.getElementById('workspace').style.display = 'none';
+    document.getElementById('accessDeniedBox').style.display = 'block';
+    return;
+  }
+  document.getElementById('accessDeniedBox').style.display = 'none';
+  document.getElementById('workspace').style.display = 'block';
+  const email = window.KraemAuth?.user?.email || 'SUPERADMIN';
+  document.getElementById('userBadge').textContent = email;
+  cargarTodo();
+}
+
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    const s = document.getElementById('qSearch');
+    if (s) s.focus();
+  }
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  if (window.KraemAuth && window.KraemAuth.ready) {
+    bootConsole();
+  } else {
+    document.addEventListener('kraem:authready', bootConsole, { once: true });
+  }
+});
+</script>
+</body>
+</html>
