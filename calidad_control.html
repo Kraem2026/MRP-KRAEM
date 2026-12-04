@@ -2,118 +2,359 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <title>Control de Calidad - Liberación Primera Pieza | KRAEM</title>
+    <title>Centro de Control de Calidad & SGC | KRAEM</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <script src="config.js"></script>
+    <script src="kraem_plantas.js"></script>
     <script src="kraem_nav.js"></script>
 
     <style>
-        :root { --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #64748b; --border: #e2e8f0; --primary: #2563eb; --success: #16a34a; --danger: #dc2626; --warning: #d97706; --surface: #f8fafc; }
-        [data-theme="dark"] { --bg: #020617; --card: #0f172a; --text: #f1f5f9; --muted: #94a3b8; --border: #334155; --surface: #1e293b; }
+        :root {
+            --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #64748b;
+            --border: #cbd5e1; --primary: #2563eb; --success: #16a34a;
+            --danger: #dc2626; --warning: #d97706; --surface: #f1f5f9;
+        }
+        [data-theme="dark"] {
+            --bg: #090d16; --card: #0f1629; --text: #f8fafc; --muted: #94a3b8;
+            --border: rgba(255,255,255,0.1); --surface: #15203b;
+        }
         * { box-sizing: border-box; }
-        body { font-family: 'Inter', 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 20px; transition: 0.2s; }
+        body { font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 18px; transition: 0.2s; }
+        .wrap { max-width: 1440px; margin: 0 auto; }
 
-        header { display: flex; justify-content: space-between; align-items: center; max-width: 1320px; margin: 0 auto 20px; flex-wrap: wrap; gap: 12px; }
-        .btn { padding: 9px 14px; border-radius: 9px; border: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer; font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
+        header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px; }
+        .btn { padding: 8px 13px; border-radius: 9px; border: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer; font-weight: 700; font-size: 12.5px; display: inline-flex; align-items: center; gap: 7px; text-decoration: none; }
+        .btn:hover { filter: brightness(1.05); }
         .btn-primary { background: var(--primary); color: #fff; border: none; }
+        .btn-success { background: var(--success); color: #fff; border: none; }
+        .btn-warn { background: var(--warning); color: #fff; border: none; }
+        .btn-danger { background: var(--danger); color: #fff; border: none; }
+        .btn-sm { padding: 5px 9px; font-size: 11.5px; border-radius: 7px; }
         .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-        .lang-btn { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-weight: 700; font-size: 12px; cursor: pointer; }
+        .lang-btn { padding: 6px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-weight: 700; font-size: 11.5px; cursor: pointer; }
         .lang-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
 
-        .grid-quality { display: grid; grid-template-columns: 1.05fr 1fr; gap: 20px; max-width: 1320px; margin: auto; align-items: start; }
-        @media (max-width: 900px) { .grid-quality { grid-template-columns: 1fr; } }
+        .kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
+        .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 15px; border-left: 4px solid var(--primary); }
+        .kpi .t { font-size: 11px; font-weight: 800; text-transform: uppercase; color: var(--muted); letter-spacing: 0.4px; }
+        .kpi .v { font-size: 23px; font-weight: 800; margin-top: 3px; font-variant-numeric: tabular-nums; }
+        .kpi .s { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
 
-        .card { background: var(--card); padding: 20px; border-radius: 16px; border: 1px solid var(--border); }
+        .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+        .tab-btn { padding: 9px 15px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-weight: 700; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; }
+        .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+        .tab-pane { display: none; }
+        .tab-pane.active { display: block; }
+
+        .grid-quality { display: grid; grid-template-columns: 1.05fr 1fr; gap: 16px; align-items: start; }
+        @media (max-width: 960px) { .grid-quality { grid-template-columns: 1fr; } }
+
+        .card { background: var(--card); padding: 18px; border-radius: 14px; border: 1px solid var(--border); margin-bottom: 16px; }
+        .card h3 { margin: 0 0 6px; font-size: 15.5px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
         label.fld { display: block; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin: 10px 0 4px; }
-        input[type="text"], input[type="number"], select, textarea { width: 100%; padding: 9px 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; font-family: inherit; }
+        input[type="text"], input[type="number"], select, textarea { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; font-family: inherit; }
         .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .row-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
 
-        .status-badge { padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; display: inline-block; }
+        .status-badge { padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 800; text-transform: uppercase; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
         .bg-success { background: rgba(22, 163, 74, 0.16); color: var(--success); }
         .bg-danger { background: rgba(220, 38, 38, 0.16); color: var(--danger); }
+        .bg-warn { background: rgba(217, 119, 6, 0.18); color: var(--warning); }
         .bg-info { background: rgba(37, 99, 235, 0.14); color: var(--primary); }
 
-        .check-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; background: var(--surface); }
+        .check-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; margin-bottom: 7px; background: var(--surface); }
         .check-left { display: flex; align-items: flex-start; gap: 10px; flex: 1; }
         .check-item input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; margin-top: 2px; flex-shrink: 0; }
         .chk-val { width: 135px !important; padding: 6px 8px !important; }
-        .hist-row { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; background: var(--surface); }
-        .num { font-variant-numeric: tabular-nums; }
+        .hist-row { padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; margin-bottom: 8px; background: var(--surface); }
+
+        .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+        table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+        th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+        th { background: var(--surface); color: var(--muted); font-size: 10.5px; text-transform: uppercase; font-weight: 800; position: sticky; top: 0; }
+        tr:hover td { background: rgba(148,163,184,0.06); }
+        .num { font-variant-numeric: tabular-nums; text-align: right; }
+        .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+        .pareto-row { display: grid; grid-template-columns: 180px 1fr 75px; gap: 10px; align-items: center; margin-bottom: 8px; font-size: 12px; }
+        .pareto-bar-bg { height: 10px; border-radius: 999px; background: var(--surface); overflow: hidden; border: 1px solid var(--border); }
+        .pareto-bar-fill { height: 100%; background: var(--danger); border-radius: 999px; }
+
+        .modal-back { position: fixed; inset: 0; background: rgba(0,0,0,0.65); display: none; align-items: center; justify-content: center; z-index: 1200; padding: 16px; }
+        .modal-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; width: 100%; max-width: 520px; max-height: 90vh; overflow-y: auto; }
     </style>
 </head>
 <body>
+<div class="wrap">
+    <header>
+        <div style="display: flex; align-items: center; gap: 12px;">
+            <button class="btn btn-back" onclick="KraemNav.back('dashboard.html')" title="Volver al Dashboard"><i class="fas fa-arrow-left"></i> <span id="lblBack">Dashboard</span></button>
+            <div>
+                <h2 id="txt_title" style="margin:0; display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:20px;">
+                    <span><i class="fas fa-shield-check" style="color:var(--success)"></i> Centro de Control de Calidad & SGC</span>
+                    <span class="status-badge bg-info"><i class="fas fa-industry"></i> <span class="active-plant-name">Planta Monterrey</span></span>
+                </h2>
+                <div style="font-size:12px; color:var(--muted); margin-top:2px;">Liberación Primera Pieza, Cuarentena/Disposición integrada a WMS y Monitor FPY</div>
+            </div>
+        </div>
+        <div class="controls">
+            <button class="lang-btn" id="langEs" onclick="setLang('es')">ES</button>
+            <button class="lang-btn" id="langKo" onclick="setLang('ko')">KO</button>
+            <button class="lang-btn" id="langEn" onclick="setLang('en')">EN</button>
+            <a href="produccion_inspeccion_captura.html" class="btn btn-primary"><i class="fas fa-plus"></i> Captura FPY</a>
+            <a href="admin_defectos.html" class="btn"><i class="fas fa-bug"></i> Defectos</a>
+            <a href="catalogo_checklists.html?codigo=CHK-ARR-01" class="btn"><i class="fas fa-clipboard-check"></i> Checklists</a>
+            <a href="control_documental_iso.html" class="btn"><i class="fas fa-folder-open"></i> ISO 9001</a>
+            <button class="btn" onclick="refreshAll()" title="Actualizar"><i class="fas fa-rotate"></i></button>
+            <button class="btn" onclick="toggleTheme()" title="Tema"><i id="themeIcon" class="fas fa-moon"></i></button>
+        </div>
+    </header>
 
-<header>
-    <div style="display: flex; align-items: center; gap: 12px;">
-        <button class="btn btn-back" onclick="KraemNav.back('dashboard.html')" title="Volver al Dashboard"><i class="fas fa-arrow-left"></i> <span id="lblBack">Dashboard</span></button>
-        <div>
-            <h2 id="txt_title" style="margin:0; display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                <span>Módulo de Calidad — Primera Pieza</span>
-                <span style="font-size:11px;font-weight:700;color:#93c5fd;background:rgba(59,130,246,0.18);padding:3px 8px;border-radius:6px;letter-spacing:0.5px">by APEX SYSTEM</span>
-            </h2>
+    <!-- TIRA DE KPIs -->
+    <div class="kpi-strip">
+        <div class="kpi" style="border-left-color:var(--warning)">
+            <div class="t">En Cuarentena (CUA-01)</div>
+            <div class="v" id="kCuaLots">0</div>
+            <div class="s" id="kCuaPcs">0 piezas bloqueadas en WMS</div>
+        </div>
+        <div class="kpi" style="border-left-color:#f97316">
+            <div class="t">En Retrabajo (RWK-01)</div>
+            <div class="v" id="kRwkLots">0</div>
+            <div class="s" id="kRwkPcs">0 piezas en retrabajo</div>
+        </div>
+        <div class="kpi" style="border-left-color:var(--success)">
+            <div class="t">First Pass Yield (FPY)</div>
+            <div class="v" id="kFpyPct">- %</div>
+            <div class="s" id="kFpySub">Sobre inspecciones de lote</div>
+        </div>
+        <div class="kpi" style="border-left-color:var(--primary)">
+            <div class="t">Liberaciones 1ra Pieza</div>
+            <div class="v" id="kFirstPcCnt">0</div>
+            <div class="s" id="kFirstPcSub">Arranques auditados</div>
         </div>
     </div>
-    <div class="controls">
-        <button class="lang-btn" id="langEs" onclick="setLang('es')">ES</button>
-        <button class="lang-btn" id="langKo" onclick="setLang('ko')">KO</button>
-        <button class="lang-btn" id="langEn" onclick="setLang('en')">EN</button>
-        <a href="catalogo_checklists.html?codigo=CHK-ARR-01" class="btn"><i class="fas fa-clipboard-check"></i> CHK-ARR-01</a>
-        <button class="btn" onclick="toggleTheme()"><i id="themeIcon" class="fas fa-moon"></i></button>
-    </div>
-</header>
 
-<div class="grid-quality">
-    <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <h3 id="txt_release_title" style="margin:0;"><i class="fas fa-check-double" style="color:var(--primary)"></i> Liberación de Primera Pieza</h3>
-            <span id="activeChecklistBadge" class="status-badge bg-info">CHK-ARR-01</span>
-        </div>
-        <p id="txt_release_desc" style="font-size: 13px; color: var(--muted); margin:6px 0 12px;">Autorización auditada para arranque de producción por turno (enlazada a Ingeniería & Checklist Maestro).</p>
-
-        <div class="row-2">
-            <div>
-                <label class="fld" id="lbl_part" for="partInput">Número de Parte *</label>
-                <input type="text" id="partInput" list="dlCalParts" placeholder="Buscar N/P..." oninput="onPartSelect()">
-                <datalist id="dlCalParts"></datalist>
-            </div>
-            <div>
-                <label class="fld" for="woInput">Orden de Producción (WO)</label>
-                <input type="text" id="woInput" list="dlCalWos" placeholder="Opcional: ej. WO-1001">
-                <datalist id="dlCalWos"></datalist>
-            </div>
-        </div>
-
-        <div class="row-2">
-            <div>
-                <label class="fld" for="machineInput">Máquina (MES)</label>
-                <select id="machineInput"><option value="">-- Seleccione máquina --</option></select>
-            </div>
-            <div>
-                <label class="fld">Peso Nominal Ficha Técnica</label>
-                <div id="partWeightTargetBadge" style="padding:9px 10px;border:1px solid var(--border);border-radius:9px;background:var(--surface);font-weight:700;font-size:13px" class="num">- g</div>
-            </div>
-        </div>
-
-        <label class="fld" style="margin-top:14px;">Puntos de Inspección Obligatorios</label>
-        <div id="checkItemsContainer"></div>
-
-        <label class="fld" for="notesInput">Observaciones / Comentarios de Calidad</label>
-        <input type="text" id="notesInput" placeholder="Ej. Primera pieza conforme a plano, lote resina verificado">
-
-        <button class="btn btn-primary" id="btnSaveInspection" style="width:100%; margin-top:16px; justify-content: center; padding:12px;" onclick="saveInspection()">
-            <i class="fas fa-save"></i> <span id="txt_btn_save">Guardar Liberación</span>
-        </button>
+    <!-- PESTAÑAS -->
+    <div class="tabs">
+        <button class="tab-btn active" id="tabBtn-cuarentena" onclick="switchTab('cuarentena')"><i class="fas fa-lock"></i> 1. Cuarentena, Retrabajo & Disposición WMS</button>
+        <button class="tab-btn" id="tabBtn-fpy" onclick="switchTab('fpy')"><i class="fas fa-chart-line"></i> 2. Monitor FPY & Inspecciones de Lote</button>
+        <button class="tab-btn" id="tabBtn-primera" onclick="switchTab('primera')"><i class="fas fa-check-double"></i> 3. Liberación Primera Pieza (Arranque)</button>
     </div>
 
-    <div class="card">
+    <!-- TAB 1: CUARENTENA & DISPOSICIÓN WMS -->
+    <section class="tab-pane active" id="pane-cuarentena">
+        <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                <div>
+                    <h3><i class="fas fa-boxes-stacked" style="color:var(--warning)"></i> Lotes Detenidos en Cuarentena y Retrabajo</h3>
+                    <div style="font-size:12px; color:var(--muted);">Todo lote en <code>CUA-01</code> o <code>RWK-01</code> está bloqueado automáticamente para salida/embarque en WMS hasta que Calidad emita disposición.</div>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <input type="text" id="qHoldSearch" placeholder="Buscar N/P o Lote..." style="width:220px;" oninput="renderHoldTable()">
+                    <button class="btn btn-sm" onclick="loadWmsQuality()"><i class="fas fa-rotate"></i> Actualizar</button>
+                </div>
+            </div>
+            <div class="table-wrap" style="max-height:360px;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Estatus</th>
+                            <th>Ubicación</th>
+                            <th>Número de Parte</th>
+                            <th>Descripción</th>
+                            <th>Lote</th>
+                            <th class="num">Cantidad</th>
+                            <th style="text-align:right;">Disposición de Calidad</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodyHold">
+                        <tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px;">Consultando inventario retenido en WMS...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card" id="cardRetenerLote">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                <div>
+                    <h3><i class="fas fa-ban" style="color:var(--danger)"></i> Retener Lote Disponible en Cuarentena (<code>CUA-01</code>)</h3>
+                    <div style="font-size:12px; color:var(--muted);">Transfiere inventario hábil de cualquier ubicación/carro hacia Cuarentena para impedir su consumo o embarque.</div>
+                </div>
+                <input type="text" id="qAvailSearch" placeholder="Filtrar N/P, lote o ubicación..." style="width:260px;" oninput="renderAvailTable()">
+            </div>
+            <div class="table-wrap" style="max-height:300px;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Ubicación / Carro</th>
+                            <th>Área</th>
+                            <th>Número de Parte</th>
+                            <th>Descripción</th>
+                            <th>Lote</th>
+                            <th class="num">Disponible</th>
+                            <th style="text-align:right;">Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodyAvail">
+                        <tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px;">Cargando lotes disponibles en WMS...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- TAB 2: MONITOR FPY -->
+    <section class="tab-pane" id="pane-fpy">
+        <div class="grid-quality">
+            <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+                    <h3 style="margin:0;"><i class="fas fa-chart-bar" style="color:var(--danger)"></i> Pareto Top Defectos (FPY)</h3>
+                    <select id="fpyRange" onchange="renderFpyMonitor()" style="width:auto;">
+                        <option value="7">Últimos 7 días</option>
+                        <option value="30" selected>Últimos 30 días</option>
+                        <option value="all">Histórico Completo</option>
+                    </select>
+                </div>
+                <div class="row-3" style="margin-bottom:14px;">
+                    <div class="hist-row">
+                        <div style="font-size:10.5px;color:var(--muted);font-weight:700;">PIEZAS INSPECCIONADAS</div>
+                        <div style="font-size:19px;font-weight:800;" class="num" id="fpyTotalInsp">0</div>
+                    </div>
+                    <div class="hist-row">
+                        <div style="font-size:10.5px;color:var(--muted);font-weight:700;">PIEZAS OK</div>
+                        <div style="font-size:19px;font-weight:800;color:var(--success);" class="num" id="fpyTotalOk">0</div>
+                    </div>
+                    <div class="hist-row">
+                        <div style="font-size:10.5px;color:var(--muted);font-weight:700;">DEFECTUOSAS</div>
+                        <div style="font-size:19px;font-weight:800;color:var(--danger);" class="num" id="fpyTotalDef">0</div>
+                    </div>
+                </div>
+                <div id="paretoContainer"></div>
+            </div>
+
+            <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                    <h3 style="margin:0;"><i class="fas fa-list-check" style="color:var(--primary)"></i> Últimas Inspecciones de Lote</h3>
+                    <div style="display:flex; gap:6px; align-items:center;">
+                        <input type="text" id="qFpySearch" placeholder="Buscar N/P, máquina, defecto..." style="width:190px;" oninput="renderFpyMonitor()">
+                        <a href="produccion_inspeccion_captura.html" class="btn btn-sm btn-primary"><i class="fas fa-plus"></i> Nueva</a>
+                    </div>
+                </div>
+                <div class="table-wrap" style="max-height:420px;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Fecha</th>
+                                <th>N/P</th>
+                                <th>Máq.</th>
+                                <th class="num">Insp.</th>
+                                <th class="num">Def.</th>
+                                <th>Defecto</th>
+                                <th>Destino</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbodyFpy"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- TAB 3: LIBERACIÓN PRIMERA PIEZA -->
+    <section class="tab-pane" id="pane-primera">
+        <div class="grid-quality">
+            <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <h3 id="txt_release_title" style="margin:0;"><i class="fas fa-check-double" style="color:var(--primary)"></i> Liberación de Primera Pieza</h3>
+                    <span id="activeChecklistBadge" class="status-badge bg-info">CHK-ARR-01</span>
+                </div>
+                <p id="txt_release_desc" style="font-size: 12.5px; color: var(--muted); margin:6px 0 12px;">Autorización o rechazo auditado para arranque de producción por turno.</p>
+
+                <div class="row-2">
+                    <div>
+                        <label class="fld" id="lbl_part" for="partInput">Número de Parte *</label>
+                        <input type="text" id="partInput" list="dlCalParts" placeholder="Buscar N/P..." oninput="onPartSelect()">
+                        <datalist id="dlCalParts"></datalist>
+                    </div>
+                    <div>
+                        <label class="fld" for="woInput">Orden de Producción (WO)</label>
+                        <input type="text" id="woInput" list="dlCalWos" placeholder="Opcional: ej. WO-1001">
+                        <datalist id="dlCalWos"></datalist>
+                    </div>
+                </div>
+
+                <div class="row-3">
+                    <div>
+                        <label class="fld" for="machineInput">Máquina (MES)</label>
+                        <select id="machineInput"><option value="">-- Seleccione máquina --</option></select>
+                    </div>
+                    <div>
+                        <label class="fld">Peso Nominal Ficha</label>
+                        <div id="partWeightTargetBadge" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-weight:700;font-size:13px" class="num">- g</div>
+                    </div>
+                    <div>
+                        <label class="fld" for="verdictInput">Veredicto Calidad *</label>
+                        <select id="verdictInput">
+                            <option value="APROBADO">✅ APROBADO (LIBERAR)</option>
+                            <option value="RECHAZADO">❌ RECHAZADO (DETENER)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <label class="fld" style="margin-top:14px;">Puntos de Inspección</label>
+                <div id="checkItemsContainer"></div>
+
+                <label class="fld" for="notesInput">Observaciones / Comentarios de Calidad</label>
+                <input type="text" id="notesInput" placeholder="Ej. Primera pieza conforme a plano, lote resina verificado">
+
+                <button class="btn btn-primary" id="btnSaveInspection" style="width:100%; margin-top:14px; justify-content: center; padding:11px;" onclick="saveInspection()">
+                    <i class="fas fa-save"></i> <span id="txt_btn_save">Guardar Veredicto</span>
+                </button>
+            </div>
+
+            <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+                    <h3 id="txt_recent_title" style="margin:0;"><i class="fas fa-history" style="color:var(--primary)"></i> Liberaciones / Rechazos Recientes</h3>
+                    <button class="btn btn-sm" onclick="loadInspections()"><i class="fas fa-rotate"></i></button>
+                </div>
+                <div id="inspectionsList">
+                    <div style="text-align:center; padding: 20px; color: var(--muted);">Cargando registros...</div>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>
+
+<!-- MODAL DE DISPOSICIÓN / RETENCIÓN WMS -->
+<div class="modal-back" id="dispModal" onclick="if(event.target===this) closeDispModal()">
+    <div class="modal-card">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-            <h3 id="txt_recent_title" style="margin:0;"><i class="fas fa-history" style="color:var(--primary)"></i> Inspecciones Recientes</h3>
-            <button class="btn" style="padding:6px 10px;font-size:12px;" onclick="loadInspections()"><i class="fas fa-rotate"></i></button>
+            <h3 id="dispModalTitle" style="margin:0;"><i class="fas fa-gavel" style="color:var(--primary)"></i> Disposición de Lote</h3>
+            <button class="btn btn-sm" onclick="closeDispModal()"><i class="fas fa-times"></i></button>
         </div>
-        <div id="inspectionsList">
-            <div style="text-align:center; padding: 20px; color: var(--muted);" id="txt_loading">Cargando registros...</div>
+        <div id="dispModalInfo" class="hist-row" style="font-size:12.5px;"></div>
+
+        <label class="fld" for="dispQty">Cantidad a Mover *</label>
+        <input type="number" id="dispQty" min="1" step="1">
+
+        <div id="dispTargetLocWrap">
+            <label class="fld" for="dispTargetLoc">Ubicación Destino en WMS *</label>
+            <select id="dispTargetLoc"></select>
+        </div>
+
+        <div id="dispDefectWrap">
+            <label class="fld" for="dispDefect">Defecto / Motivo *</label>
+            <select id="dispDefect"></select>
+        </div>
+
+        <label class="fld" for="dispComment">Comentarios de Calidad *</label>
+        <textarea id="dispComment" rows="2" placeholder="Ej. Inspección 100% realizada, lote conforme / o detalle de falla..."></textarea>
+
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
+            <button class="btn" onclick="closeDispModal()">Cancelar</button>
+            <button class="btn btn-primary" id="btnConfirmDisp" onclick="confirmarMovimientoCalidad()"><i class="fas fa-check"></i> Confirmar</button>
         </div>
     </div>
 </div>
@@ -121,40 +362,19 @@
 <script>
     let currentLang = localStorage.getItem('lang') || localStorage.getItem('kraem_lang') || 'es';
     let parts = [], machines = [], productionOrders = [], checklists = [], checkItems = [];
+    let locations = [], defectsList = [], invRows = [], fpyRows = [];
     let selectedPart = null, activeChecklist = null, renderedChecks = [];
     let canEditCalidad = true;
+    let dispContext = null;
 
     const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const sameId = (a, b) => String(a ?? '') === String(b ?? '');
+    const fmt = n => Number(n || 0).toLocaleString('es-MX', { maximumFractionDigits: 2 });
 
     const translations = {
-        es: {
-            back: "Dashboard",
-            title: "Módulo de Calidad — Primera Pieza",
-            releaseTitle: "Liberación de Primera Pieza",
-            releaseDesc: "Autorización auditada para arranque de producción por turno (enlazada a Ingeniería & Checklist Maestro).",
-            lblPart: "Número de Parte *",
-            btnSave: "Guardar Liberación",
-            recent: "Inspecciones Recientes"
-        },
-        ko: {
-            back: "대시보드",
-            title: "품질 관리 모듈 — 초물 검사",
-            releaseTitle: "초물 검사 승인",
-            releaseDesc: "교대조 생산 시작 전 품질 검증 및 감사 승인 (엔지니어링 마스터 체크리스트 연동).",
-            lblPart: "부품 번호 *",
-            btnSave: "검사 결과 저장",
-            recent: "최근 검사 이력"
-        },
-        en: {
-            back: "Dashboard",
-            title: "Quality Control — First Piece Release",
-            releaseTitle: "First Piece Inspection Release",
-            releaseDesc: "Audited pre-production release per shift linked to Engineering master checklists.",
-            lblPart: "Part Number *",
-            btnSave: "Save Release",
-            recent: "Recent Inspections"
-        }
+        es: { back: "Dashboard", releaseTitle: "Liberación de Primera Pieza", releaseDesc: "Autorización o rechazo auditado para arranque de producción por turno.", lblPart: "Número de Parte *", btnSave: "Guardar Veredicto", recent: "Liberaciones / Rechazos Recientes" },
+        ko: { back: "대시보드", releaseTitle: "초물 검사 승인", releaseDesc: "교대조 생산 시작 전 품질 검증 및 감사 승인.", lblPart: "부품 번호 *", btnSave: "검사 결과 저장", recent: "최근 검사 이력" },
+        en: { back: "Dashboard", releaseTitle: "First Piece Inspection Release", releaseDesc: "Audited pre-production release or rejection per shift.", lblPart: "Part Number *", btnSave: "Save Verdict", recent: "Recent Releases / Rejections" }
     };
 
     function setLang(lang) {
@@ -164,7 +384,6 @@
         document.documentElement.setAttribute('lang', currentLang);
         const l = translations[currentLang];
         document.getElementById('lblBack').textContent = l.back;
-        document.getElementById('txt_title').querySelector('span').textContent = l.title;
         document.getElementById('txt_release_title').innerHTML = `<i class="fas fa-check-double" style="color:var(--primary)"></i> ${l.releaseTitle}`;
         document.getElementById('txt_release_desc').innerText = l.releaseDesc;
         document.getElementById('lbl_part').innerText = l.lblPart;
@@ -186,13 +405,22 @@
         applyTheme();
     }
 
+    function switchTab(id) {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+        document.getElementById('tabBtn-' + id)?.classList.add('active');
+        document.getElementById('pane-' + id)?.classList.add('active');
+    }
+
     function syncPermissions() {
         canEditCalidad = !(window.KraemAuth && typeof KraemAuth.canEdit === 'function') || KraemAuth.canEdit('calidad');
         const btn = document.getElementById('btnSaveInspection');
         if (btn) btn.style.display = canEditCalidad ? 'inline-flex' : 'none';
+        const cardRet = document.getElementById('cardRetenerLote');
+        if (cardRet) cardRet.style.display = canEditCalidad ? 'block' : 'none';
+        renderHoldTable();
+        renderAvailTable();
     }
-
-    document.addEventListener('kraem:authready', syncPermissions);
 
     async function cargarPartesCanonicas() {
         if (window.fetchAllRows) {
@@ -214,6 +442,361 @@
         }
         const { data } = await client.from('parts').select('id, part_number, part_name, product_type, part_weight_gr, runner_weight_gr, is_archived_duplicate, obsolete').eq('obsolete', false);
         return (data || []).filter(p => !p.is_archived_duplicate);
+    }
+
+    function classifyLocation(row) {
+        const loc = String(row.location || '').toUpperCase();
+        const area = String(row.area || '').toUpperCase();
+        if (loc.startsWith('CUA') || area.includes('CUARENTENA')) return 'CUARENTENA';
+        if (loc.startsWith('RWK') || area.includes('REWORK') || area.includes('RETRABAJO')) return 'RETRABAJO';
+        if (loc.startsWith('SCR') || area.includes('SCRAP')) return 'SCRAP';
+        return 'DISPONIBLE';
+    }
+
+    async function loadWmsQuality() {
+        try {
+            const [rInv, rLocs, rDefs] = await Promise.all([
+                window.fetchAllRows
+                    ? window.fetchAllRows('v_inventory_by_location', { filter: q => q.gt('quantity', 0), orderBy: 'part_number' })
+                    : client.from('v_inventory_by_location').select('*').gt('quantity', 0).then(r => r.data || []),
+                client.from('locations').select('id, location_code, location_name, area_id, type, active').eq('active', true).order('location_code'),
+                client.from('defects').select('id, Defect_name, activo').order('Defect_name')
+            ]);
+
+            invRows = Array.isArray(rInv) ? rInv : (rInv?.data || []);
+            locations = rLocs.data || [];
+            defectsList = (rDefs.data || []).filter(d => d.activo !== false && d.Defect_name);
+
+            const cuaRows = invRows.filter(r => classifyLocation(r) === 'CUARENTENA');
+            const rwkRows = invRows.filter(r => classifyLocation(r) === 'RETRABAJO');
+
+            document.getElementById('kCuaLots').textContent = cuaRows.length;
+            document.getElementById('kCuaPcs').textContent = `${fmt(cuaRows.reduce((s,r) => s + Number(r.quantity || 0), 0))} pzs bloqueadas en WMS`;
+            document.getElementById('kRwkLots').textContent = rwkRows.length;
+            document.getElementById('kRwkPcs').textContent = `${fmt(rwkRows.reduce((s,r) => s + Number(r.quantity || 0), 0))} pzs en retrabajo`;
+
+            renderHoldTable();
+            renderAvailTable();
+        } catch (err) {
+            console.warn('Error cargando inventario de Calidad:', err);
+        }
+    }
+
+    function renderHoldTable() {
+        const tbody = document.getElementById('tbodyHold');
+        if (!tbody) return;
+        const q = (document.getElementById('qHoldSearch')?.value || '').trim().toLowerCase();
+        const held = invRows.filter(r => {
+            const st = classifyLocation(r);
+            if (st !== 'CUARENTENA' && st !== 'RETRABAJO') return false;
+            if (!q) return true;
+            return `${r.part_number} ${r.part_name || ''} ${r.lot_number || ''} ${r.location || ''}`.toLowerCase().includes(q);
+        });
+
+        if (!held.length) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:22px;">✅ Sin lotes detenidos en Cuarentena o Retrabajo actualmente.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = held.map((r) => {
+            const st = classifyLocation(r);
+            const idx = invRows.indexOf(r);
+            const badge = st === 'CUARENTENA'
+                ? '<span class="status-badge bg-warn"><i class="fas fa-lock"></i> CUARENTENA</span>'
+                : '<span class="status-badge bg-danger"><i class="fas fa-wrench"></i> RETRABAJO</span>';
+            return `<tr>
+                <td>${badge}</td>
+                <td class="mono"><b>${esc(r.location || '-')}</b>${r.container_code ? ` <small>(${esc(r.container_code)})</small>` : ''}</td>
+                <td><b>${esc(r.part_number)}</b></td>
+                <td>${esc(r.part_name || '-')}</td>
+                <td class="mono">${esc(r.lot_number || 'S/L')}</td>
+                <td class="num"><b>${fmt(r.quantity)}</b></td>
+                <td style="text-align:right; white-space:nowrap;">
+                    ${canEditCalidad ? `
+                        <button class="btn btn-sm btn-success" onclick="abrirDisposicion(${idx}, 'LIBERAR')" title="Liberar lote a ubicación hábil"><i class="fas fa-check"></i> Liberar</button>
+                        ${st === 'CUARENTENA' ? `<button class="btn btn-sm btn-warn" onclick="abrirDisposicion(${idx}, 'RETRABAJO')" title="Enviar a área de Retrabajo"><i class="fas fa-wrench"></i> Retrabajo</button>` : ''}
+                        <button class="btn btn-sm btn-danger" onclick="abrirDisposicion(${idx}, 'SCRAP')" title="Enviar a Scrap definitivo"><i class="fas fa-trash"></i> Scrap</button>
+                    ` : '<span style="color:var(--muted);font-size:11px;">Solo lectura</span>'}
+                </td>
+            </tr>`;
+        }).join('');
+    }
+
+    function renderAvailTable() {
+        const tbody = document.getElementById('tbodyAvail');
+        if (!tbody) return;
+        const q = (document.getElementById('qAvailSearch')?.value || '').trim().toLowerCase();
+        const avail = invRows.filter(r => {
+            if (classifyLocation(r) !== 'DISPONIBLE') return false;
+            if (!q) return true;
+            return `${r.part_number} ${r.part_name || ''} ${r.lot_number || ''} ${r.location || ''} ${r.area || ''}`.toLowerCase().includes(q);
+        }).slice(0, 60);
+
+        if (!avail.length) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:18px;">No hay lotes disponibles que coincidan con el filtro.</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = avail.map(r => {
+            const idx = invRows.indexOf(r);
+            return `<tr>
+                <td class="mono"><b>${esc(r.location || '-')}</b>${r.container_code ? ` <small>(${esc(r.container_code)})</small>` : ''}</td>
+                <td>${esc(r.area || '-')}</td>
+                <td><b>${esc(r.part_number)}</b></td>
+                <td>${esc(r.part_name || '-')}</td>
+                <td class="mono">${esc(r.lot_number || 'S/L')}</td>
+                <td class="num"><b>${fmt(r.quantity)}</b></td>
+                <td style="text-align:right;">
+                    <button class="btn btn-sm btn-warn" onclick="abrirDisposicion(${idx}, 'CUARENTENA')"><i class="fas fa-lock"></i> Retener a Cuarentena</button>
+                </td>
+            </tr>`;
+        }).join('');
+    }
+
+    function abrirDisposicion(invIdx, accion) {
+        if (!canEditCalidad) return alert('Tu perfil es de solo lectura en Calidad.');
+        const row = invRows[invIdx];
+        if (!row) return;
+        dispContext = { row, accion };
+
+        const titleMap = {
+            LIBERAR: 'Liberar Lote a Inventario Hábil',
+            RETRABAJO: 'Enviar Lote a Retrabajo (RWK-01)',
+            SCRAP: 'Dar de Baja a Scrap (SCR-01)',
+            CUARENTENA: 'Retener Lote en Cuarentena (CUA-01)'
+        };
+        document.getElementById('dispModalTitle').innerHTML = `<i class="fas fa-gavel" style="color:var(--primary)"></i> ${titleMap[accion] || accion}`;
+        document.getElementById('dispModalInfo').innerHTML = `
+            <b>N/P:</b> ${esc(row.part_number)} — ${esc(row.part_name || '')}<br>
+            <b>Lote:</b> <span class="mono">${esc(row.lot_number || 'S/L')}</span> ·
+            <b>Ubicación Origen:</b> <span class="mono">${esc(row.location || '-')}</span> ·
+            <b>Stock:</b> <span class="num">${fmt(row.quantity)}</span>
+        `;
+
+        const qtyInp = document.getElementById('dispQty');
+        qtyInp.value = Number(row.quantity || 0);
+        qtyInp.max = Number(row.quantity || 0);
+
+        const targetWrap = document.getElementById('dispTargetLocWrap');
+        const selLoc = document.getElementById('dispTargetLoc');
+        if (accion === 'LIBERAR') {
+            targetWrap.style.display = 'block';
+            const habiles = locations.filter(l => {
+                const c = String(l.location_code || '').toUpperCase();
+                return !c.startsWith('CUA') && !c.startsWith('RWK') && !c.startsWith('SCR') && l.type !== 'Móvil' && l.type !== 'Contenedor';
+            });
+            habiles.sort((a, b) => {
+                const aPref = ['RACK-MP-01', 'RECIBO-01', 'EMB-01'].includes(a.location_code) ? 0 : 1;
+                const bPref = ['RACK-MP-01', 'RECIBO-01', 'EMB-01'].includes(b.location_code) ? 0 : 1;
+                return aPref - bPref || String(a.location_code).localeCompare(String(b.location_code));
+            });
+            selLoc.innerHTML = habiles.map(l => `<option value="${l.id}">${esc(l.location_code)}${l.location_name ? ' · ' + esc(l.location_name) : ''}</option>`).join('');
+        } else {
+            targetWrap.style.display = 'none';
+        }
+
+        const defWrap = document.getElementById('dispDefectWrap');
+        const selDef = document.getElementById('dispDefect');
+        if (accion === 'LIBERAR') {
+            defWrap.style.display = 'none';
+        } else {
+            defWrap.style.display = 'block';
+            selDef.innerHTML = '<option value="CALIDAD_GENERAL">Revisión / Auditoría de Calidad</option>' +
+                defectsList.map(d => `<option value="${esc(d.Defect_name)}">${esc(d.Defect_name)}</option>`).join('');
+        }
+
+        document.getElementById('dispComment').value = '';
+        document.getElementById('dispModal').style.display = 'flex';
+    }
+
+    function closeDispModal() {
+        document.getElementById('dispModal').style.display = 'none';
+        dispContext = null;
+    }
+
+    async function confirmarMovimientoCalidad() {
+        if (!dispContext) return;
+        const { row, accion } = dispContext;
+        const qty = parseFloat(document.getElementById('dispQty').value || 0);
+        const maxQty = Number(row.quantity || 0);
+        const commentTxt = document.getElementById('dispComment').value.trim();
+        const defectTxt = document.getElementById('dispDefect')?.value || '';
+
+        if (!(qty > 0) || qty > maxQty) {
+            return alert(`La cantidad debe ser mayor a 0 y menor o igual a ${maxQty}.`);
+        }
+        if (!commentTxt) {
+            return alert('Ingresa un comentario o justificación de Calidad.');
+        }
+
+        let targetLoc = null;
+        let statusTag = 'DISPONIBLE';
+        let prefix = '[CALIDAD LIBERACION]';
+
+        if (accion === 'LIBERAR') {
+            const locId = Number(document.getElementById('dispTargetLoc').value);
+            targetLoc = locations.find(l => Number(l.id) === locId);
+            statusTag = 'DISPONIBLE';
+            prefix = '[CALIDAD_LIBERADO]';
+        } else if (accion === 'CUARENTENA') {
+            targetLoc = locations.find(l => String(l.location_code || '').toUpperCase() === 'CUA-01')
+                || locations.find(l => String(l.location_code || '').toUpperCase().startsWith('CUA'));
+            statusTag = 'CALIDAD';
+            prefix = `[CALIDAD_CUARENTENA] [${defectTxt}]`;
+        } else if (accion === 'RETRABAJO') {
+            targetLoc = locations.find(l => String(l.location_code || '').toUpperCase() === 'RWK-01')
+                || locations.find(l => String(l.location_code || '').toUpperCase().startsWith('RWK'));
+            statusTag = 'RETRABAJO';
+            prefix = `[CALIDAD_RETRABAJO] [${defectTxt}]`;
+        } else if (accion === 'SCRAP') {
+            targetLoc = locations.find(l => String(l.location_code || '').toUpperCase() === 'SCR-01')
+                || locations.find(l => String(l.location_code || '').toUpperCase().startsWith('SCR'));
+            statusTag = 'SCRAP';
+            prefix = `[CALIDAD_SCRAP] [${defectTxt}]`;
+        }
+
+        if (!targetLoc) {
+            return alert(`No se encontró la ubicación destino en WMS para "${accion}". Verifica el catálogo de ubicaciones.`);
+        }
+
+        const btn = document.getElementById('btnConfirmDisp');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Procesando...';
+
+        try {
+            const userId = window.KraemAuth?.user?.id || null;
+            if (!userId) throw new Error('Sesión de usuario inválida.');
+
+            const grpId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('CAL-' + Date.now());
+            const nowIso = new Date().toISOString();
+            const fullComment = `${prefix} ${commentTxt} [KRAEM_STATUS:${statusTag}]`;
+
+            const negLeg = {
+                part_id: Number(row.part_id),
+                quantity: -qty,
+                movement_type: 'TRANSFERENCIA',
+                from_location_id: Number(row.location_id),
+                from_container_id: row.container_id ? Number(row.container_id) : null,
+                lot_number: row.lot_number || null,
+                status_stock: 'DISPONIBLE',
+                transfer_group_id: grpId,
+                comment: fullComment,
+                user_id: userId,
+                created_at: nowIso
+            };
+
+            const posLeg = {
+                part_id: Number(row.part_id),
+                quantity: qty,
+                movement_type: 'TRANSFERENCIA',
+                to_location_id: Number(targetLoc.id),
+                to_container_id: null,
+                lot_number: row.lot_number || null,
+                status_stock: statusTag,
+                transfer_group_id: grpId,
+                comment: fullComment,
+                user_id: userId,
+                created_at: nowIso
+            };
+
+            const { error } = await client.from('inventory_movements').insert([negLeg, posLeg]);
+            if (error) throw error;
+
+            closeDispModal();
+            alert(`✅ Disposición aplicada en WMS (${row.part_number} · ${fmt(qty)} pzs → ${targetLoc.location_code}).`);
+            await loadWmsQuality();
+        } catch (err) {
+            alert('Error al aplicar movimiento en WMS: ' + (err.message || err));
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-check"></i> Confirmar';
+        }
+    }
+
+    async function loadFpyMonitor() {
+        try {
+            const data = window.fetchAllRows
+                ? await window.fetchAllRows('inspeccion_produccion', { orderBy: 'id', ascending: false })
+                : ((await client.from('inspeccion_produccion').select('*').order('id', { ascending: false })).data || []);
+            fpyRows = Array.isArray(data) ? data : (data?.data || []);
+            renderFpyMonitor();
+        } catch (err) {
+            console.warn('Error cargando FPY:', err);
+        }
+    }
+
+    function renderFpyMonitor() {
+        const range = document.getElementById('fpyRange')?.value || '30';
+        const q = (document.getElementById('qFpySearch')?.value || '').trim().toLowerCase();
+
+        let minDateStr = null;
+        if (range !== 'all') {
+            const d = new Date();
+            d.setDate(d.getDate() - parseInt(range, 10));
+            minDateStr = d.toISOString().slice(0, 10);
+        }
+
+        // KPI global sobre todo el histórico o rango seleccionado
+        const byRange = fpyRows.filter(r => !minDateStr || String(r.fecha || '').slice(0, 10) >= minDateStr);
+        const filtered = byRange.filter(r => {
+            if (!q) return true;
+            return `${r.num_parte || ''} ${r.nombre_pieza || ''} ${r.maquina || ''} ${r.tipo_defecto || ''} ${r.destino || ''}`.toLowerCase().includes(q);
+        });
+
+        let totInsp = 0, totDef = 0;
+        const defMap = {};
+        filtered.forEach(r => {
+            const ci = Number(r.cant_inspeccionada ?? r.cantidad_total ?? 0);
+            const cd = Number(r.cant_defectuosa ?? r.cantidad_defectuosa ?? 0);
+            totInsp += ci;
+            totDef += cd;
+            const defName = String(r.tipo_defecto || '').trim();
+            if (cd > 0 && defName && defName !== 'NINGUNO') {
+                defMap[defName] = (defMap[defName] || 0) + cd;
+            }
+        });
+        const totOk = Math.max(0, totInsp - totDef);
+        const fpyPct = totInsp > 0 ? ((totOk / totInsp) * 100).toFixed(2) : '-';
+
+        document.getElementById('kFpyPct').textContent = fpyPct === '-' ? '- %' : `${fpyPct} %`;
+        document.getElementById('kFpySub').textContent = `${filtered.length} inspecciones (${range === 'all' ? 'Histórico' : range + 'd'})`;
+        document.getElementById('fpyTotalInsp').textContent = fmt(totInsp);
+        document.getElementById('fpyTotalOk').textContent = fmt(totOk);
+        document.getElementById('fpyTotalDef').textContent = fmt(totDef);
+
+        const paretoBox = document.getElementById('paretoContainer');
+        const topDefs = Object.entries(defMap).sort((a, b) => b[1] - a[1]).slice(0, 6);
+        const maxDef = topDefs.length ? topDefs[0][1] : 1;
+        paretoBox.innerHTML = topDefs.length
+            ? topDefs.map(([name, cnt]) => {
+                const pct = Math.round((cnt / maxDef) * 100);
+                return `<div class="pareto-row">
+                    <div style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(name)}">${esc(name)}</div>
+                    <div class="pareto-bar-bg"><div class="pareto-bar-fill" style="width:${pct}%"></div></div>
+                    <div class="num"><b>${fmt(cnt)}</b></div>
+                </div>`;
+            }).join('')
+            : '<div style="color:var(--muted);font-size:12.5px;padding:10px 0;">Sin defectos registrados en el rango seleccionado.</div>';
+
+        const tbody = document.getElementById('tbodyFpy');
+        const rowsShow = filtered.slice(0, 100);
+        tbody.innerHTML = rowsShow.length
+            ? rowsShow.map(r => {
+                const ci = Number(r.cant_inspeccionada ?? r.cantidad_total ?? 0);
+                const cd = Number(r.cant_defectuosa ?? r.cantidad_defectuosa ?? 0);
+                const dest = String(r.destino || r.disposicion || 'LIBERADO').toUpperCase();
+                const dBadge = dest === 'SCRAP' ? 'bg-danger' : (dest === 'RETRABAJO' ? 'bg-warn' : 'bg-success');
+                return `<tr>
+                    <td class="num" style="white-space:nowrap;">${esc(r.fecha || '-')}</td>
+                    <td><b>${esc(r.num_parte || '-')}</b></td>
+                    <td>${esc(r.maquina || '-')}</td>
+                    <td class="num">${fmt(ci)}</td>
+                    <td class="num" style="color:${cd > 0 ? 'var(--danger)' : 'inherit'};font-weight:${cd > 0 ? '800' : '400'}">${fmt(cd)}</td>
+                    <td>${esc(r.tipo_defecto || '-')}</td>
+                    <td><span class="status-badge ${dBadge}">${esc(dest)}</span></td>
+                </tr>`;
+            }).join('')
+            : '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:18px;">Sin inspecciones registradas en este filtro.</td></tr>';
     }
 
     function buildRenderedChecks() {
@@ -255,7 +838,7 @@
                 <label class="check-left" style="cursor:pointer;">
                     <input type="checkbox" class="cal-chk" ${c.done ? 'checked' : ''} onchange="renderedChecks[${idx}].done = this.checked">
                     <div>
-                        <div style="font-size:13px;font-weight:600;">${esc(c.orden)}. ${esc(c.texto)}${weightTag}</div>
+                        <div style="font-size:12.5px;font-weight:600;">${esc(c.orden)}. ${esc(c.texto)}${weightTag}</div>
                         ${c.criterio ? `<div style="font-size:11px;color:var(--muted);">${esc(c.criterio)}</div>` : ''}
                     </div>
                 </label>
@@ -275,16 +858,28 @@
         setLang(currentLang);
         syncPermissions();
 
-        const [rawParts, rMach, rPo, rChk, rItems] = await Promise.all([
+        if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+            await window.KraemPlant.loadFromSupabase();
+        }
+        const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
+
+        const [rawParts, rMach, rAreasGen, rPo, rChk, rItems] = await Promise.all([
             cargarPartesCanonicas(),
-            client.from('mes_machines').select('id, machine_code, machine_name, active').eq('active', true).order('machine_code'),
+            client.from('mes_machines').select('id, machine_code, machine_name, area_general_id, active').eq('active', true).order('machine_code'),
+            client.from('areas_generales').select('id, planta_id, active').eq('active', true),
             client.from('production_orders').select('id, folio, part_id, machine_id').order('id', { ascending: false }).limit(50),
             client.from('checklists').select('*').eq('activo', true).order('codigo'),
             client.from('checklist_items').select('*').neq('activo', false).order('orden')
         ]);
 
+        const agFiltered = window.KraemPlant ? window.KraemPlant.filterAreasGenerales(rAreasGen.data || []) : (rAreasGen.data || []);
+        const activeAgIds = new Set(agFiltered.map(ag => Number(ag.id)));
+
         parts = (rawParts || []).filter(p => ['PT', 'SUB-ENSAMBLE', 'SUBENSAMBLE'].includes(String(p.product_type || '').toUpperCase()) || !p.product_type);
-        machines = rMach.data || [];
+        machines = (rMach.data || []).filter(m => {
+            if (m.area_general_id != null) return activeAgIds.size === 0 || activeAgIds.has(Number(m.area_general_id));
+            return activePlantId === 1;
+        });
         productionOrders = rPo.data || [];
         checklists = rChk.data || [];
         checkItems = (rItems.data || []).filter(i => i.activo !== false);
@@ -311,13 +906,18 @@
             if (pFound) {
                 selectedPart = pFound;
                 document.getElementById('partInput').value = pFound.part_number;
+                switchTab('primera');
             }
         }
         if (qWo) document.getElementById('woInput').value = qWo;
         if (qMachId) document.getElementById('machineInput').value = String(qMachId);
 
         renderChecklistUi();
-        await loadInspections();
+        await Promise.all([loadInspections(), loadWmsQuality(), loadFpyMonitor()]);
+    }
+
+    async function refreshAll() {
+        await Promise.all([loadInspections(), loadWmsQuality(), loadFpyMonitor()]);
     }
 
     async function saveInspection() {
@@ -328,19 +928,25 @@
         }
         if (!selectedPart) return alert('Selecciona un Número de Parte válido del catálogo.');
 
-        const missing = renderedChecks.some(c => {
-            if (!c.obligatorio) return false;
-            if (!c.done) return true;
-            if ((c.tipo_respuesta === 'NUMERICO' || c.tipo_respuesta === 'TEXTO') && !String(c.val ?? '').trim()) return true;
-            return false;
-        });
-        if (missing) return alert('Completa todos los puntos obligatorios de inspección (incluyendo mediciones numéricas/texto).');
+        const verdict = document.getElementById('verdictInput').value || 'APROBADO';
+        const notes = (document.getElementById('notesInput').value || '').trim();
+
+        if (verdict === 'APROBADO') {
+            const missing = renderedChecks.some(c => {
+                if (!c.obligatorio) return false;
+                if (!c.done) return true;
+                if ((c.tipo_respuesta === 'NUMERICO' || c.tipo_respuesta === 'TEXTO') && !String(c.val ?? '').trim()) return true;
+                return false;
+            });
+            if (missing) return alert('Completa todos los puntos obligatorios de inspección (incluyendo mediciones numéricas/texto).');
+        } else if (!notes) {
+            return alert('Cuando el veredicto es RECHAZADO, captura el motivo en Observaciones.');
+        }
 
         const machId = document.getElementById('machineInput').value || null;
         const machObj = machines.find(m => sameId(m.id, machId)) || null;
         const woFolio = (document.getElementById('woInput').value || '').trim() || null;
         const poObj = woFolio ? productionOrders.find(po => String(po.folio || '').toUpperCase() === woFolio.toUpperCase()) : null;
-        const notes = (document.getElementById('notesInput').value || '').trim() || null;
         const userEmail = window.KraemAuth?.user?.email || 'Calidad';
 
         if (activeChecklist?.id) {
@@ -351,9 +957,9 @@
                 part_id: selectedPart.id,
                 machine_id: machId ? Number(machId) : null,
                 execution_type: 'ARRANQUE_PRIMERA_PIEZA',
-                status: 'APROBADO',
+                status: verdict,
                 responses: renderedChecks.map(c => ({ orden: c.orden, item_id: c.item_id || null, texto: c.texto, tipo: c.tipo_respuesta, done: !!c.done, valor: c.val || null })),
-                notes,
+                notes: notes || null,
                 executed_by_email: userEmail
             }]);
             if (exErr) return alert('Error guardando ejecución de checklist: ' + exErr.message);
@@ -363,22 +969,22 @@
             part_id: selectedPart.id,
             inspector_name: userEmail,
             machine_number: machObj ? machObj.machine_code : null,
-            status: 'APROBADO',
-            visual_check: true,
-            dimensional_check: true,
-            notes: notes ? `${woFolio ? '[WO ' + woFolio + '] ' : ''}${notes}` : (woFolio ? `Liberación Primera Pieza WO ${woFolio}` : 'Liberación Primera Pieza')
+            status: verdict,
+            visual_check: verdict === 'APROBADO',
+            dimensional_check: verdict === 'APROBADO',
+            notes: notes ? `${woFolio ? '[WO ' + woFolio + '] ' : ''}${notes}` : (woFolio ? `Primera Pieza WO ${woFolio}` : `Primera Pieza ${verdict}`)
         }]);
         if (qiErr) console.warn('Aviso quality_inspections:', qiErr.message);
 
-        alert('✅ Liberación de Primera Pieza guardada correctamente.');
+        alert(`✅ Primera Pieza registrada como ${verdict}.`);
         await loadInspections();
     }
 
     async function loadInspections() {
         const listEl = document.getElementById('inspectionsList');
         const [{ data: execs }, { data: qis }] = await Promise.all([
-            client.from('checklist_executions').select('*').eq('execution_type', 'ARRANQUE_PRIMERA_PIEZA').order('created_at', { ascending: false }).limit(15),
-            client.from('quality_inspections').select('*').order('created_at', { ascending: false }).limit(15)
+            client.from('checklist_executions').select('*').eq('execution_type', 'ARRANQUE_PRIMERA_PIEZA').order('created_at', { ascending: false }).limit(20),
+            client.from('quality_inspections').select('*').order('created_at', { ascending: false }).limit(20)
         ]);
 
         const rows = (execs && execs.length) ? execs.map(e => ({
@@ -398,6 +1004,8 @@
             notes: q.notes || '',
             date: q.created_at
         }));
+
+        document.getElementById('kFirstPcCnt').textContent = rows.length;
 
         if (!rows.length) {
             listEl.innerHTML = `<div style="text-align:center; padding: 20px; color: var(--muted);">Aún no hay inspecciones de primera pieza registradas.</div>`;
@@ -424,6 +1032,9 @@
     }
 
     document.addEventListener('DOMContentLoaded', init);
+    document.addEventListener('kraem:authready', syncPermissions);
+    document.addEventListener('kraem:plantchange', init);
+    document.addEventListener('kraem:plantsupdated', init);
 </script>
 </body>
 </html>
