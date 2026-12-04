@@ -9,6 +9,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
+<script src="kraem_plantas.js"></script>
 <script src="kraem_nav.js"></script>
 
 <link rel="stylesheet"
@@ -662,6 +663,7 @@ tr:hover{
 
 let editId = null;
 let machinesData = [];
+let activePlantAreaIds = new Set();
 let canEditIng = true;
 let quickRunOnly = false;
 const escMach = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
@@ -755,7 +757,10 @@ async function cargarAreasGenerales(){
             </option>
         `;
 
-        data.forEach(area => {
+        const areasFiltradas = window.KraemPlant ? window.KraemPlant.filterAreasGenerales(data || []) : (data || []);
+        activePlantAreaIds = new Set(areasFiltradas.map(a => Number(a.id)));
+
+        areasFiltradas.forEach(area => {
 
             sel.innerHTML += `
                 <option value="${area.id}">
@@ -813,7 +818,13 @@ async function load(){
 
         if(error) throw error;
 
-        machinesData = data || [];
+        const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
+        machinesData = (data || []).filter(m => {
+            if (m.area_general_id != null) {
+                return activePlantAreaIds.size === 0 || activePlantAreaIds.has(Number(m.area_general_id));
+            }
+            return activePlantId === 1;
+        });
         populateAreaFilter();
         updateMachKpis();
         renderTable();
@@ -1257,8 +1268,17 @@ async function init(){
     syncEditPermissions();
     setLang(localStorage.getItem('lang') || 'es');
 
+    if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+        await window.KraemPlant.loadFromSupabase();
+    }
+
     await cargarAreasGenerales();
 
+    await load();
+}
+
+async function reloadPlantScope(){
+    await cargarAreasGenerales();
     await load();
 }
 
@@ -1266,6 +1286,9 @@ document.addEventListener(
     'DOMContentLoaded',
     init
 );
+document.addEventListener('kraem:authready', reloadPlantScope);
+document.addEventListener('kraem:plantchange', reloadPlantScope);
+document.addEventListener('kraem:plantsupdated', reloadPlantScope);
 
 </script>
 
