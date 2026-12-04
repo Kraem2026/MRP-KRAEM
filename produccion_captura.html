@@ -7,6 +7,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
+<script src="kraem_plantas.js"></script>
 <script src="kraem_nav.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
@@ -942,9 +943,23 @@ async function init(){
     try{
         document.getElementById('sessionInfo').innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Conectando...';
 
-        // 1. Cargar Áreas
-        const { data: areasData } = await client.from('areas').select('*').order('area_name');
-        const areas = areasData || [];
+        if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+            await window.KraemPlant.loadFromSupabase();
+        }
+
+        // 1. Cargar Áreas filtradas por planta activa
+        const [rAreas, rAreasGen] = await Promise.all([
+            client.from('areas').select('*').order('area_name'),
+            client.from('areas_generales').select('id, planta_id, active').eq('active', true)
+        ]);
+        const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
+        const areasGenFiltradas = window.KraemPlant ? window.KraemPlant.filterAreasGenerales(rAreasGen.data || []) : (rAreasGen.data || []);
+        const activeAreaGenIds = new Set(areasGenFiltradas.map(ag => Number(ag.id)));
+
+        const areas = (rAreas.data || []).filter(a => {
+            if (a.area_general_id != null) return activeAreaGenIds.size === 0 || activeAreaGenIds.has(Number(a.area_general_id));
+            return activePlantId === 1;
+        });
         const areaSelect = document.getElementById('areaSelect');
         areaSelect.innerHTML = '<option value="">Seleccione área</option>' +
             areas.filter(a => a.active !== false).map(a => `<option value="${a.id}">${esc(a.area_name)}</option>`).join('');
@@ -961,7 +976,7 @@ async function init(){
             }
         } catch (_) {}
 
-        // 3. Cargar Máquinas (Fuente única mes_machines; mapear area_general_id -> public.areas.id real)
+        // 3. Cargar Máquinas (Fuente única mes_machines filtrada por planta; mapear area_general_id -> public.areas.id real)
         const areaLs = areas.find(a => /LS\b/i.test(a.area_name || ''));
         const areaNis = areas.find(a => /NISSEI/i.test(a.area_name || ''));
         const areaHdl = areas.find(a => /HDL/i.test(a.area_name || ''));
@@ -974,7 +989,11 @@ async function init(){
         };
 
         const mesData = (await client.from('mes_machines').select('*').order('machine_code')).data || [];
-        let rawMachines = mesData.filter(m => m.active !== false).map(m => ({
+        let rawMachines = mesData.filter(m => {
+            if (m.active === false) return false;
+            if (m.area_general_id != null) return activeAreaGenIds.size === 0 || activeAreaGenIds.has(Number(m.area_general_id));
+            return activePlantId === 1;
+        }).map(m => ({
             id: m.id,
             machine_code: m.machine_code,
             machine_name: m.machine_code ? `${m.machine_code} - ${m.machine_name || ''}` : (m.machine_name || ('MAQ-' + m.id)),
@@ -982,7 +1001,7 @@ async function init(){
             area_general_id: m.area_general_id,
             status: m.status || 'AVAILABLE'
         }));
-        if (!rawMachines.length) {
+        if (!rawMachines.length && activePlantId === 1) {
             rawMachines = (await client.from('machines').select('*').order('machine_name')).data || [];
         }
         machines = rawMachines;
@@ -2235,6 +2254,48 @@ async function confirmarCierreCorrida(){
             last_status_change: nowIso
         }).eq('id', currentCierreRun.machine_id);
 
+        // 2b. SINCRONIZAR AVANCE/CIERRE DE ORDEN DE PRODUCCIÓN EN PLANEACIÓN (production_orders)
+        const opFolioRef = currentCierreRun.orden_produccion_folio || null;
+        if (opFolioRef && !/^RUN-/i.test(opFolioRef)) {
+            try {
+                const { data: poRow } = await client
+                    .from('production_orders')
+                    .select('id, folio, quantity_planned, quantity_produced, status')
+                    .eq('folio', opFolioRef)
+                    .maybeSingle();
+                if (poRow && poRow.id) {
+                    const prevProd = Number(poRow.quantity_produced || 0);
+                    const newProduced = prevProd + totalGood;
+                    const planned = Number(poRow.quantity_planned || 0);
+                    const nextStatus = (planned > 0 && newProduced >= planned) ? 'CERRADA' : 'PROGRAMADA';
+                    await client.from('production_orders').update({
+                        quantity_produced: newProduced,
+                        status: nextStatus,
+                        updated_at: nowIso
+                    }).eq('id', poRow.id);
+                }
+            } catch (poSyncErr) { console.warn('Aviso al sincronizar production_orders:', poSyncErr); }
+        }
+
+        // 2c. ACTUALIZAR TIROS DE MANTENIMIENTO PREVENTIVO DEL MOLDE (molds.shots_current)
+        if (currentCierreRun.mold_id && totalProduced > 0) {
+            try {
+                const { data: moldRow } = await client
+                    .from('molds')
+                    .select('id, cavities, cavities_active, shots_current')
+                    .eq('id', currentCierreRun.mold_id)
+                    .maybeSingle();
+                if (moldRow && moldRow.id) {
+                    const cavs = Math.max(1, Number(moldRow.cavities_active || moldRow.cavities || 1));
+                    const shotsAdded = Math.ceil(totalProduced / cavs);
+                    await client.from('molds').update({
+                        shots_current: Number(moldRow.shots_current || 0) + shotsAdded,
+                        updated_at: nowIso
+                    }).eq('id', moldRow.id);
+                }
+            } catch (moldErr) { console.warn('Aviso al actualizar shots_current:', moldErr); }
+        }
+
         let authUserId = null;
         try { authUserId = (await client.auth.getUser())?.data?.user?.id || null; } catch (_) {}
 
@@ -2545,6 +2606,9 @@ function toggleTheme(){
 
 document.getElementById('areaSelect').addEventListener('change', renderMachines);
 document.addEventListener('DOMContentLoaded', init);
+document.addEventListener('kraem:authready', init);
+document.addEventListener('kraem:plantchange', init);
+document.addEventListener('kraem:plantsupdated', init);
 </script>
 
 </body>

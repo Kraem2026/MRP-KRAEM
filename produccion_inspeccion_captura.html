@@ -6,6 +6,7 @@
     <title>KRAEM | INSPECCION DE PRODUCCION </title>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="config.js"></script>
+    <script src="kraem_plantas.js"></script>
   <script src="kraem_nav.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <style>
@@ -104,15 +105,26 @@
     let db_parts = [], db_personal = [];
 
     async function init() {
-        // Áreas desde catálogo maestro `areas` (admin_areas) con fallback a `areas_generales` / `rh_areas`
-        const { data: areas } = await client.from('areas').select('area_name').eq('active', true).order('area_name');
+        if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+            await window.KraemPlant.loadFromSupabase();
+        }
+        const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
+        const { data: agAll } = await client.from('areas_generales').select('id, nombre, planta_id, active').eq('active', true).order('nombre');
+        const agFiltered = window.KraemPlant ? window.KraemPlant.filterAreasGenerales(agAll || []) : (agAll || []);
+        const activeAgIds = new Set(agFiltered.map(a => Number(a.id)));
+
+        // Áreas desde catálogo maestro `areas` filtradas por planta activa
+        const { data: areas } = await client.from('areas').select('area_name, area_general_id').eq('active', true).order('area_name');
+        const areasFiltradas = (areas || []).filter(a => {
+            if (a.area_general_id != null) return activeAgIds.size === 0 || activeAgIds.has(Number(a.area_general_id));
+            return activePlantId === 1;
+        });
         const sArea = document.getElementById('area_select');
         sArea.innerHTML = '<option value="">-- Selección --</option>';
-        if (areas && areas.length) {
-            areas.forEach(a => sArea.innerHTML += `<option value="${a.area_name}">${a.area_name}</option>`);
+        if (areasFiltradas.length) {
+            areasFiltradas.forEach(a => sArea.innerHTML += `<option value="${a.area_name}">${a.area_name}</option>`);
         } else {
-            const { data: ag } = await client.from('areas_generales').select('nombre').eq('active', true).order('nombre');
-            (ag || []).forEach(a => sArea.innerHTML += `<option value="${a.nombre}">${a.nombre}</option>`);
+            agFiltered.forEach(a => sArea.innerHTML += `<option value="${a.nombre}">${a.nombre}</option>`);
         }
 
         // Turnos desde catálogo `rh_turnos` preservando número entero compatible con `inspeccion_produccion.turno`
@@ -146,7 +158,9 @@
             sDef.innerHTML += `<option value="${n}">${n}</option>`;
         });
 
-        const parts = window.fetchAllRows ? await window.fetchAllRows('parts', { select: 'part_number, part_name', orderBy: 'part_number' }) : ((await client.from('parts').select('part_number, part_name')).data || []);
+        const parts = window.fetchAllRows
+            ? await window.fetchAllRows('parts', { select: 'part_number, part_name', filter: q => q.eq('is_archived_duplicate', false), orderBy: 'part_number' })
+            : ((await client.from('parts').select('part_number, part_name').eq('is_archived_duplicate', false)).data || []);
         db_parts = parts || [];
     }
 
@@ -176,27 +190,39 @@
     }
 
     async function guardar() {
+        const btn = document.querySelector('.btn-save');
         const d = {
             fecha: new Date().toISOString().split('T')[0],
             hora: new Date().toLocaleTimeString('en-GB'), // CAPTURA HORA AUTOMÁTICA HH:MM:SS
             turno: document.getElementById('turno').value,
             area: document.getElementById('area_select').value,
-            inspector: document.getElementById('ins_input').value,
-            operador: document.getElementById('ope_input').value,
-            num_parte: document.getElementById('part_input').value,
+            inspector: document.getElementById('ins_input').value.trim(),
+            operador: document.getElementById('ope_input').value.trim(),
+            num_parte: document.getElementById('part_input').value.trim(),
             nombre_pieza: document.getElementById('desc_display').value,
-            maquina: document.getElementById('maquina').value.toUpperCase(), // CAMPO NUEVO
+            maquina: document.getElementById('maquina').value.trim().toUpperCase(), // CAMPO NUEVO
             cant_inspeccionada: parseFloat(document.getElementById('c_total').value) || 0,
             cant_defectuosa: parseFloat(document.getElementById('c_def').value) || 0,
             tipo_defecto: document.getElementById('defect_select').value,
             destino: document.getElementById('destino').value,
-            comentarios: document.getElementById('notas').value
+            comentarios: document.getElementById('notas').value.trim()
         };
 
         if(!d.area || !d.num_parte || !d.inspector || !d.operador || !d.maquina) return alert("⚠️ Llena los campos obligatorios (incluyendo máquina).");
-        
+        if(!(d.cant_inspeccionada > 0)) return alert("⚠️ La cantidad inspeccionada debe ser mayor a cero.");
+        if(d.cant_defectuosa < 0 || d.cant_defectuosa > d.cant_inspeccionada) {
+            return alert("⚠️ La cantidad defectuosa no puede ser negativa ni mayor a la cantidad inspeccionada.");
+        }
+
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> GUARDANDO...'; }
         const { error } = await client.from('inspeccion_produccion').insert([d]);
-        if(error) alert(error.message); else { alert("✅ Guardado con éxito"); location.reload(); }
+        if(error) {
+            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-check-circle"></i> FINALIZAR REPORTE'; }
+            alert(error.message);
+        } else {
+            alert("✅ Guardado con éxito");
+            location.reload();
+        }
     }
 
     document.addEventListener('DOMContentLoaded', async () => {
@@ -205,6 +231,7 @@
         setupSearch('ins_input', 'ins_box', db_personal, 'nombre_completo');
         setupSearch('ope_input', 'ope_box', db_personal, 'nombre_completo');
     });
+    document.addEventListener('kraem:plantchange', init);
 
     document.onclick = (e) => { if(!e.target.closest('.group')) document.querySelectorAll('.autobox').forEach(b => b.style.display='none'); };
 </script>
