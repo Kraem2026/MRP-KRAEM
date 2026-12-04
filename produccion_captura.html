@@ -669,6 +669,7 @@ button{
                 <h2><i class="fas fa-shapes" style="color:var(--success)"></i> 2. Partes a Producir (PT / Sub-ensambles)</h2>
                 <button class="btn btn-primary" onclick="addOutputRow()"><i class="fas fa-plus"></i> Agregar Parte</button>
             </div>
+            <div id="familyMoldBanner" style="display:none;background:rgba(124,58,237,0.09);border:1px solid rgba(124,58,237,0.3);color:var(--text);padding:10px 14px;border-radius:10px;font-size:12.5px;margin-bottom:12px;"></div>
             <div id="outputsContainer"></div>
         </div>
 
@@ -821,6 +822,7 @@ button{
 
         <div id="cierreResumenBox" style="background:rgba(37,99,235,0.06);border:1px solid rgba(37,99,235,0.2);padding:12px;border-radius:10px;margin-bottom:12px;font-size:12.5px;line-height:1.55;"></div>
         <div id="cierreScrapAutoBox" style="display:none;background:rgba(220,38,38,0.07);border:1px solid rgba(220,38,38,0.3);padding:10px 12px;border-radius:10px;margin-bottom:14px;font-size:12px;"></div>
+        <div id="cierreOutputsBox" style="display:none;background:var(--bg);border:1px solid var(--border);padding:12px;border-radius:10px;margin-bottom:14px;"></div>
 
         <div class="grid">
             <div style="grid-column:span 2">
@@ -1366,12 +1368,11 @@ function cargarDatosDesdeWO(folio) {
         }
     }
 
-    // 2. Asignar Molde
+    // 2. Asignar Molde (poblará todos los lados si es molde familia LH/RH)
     if (wo.mold_id) {
         const moldEl = document.getElementById('moldSelect');
         if (moldEl) {
             moldEl.value = String(wo.mold_id);
-            onMoldChange();
         }
     }
 
@@ -1397,47 +1398,26 @@ function cargarDatosDesdeWO(folio) {
     const colEl = document.getElementById('resinColor');
     if (colEl && partObj?.color) colEl.value = partObj.color;
 
-    // 4. Auto-llenar Parte a Producir en outputsContainer con su peso real (g) y Meta aparte
-    const outputsContainer = document.getElementById('outputsContainer');
-    if (outputsContainer && wo.part_id) {
-        outputsContainer.innerHTML = '';
-        const div = document.createElement('div');
-        div.className = 'output-row';
-
-        let options = parts.map(p => {
-            const isSel = String(p.id) === String(wo.part_id) ? 'selected' : '';
-            return `<option value="${p.id}" ${isSel}>${esc(p.part_number)} - ${esc(p.part_name || '')}</option>`;
-        }).join('');
-
-        div.innerHTML = `
-            <div class="grid">
-                <div>
-                    <label>Parte a Inyectar * <span class="autoplan-tag">AUTO-PLAN</span></label>
-                    <select class="partSelect">${options}</select>
-                </div>
-                <div>
-                    <label>Lado</label>
-                    <select class="sideSelect">
-                        <option value="LH">LH (Izquierda)</option>
-                        <option value="RH">RH (Derecha)</option>
-                        <option value="NA" selected>NA (Único / Simétrico)</option>
-                    </select>
-                </div>
-                <div>
-                    <label>Cavidades <span class="autoplan-tag">MOLDE</span></label>
-                    <input type="number" class="cavitiesInput" value="${wo.cavities || pm?.cavities_for_part || partObj?.cavities || 1}" min="1">
-                </div>
-                <div>
-                    <label>Peso Pieza (g)</label>
-                    <input type="number" class="pieceWeightInput" step="0.1" value="${realPartWeight}">
-                </div>
-                <div>
-                    <label>Meta Cantidad Plan</label>
-                    <input type="number" class="plannedQtyDisplay" value="${wo.quantity_planned || 0}" readonly title="Cantidad planificada en la orden">
-                </div>
-            </div>
-        `;
-        outputsContainer.appendChild(div);
+    // 4. Auto-llenar Parte(s) a Producir: si el molde es Familia (LH + RH), carga todos sus lados
+    if (wo.mold_id && poblarPartesDesdeMolde(wo.mold_id, wo)) {
+        // ya poblado desde part_molds con todos los lados del molde
+    } else {
+        const outputsContainer = document.getElementById('outputsContainer');
+        const famBanner = document.getElementById('familyMoldBanner');
+        if (famBanner) famBanner.style.display = 'none';
+        if (outputsContainer && wo.part_id) {
+            outputsContainer.innerHTML = '';
+            outputsContainer.appendChild(buildOutputRowElement({
+                partId: wo.part_id,
+                side: pm?.side || 'NA',
+                cavities: wo.cavities || pm?.cavities_for_part || partObj?.cavities || 1,
+                pieceWeight: realPartWeight,
+                plannedQty: wo.quantity_planned || 0,
+                isAutoPlan: true,
+                allowRemove: false
+            }));
+            recalcularCavidadesActivas();
+        }
     }
 
     // 4b. Ajustar filas de operadores requeridos según Hoja de Ruta
@@ -1500,6 +1480,148 @@ function cargarDatosDesdeWO(folio) {
     renderWoCards();
 }
 
+function buildOutputRowElement(cfg = {}) {
+    const div = document.createElement('div');
+    div.className = 'output-row';
+    const partId = cfg.partId ?? (parts[0]?.id || '');
+    const sideVal = String(cfg.side || 'NA').toUpperCase();
+    const cavVal = Math.max(1, Number(cfg.cavities || 1));
+    const wpVal = Number(cfg.pieceWeight || 0);
+    const plannedQty = cfg.plannedQty != null ? Number(cfg.plannedQty) : null;
+    const isBlocked = !!cfg.isBlocked;
+    const blockReason = cfg.blockReason || '';
+
+    const options = parts.map(p => {
+        const isSel = String(p.id) === String(partId) ? 'selected' : '';
+        return `<option value="${p.id}" ${isSel}>${esc(p.part_number)} - ${esc(p.part_name || '')}</option>`;
+    }).join('');
+
+    div.style.cssText = isBlocked ? 'opacity:0.65;border-left:4px solid var(--danger);' : '';
+    div.innerHTML = `
+        <div class="grid">
+            <div>
+                <label>Parte a Inyectar * ${cfg.isAutoPlan ? '<span class="autoplan-tag">AUTO-PLAN</span>' : ''}</label>
+                <select class="partSelect">${options}</select>
+            </div>
+            <div>
+                <label>Lado</label>
+                <select class="sideSelect">
+                    <option value="LH" ${sideVal === 'LH' ? 'selected' : ''}>LH (Izquierda)</option>
+                    <option value="RH" ${sideVal === 'RH' ? 'selected' : ''}>RH (Derecha)</option>
+                    <option value="NA" ${sideVal !== 'LH' && sideVal !== 'RH' ? 'selected' : ''}>NA (Único / Simétrico)</option>
+                </select>
+            </div>
+            <div>
+                <label>Cavidades ${cfg.isAutoPlan ? '<span class="autoplan-tag">MOLDE</span>' : ''}</label>
+                <input type="number" class="cavitiesInput" value="${cavVal}" min="1" oninput="recalcularCavidadesActivas()">
+            </div>
+            <div>
+                <label>Peso Pieza (g)</label>
+                <input type="number" class="pieceWeightInput" step="0.1" value="${wpVal}">
+            </div>
+            ${plannedQty !== null ? `
+            <div>
+                <label>Meta Cantidad Plan</label>
+                <input type="number" class="plannedQtyDisplay" value="${plannedQty}" readonly title="Cantidad planificada en la orden">
+            </div>` : ''}
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px;padding-top:8px;border-top:1px dashed var(--border);">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1;">
+                <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;color:var(--danger);font-weight:800;font-size:12px;text-transform:none;">
+                    <input type="checkbox" class="blockedToggle" style="width:auto;margin:0;" ${isBlocked ? 'checked' : ''} onchange="onToggleBlockedSide(this)">
+                    🚫 Tapar / Bloquear este lado (nivelar inventario)
+                </label>
+                <input type="text" class="blockReasonInput" value="${esc(blockReason)}" placeholder="Motivo (ej. Stock suficiente lado RH)" style="flex:1;min-width:200px;margin:0;padding:6px 10px;font-size:12px;${isBlocked ? '' : 'display:none;'}">
+            </div>
+            ${cfg.allowRemove ? `
+            <button type="button" class="btn btn-sm btn-danger" onclick="this.closest('.output-row').remove();recalcularCavidadesActivas();">
+                <i class="fas fa-trash"></i> Eliminar Parte
+            </button>` : ''}
+        </div>
+    `;
+    return div;
+}
+
+function onToggleBlockedSide(cb) {
+    const rows = Array.from(document.querySelectorAll('#outputsContainer .output-row'));
+    const activeCount = rows.filter(r => !r.querySelector('.blockedToggle')?.checked).length;
+    if (cb.checked && activeCount === 0) {
+        cb.checked = false;
+        alert('⚠️ Debes dejar al menos un lado activo (sin tapar) para poder correr la producción.');
+        return;
+    }
+    const row = cb.closest('.output-row');
+    const reasonEl = row?.querySelector('.blockReasonInput');
+    if (row) {
+        row.style.opacity = cb.checked ? '0.65' : '1';
+        row.style.borderLeft = cb.checked ? '4px solid var(--danger)' : '';
+    }
+    if (reasonEl) {
+        reasonEl.style.display = cb.checked ? 'block' : 'none';
+        if (cb.checked && !reasonEl.value) reasonEl.focus();
+    }
+    recalcularCavidadesActivas();
+}
+
+function recalcularCavidadesActivas() {
+    const rows = Array.from(document.querySelectorAll('#outputsContainer .output-row'));
+    if (!rows.length) return;
+    let sumActivas = 0;
+    rows.forEach(r => {
+        const blocked = r.querySelector('.blockedToggle')?.checked;
+        if (!blocked) {
+            sumActivas += Math.max(1, parseInt(r.querySelector('.cavitiesInput')?.value || 1));
+        }
+    });
+    const totalCavEl = document.getElementById('totalCavities');
+    if (totalCavEl && sumActivas > 0) totalCavEl.value = sumActivas;
+}
+
+function poblarPartesDesdeMolde(moldId, wo = null) {
+    const linked = partMolds.filter(p => String(p.mold_id) === String(moldId) && p.active !== false);
+    const outputsContainer = document.getElementById('outputsContainer');
+    const famBanner = document.getElementById('familyMoldBanner');
+    if (!outputsContainer || !linked.length) {
+        if (famBanner) famBanner.style.display = 'none';
+        return false;
+    }
+
+    // Ordenar LH primero, luego RH, luego NA
+    const sideOrder = { LH: 1, RH: 2, NA: 3 };
+    linked.sort((a, b) => (sideOrder[String(a.side || 'NA').toUpperCase()] || 9) - (sideOrder[String(b.side || 'NA').toUpperCase()] || 9));
+
+    outputsContainer.innerHTML = '';
+    linked.forEach((pmRow, idx) => {
+        const pObj = parts.find(p => String(p.id) === String(pmRow.part_id));
+        const isWoMatch = wo && String(pmRow.part_id) === String(wo.part_id);
+        outputsContainer.appendChild(buildOutputRowElement({
+            partId: pmRow.part_id,
+            side: pmRow.side || 'NA',
+            cavities: pmRow.cavities_for_part || pObj?.cavities || 1,
+            pieceWeight: Number(pmRow.part_weight_gr || pObj?.part_weight_gr || 0),
+            plannedQty: wo ? (isWoMatch ? (wo.quantity_planned || 0) : (wo.quantity_planned || 0)) : null,
+            isAutoPlan: idx === 0 || !!wo,
+            allowRemove: linked.length > 1
+        }));
+    });
+
+    if (famBanner) {
+        if (linked.length > 1) {
+            const sidesDesc = linked.map(pmRow => {
+                const pObj = parts.find(p => String(p.id) === String(pmRow.part_id));
+                return `<b>${esc(pmRow.side || 'NA')}</b>: ${esc(pObj?.part_number || pmRow.part_id)} (${pmRow.cavities_for_part || 1} cav)`;
+            }).join(' · ');
+            famBanner.style.display = 'block';
+            famBanner.innerHTML = `<i class="fas fa-code-branch" style="color:var(--purple)"></i> <b>Molde Familia detectado (${linked.length} lados):</b> ${sidesDesc}. <span style="color:var(--muted)">Al cerrar turno se dará entrada a los lados activos en WMS. Si necesitas nivelar inventario, marca "Tapar / Bloquear este lado".</span>`;
+        } else {
+            famBanner.style.display = 'none';
+        }
+    }
+
+    recalcularCavidadesActivas();
+    return true;
+}
+
 function onMoldChange() {
     const moldSelect = document.getElementById('moldSelect');
     const moldId = moldSelect ? moldSelect.value : null;
@@ -1508,21 +1630,27 @@ function onMoldChange() {
     const moldObj = molds.find(m => String(m.id) === String(moldId));
     const selectedOpt = moldSelect.options[moldSelect.selectedIndex];
     const cavFromOpt = selectedOpt ? parseInt(selectedOpt.getAttribute('data-cav') || 1) : 1;
-    const cav = moldObj ? (moldObj.cavities || cavFromOpt || 1) : cavFromOpt;
+    const cav = moldObj ? (moldObj.cavities_active || moldObj.cavities || cavFromOpt || 1) : cavFromOpt;
 
     const totalCavEl = document.getElementById('totalCavities');
     if (totalCavEl) totalCavEl.value = cav;
 
-    // Buscar relación en part_molds para ciclo estándar
-    const pm = partMolds.find(p => String(p.mold_id) === String(moldId));
+    // Buscar relación en part_molds para ciclo estándar y colada
+    const pm = partMolds.find(p => String(p.mold_id) === String(moldId) && p.active !== false);
     if (pm && pm.cycle_time_sec) {
         const ctEl = document.getElementById('cycleTime');
         if (ctEl) ctEl.value = pm.cycle_time_sec;
     }
+    if (pm && pm.runner_weight_gr != null) {
+        const rwEl = document.getElementById('runnerWeight');
+        if (rwEl && Number(pm.runner_weight_gr) > 0) rwEl.value = pm.runner_weight_gr;
+    }
 
-    // Actualizar cavidades en la fila de partes
-    const firstCavInput = document.querySelector('.cavitiesInput');
-    if (firstCavInput) firstCavInput.value = cav;
+    // Poblar automáticamente todas las partes/lados vinculados al molde (ej. LH + RH)
+    if (!poblarPartesDesdeMolde(moldId, selectedLoadedWo)) {
+        const firstCavInput = document.querySelector('.cavitiesInput');
+        if (firstCavInput) firstCavInput.value = cav;
+    }
 }
 
 function filtrarWOsPorMaquina() {
@@ -1544,39 +1672,8 @@ function limpiarSeleccionWO() {
 }
 
 function addOutputRow(){
-    const div = document.createElement('div');
-    div.className = 'output-row';
-
-    let options = parts.map(p => `<option value="${p.id}">${esc(p.part_number)} - ${esc(p.part_name || '')}</option>`).join('');
-
-    div.innerHTML = `
-        <div class="grid">
-            <div>
-                <label>Parte a Inyectar *</label>
-                <select class="partSelect">${options}</select>
-            </div>
-            <div>
-                <label>Lado</label>
-                <select class="sideSelect">
-                    <option value="LH">LH (Izquierda)</option>
-                    <option value="RH">RH (Derecha)</option>
-                    <option value="NA">NA (Único / Simétrico)</option>
-                </select>
-            </div>
-            <div>
-                <label>Cavidades</label>
-                <input type="number" class="cavitiesInput" value="1" min="1">
-            </div>
-            <div>
-                <label>Peso Pieza (g)</label>
-                <input type="number" class="pieceWeightInput" step="0.1" value="0">
-            </div>
-        </div>
-        <button class="btn btn-sm btn-danger" style="margin-top:10px" onclick="this.parentElement.remove()">
-            <i class="fas fa-trash"></i> Eliminar Parte
-        </button>
-    `;
-    document.getElementById('outputsContainer').appendChild(div);
+    document.getElementById('outputsContainer').appendChild(buildOutputRowElement({ allowRemove: true }));
+    recalcularCavidadesActivas();
 }
 
 function addOperatorRow(){
@@ -1683,16 +1780,52 @@ async function startRun(){
             return;
         }
 
-        const outputsRows = document.querySelectorAll('.output-row');
+        const outputsRows = Array.from(document.querySelectorAll('.output-row'));
         if(!outputsRows.length){
             alert("Debes agregar al menos una parte a producir en la corrida.");
             return;
         }
 
-        const firstPartId = outputsRows[0].querySelector('.partSelect').value;
+        const collectedOutputs = outputsRows.map(row => {
+            const pId = Number(row.querySelector('.partSelect').value);
+            const side = row.querySelector('.sideSelect').value || 'NA';
+            const cavities = Math.max(1, parseInt(row.querySelector('.cavitiesInput').value || 1));
+            const piece_weight = parseFloat(row.querySelector('.pieceWeightInput').value || 0);
+            const is_blocked = !!row.querySelector('.blockedToggle')?.checked;
+            const block_reason = is_blocked ? (row.querySelector('.blockReasonInput')?.value.trim() || 'Lado tapado para nivelar inventario') : null;
+            return { part_id: pId, side, cavities, piece_weight, is_blocked, block_reason };
+        });
+
+        const activeOutputs = collectedOutputs.filter(o => !o.is_blocked);
+        if (!activeOutputs.length) {
+            alert("⚠️ Debes dejar al menos una parte/lado activo (no tapado) para iniciar la corrida.");
+            return;
+        }
+
+        const activeCavities = activeOutputs.reduce((s, o) => s + o.cavities, 0);
+        const firstActive = activeOutputs[0];
+        const firstPartId = firstActive.part_id;
         const firstPartObj = parts.find(p => String(p.id) === String(firstPartId));
         const wipLoc = resolverWipLocDeMaquina(machine_id);
         const nowIso = new Date().toISOString();
+
+        const commentTags = [];
+        if (opVal) commentTags.push(`[ORDEN: ${opVal}]`);
+        if (collectedOutputs.length > 1) {
+            const famParts = activeOutputs.map(o => {
+                const pObj = parts.find(p => String(p.id) === String(o.part_id));
+                return `${pObj ? pObj.part_number : o.part_id}(${o.side})`;
+            }).join(' + ');
+            commentTags.push(`[FAMILIA: ${famParts}]`);
+        }
+        const blockedOutputs = collectedOutputs.filter(o => o.is_blocked);
+        if (blockedOutputs.length) {
+            const blkTxt = blockedOutputs.map(o => {
+                const pObj = parts.find(p => String(p.id) === String(o.part_id));
+                return `${pObj ? pObj.part_number : o.part_id}(${o.side})${o.block_reason ? ':' + o.block_reason : ''}`;
+            }).join(', ');
+            commentTags.push(`[TAPADO: ${blkTxt}]`);
+        }
 
         const runPayload = {
             machine_id,
@@ -1701,7 +1834,7 @@ async function startRun(){
             mold_id: mold_id || null,
             shift,
             cycle_time,
-            cavities: total_cavities,
+            cavities: activeCavities || total_cavities,
             resin_type,
             resin_lot,
             resin_color,
@@ -1713,7 +1846,7 @@ async function startRun(){
             setup_seconds: 0,
             orden_produccion_folio: opVal || null,
             status: 'RUNNING',
-            comments: opVal ? `[ORDEN: ${opVal}]` : null,
+            comments: commentTags.length ? commentTags.join(' ') : null,
             start_time: nowIso
         };
 
@@ -1726,17 +1859,16 @@ async function startRun(){
         if(runError) throw runError;
         const run_id = runData.id;
 
-        // Insertar Outputs de la Corrida (columna real: piece_weight)
-        let outputsToInsert = [];
-        outputsRows.forEach(row => {
-            outputsToInsert.push({
-                run_id,
-                part_id: Number(row.querySelector('.partSelect').value),
-                side: row.querySelector('.sideSelect').value,
-                cavities: parseInt(row.querySelector('.cavitiesInput').value || 1),
-                piece_weight: parseFloat(row.querySelector('.pieceWeightInput').value || 0)
-            });
-        });
+        // Insertar Outputs de la Corrida (incluyendo estado is_blocked si un lado fue tapado)
+        const outputsToInsert = collectedOutputs.map(o => ({
+            run_id,
+            part_id: o.part_id,
+            side: o.side,
+            cavities: o.cavities,
+            piece_weight: o.piece_weight,
+            is_blocked: o.is_blocked,
+            block_reason: o.block_reason
+        }));
 
         if(outputsToInsert.length){
             const { error: outErr } = await client.from('run_outputs').insert(outputsToInsert);
@@ -1852,7 +1984,7 @@ async function cargarCorridasActivas(){
 
         const runIds = activeRuns.map(r => r.id);
         const [resOuts, resDefs, resParos] = await Promise.all([
-            client.from('run_outputs').select('run_id, part_id, cavities').in('run_id', runIds),
+            client.from('run_outputs').select('id, run_id, part_id, side, cavities, is_blocked, block_reason').in('run_id', runIds),
             client.from('run_defects').select('id, run_id, defect_id, defect_name, qty, created_at').in('run_id', runIds).order('id', { ascending: true }),
             client.from('run_paros').select('id, run_id, paro_id, motivo_texto, categoria, start_time, end_time, minutos, duracion_segundos').in('run_id', runIds).order('id', { ascending: true })
         ]);
@@ -1887,8 +2019,13 @@ async function cargarCorridasActivas(){
             const partsTxt = outs.length
                 ? outs.map(o => {
                     const p = parts.find(x => String(x.id) === String(o.part_id));
-                    return p ? `<strong>${esc(p.part_number)}</strong>` : `Parte #${o.part_id}`;
-                  }).join(', ')
+                    const pn = p ? esc(p.part_number) : `Parte #${o.part_id}`;
+                    const sideTag = (o.side && o.side !== 'NA') ? ` <span style="font-size:10px;padding:1px 5px;border-radius:4px;background:rgba(124,58,237,0.14);color:#7c3aed;font-weight:800;">${esc(o.side)}</span>` : '';
+                    if (o.is_blocked) {
+                        return `<span style="text-decoration:line-through;opacity:0.65;">${pn}${sideTag}</span> <span style="background:rgba(220,38,38,0.14);color:var(--danger);padding:1px 6px;border-radius:4px;font-size:10px;font-weight:800;" title="${esc(o.block_reason || 'Lado tapado')}">🚫 TAPADO</span>`;
+                    }
+                    return `<strong>${pn}</strong>${sideTag}`;
+                  }).join(' · ')
                 : `<strong>${esc(r.part_name || 'N/D')}</strong>`;
 
             const m = calcularMetricasVivoRun(r, nowMs);
@@ -2121,6 +2258,28 @@ async function confirmarScrapMes() {
     }
 }
 
+function syncCierreTotalDesdeLados() {
+    const inputs = Array.from(document.querySelectorAll('#cierreOutputsBox .cierre-side-good'));
+    if (!inputs.length) return;
+    const sum = inputs.reduce((s, el) => s + Math.max(0, parseInt(el.value || 0)), 0);
+    const totalEl = document.getElementById('c_good_pieces');
+    if (totalEl) totalEl.value = sum;
+}
+
+function repartirPorCavidades(totalQty, activeOutputs) {
+    const total = Math.max(0, Math.round(Number(totalQty) || 0));
+    if (!activeOutputs.length) return [];
+    const totalCavs = activeOutputs.reduce((s, o) => s + Math.max(1, Number(o.cavities || 1)), 0);
+    let remaining = total;
+    return activeOutputs.map((o, idx) => {
+        if (idx === activeOutputs.length - 1) return Math.max(0, remaining);
+        const share = Math.round(total * (Math.max(1, Number(o.cavities || 1)) / totalCavs));
+        const clamped = Math.min(remaining, Math.max(0, share));
+        remaining -= clamped;
+        return clamped;
+    });
+}
+
 /* ==================== MODAL DE CIERRE, OEE & SCRAP AUTOMÁTICO ==================== */
 async function abrirModalCierre(runId){
     currentCierreRun = activeRuns.find(r => Number(r.id) === Number(runId));
@@ -2130,12 +2289,19 @@ async function abrirModalCierre(runId){
     const maqName = maq ? (maq.machine_name || ('MAQ-' + maq.id)) : `Máquina #${currentCierreRun.machine_id}`;
     const wipLoc = locations.find(l => Number(l.id) === Number(currentCierreRun.wip_location_id)) || resolverWipLocDeMaquina(currentCierreRun.machine_id);
 
-    const { data: outs } = await client.from('run_outputs').select('part_id, cavities').eq('run_id', runId);
+    const { data: outs } = await client.from('run_outputs').select('id, part_id, side, cavities, is_blocked, block_reason').eq('run_id', runId).order('id', { ascending: true });
     currentCierreRun.outputs = outs || [];
 
-    const pId = currentCierreRun.outputs[0]?.part_id || currentCierreRun.part_id;
+    const activeOuts = currentCierreRun.outputs.filter(o => !o.is_blocked);
+    const firstActiveOut = activeOuts[0] || currentCierreRun.outputs[0];
+    const pId = firstActiveOut?.part_id || currentCierreRun.part_id;
     const p = parts.find(x => String(x.id) === String(pId));
-    const pNumber = p ? p.part_number : (currentCierreRun.part_name || 'PT-INYECCION');
+    const pNumber = activeOuts.length > 1
+        ? activeOuts.map(o => {
+            const po = parts.find(x => String(x.id) === String(o.part_id));
+            return `${po ? po.part_number : ('#' + o.part_id)} (${o.side || 'NA'})`;
+          }).join(' + ')
+        : (p ? p.part_number : (currentCierreRun.part_name || 'PT-INYECCION'));
 
     const m = calcularMetricasVivoRun(currentCierreRun, Date.now());
     currentCierreRun._metrics = m;
@@ -2150,9 +2316,57 @@ async function abrirModalCierre(runId){
 
     document.getElementById('cierreResumenBox').innerHTML = `
         <div><strong>Corrida #RUN-${currentCierreRun.id}</strong> en <strong>${esc(maqName)}</strong> (${esc(wipLoc?.location_code || 'WIP')}) · Turno <strong>${currentCierreRun.shift || 1}</strong></div>
-        <div>Parte: <strong style="color:var(--primary)">${esc(pNumber)}</strong> · Retirado por Materialista (Pull): <strong style="color:var(--success)">${m.pulled.toLocaleString()} pzs</strong> · Teórico ciclo: <strong>${m.teorico.toLocaleString()} pzs</strong></div>
+        <div>Parte(s): <strong style="color:var(--primary)">${esc(pNumber)}</strong> · Retirado por Materialista (Pull): <strong style="color:var(--success)">${m.pulled.toLocaleString()} pzs</strong> · Teórico ciclo: <strong>${m.teorico.toLocaleString()} pzs</strong></div>
         <div>⏱️ Total: <b>${fmtClockHMS(m.totalSec)}</b> · 🟢 Activo: <b>${fmtClockHMS(m.activeSec)}</b> · 🔧 Ajustes: <b>${Math.round(m.totalSetupSec/60)}m</b> · 🔴 Paros Falla: <b>${Math.round(m.totalUnplannedSec/60)}m</b> · ⚡ Eficiencia: <b>${m.dispPct}%</b></div>
     `;
+
+    // Desglose por lado para Molde Familia (LH / RH) y/o lados tapados
+    const outBox = document.getElementById('cierreOutputsBox');
+    const goodInput = document.getElementById('c_good_pieces');
+    if (currentCierreRun.outputs.length > 1) {
+        outBox.style.display = 'block';
+        outBox.innerHTML = `
+            <div style="font-size:12px;font-weight:800;color:var(--primary);margin-bottom:8px;">
+                <i class="fas fa-code-branch"></i> Desglose de Entrada a WMS por Lado / Número de Parte (Molde Familia)
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+                ${currentCierreRun.outputs.map(o => {
+                    const po = parts.find(x => String(x.id) === String(o.part_id));
+                    const pNum = po ? po.part_number : `Parte #${o.part_id}`;
+                    const sideLbl = o.side || 'NA';
+                    if (o.is_blocked) {
+                        return `
+                            <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:8px;background:rgba(220,38,38,0.08);border:1px dashed rgba(220,38,38,0.35);gap:10px;flex-wrap:wrap;">
+                                <div>
+                                    <span style="text-decoration:line-through;font-weight:700;">${esc(pNum)}</span>
+                                    <span style="font-size:11px;font-weight:800;margin-left:4px;">(${esc(sideLbl)} · ${o.cavities || 1} cav)</span>
+                                </div>
+                                <span style="color:var(--danger);font-weight:800;font-size:12px;">🚫 Lado Tapado (0 pzas — sin entrada WMS)</span>
+                            </div>`;
+                    }
+                    return `
+                        <div style="display:grid;grid-template-columns:1fr auto;align-items:center;padding:8px 10px;border-radius:8px;background:var(--card);border:1px solid var(--border);gap:10px;">
+                            <div>
+                                <strong style="font-size:13px;">${esc(pNum)}</strong>
+                                <span style="background:rgba(124,58,237,0.14);color:#7c3aed;padding:2px 6px;border-radius:4px;font-size:11px;font-weight:800;margin-left:6px;">Lado ${esc(sideLbl)}</span>
+                                <span style="font-size:11px;color:var(--muted);margin-left:6px;">${o.cavities || 1} cav. activas</span>
+                            </div>
+                            <div style="display:flex;align-items:center;gap:6px;">
+                                <label style="margin:0;font-size:11px;color:var(--success);font-weight:800;">Remanente Buenas:</label>
+                                <input type="number" class="cierre-side-good" data-out-id="${o.id}" data-part-id="${o.part_id}" data-side="${esc(sideLbl)}" data-cav="${o.cavities || 1}" min="0" value="0" oninput="syncCierreTotalDesdeLados()" style="width:110px;margin:0;font-weight:800;border-color:var(--success);">
+                            </div>
+                        </div>`;
+                }).join('')}
+            </div>
+        `;
+        goodInput.readOnly = true;
+        goodInput.title = 'Calculado automáticamente como la suma de las piezas buenas de cada lado activo';
+    } else {
+        outBox.style.display = 'none';
+        outBox.innerHTML = '';
+        goodInput.readOnly = false;
+        goodInput.title = '';
+    }
 
     const scrapBox = document.getElementById('cierreScrapAutoBox');
     const defEntries = Object.entries(scrapByDef);
@@ -2167,7 +2381,7 @@ async function abrirModalCierre(runId){
     const hoy = new Date();
     const hoyLote = `${hoy.getFullYear()}${String(hoy.getMonth()+1).padStart(2,'0')}${String(hoy.getDate()).padStart(2,'0')}`;
     document.getElementById('c_lot_number').value = hoyLote;
-    document.getElementById('c_good_pieces').value = 0;
+    goodInput.value = 0;
     document.getElementById('c_scrap_pieces').value = m.scrapTotal;
     document.getElementById('c_downtime_minutes').value = Math.round(m.totalPausedSec / 60);
     document.getElementById('c_comments').value = '';
@@ -2278,6 +2492,10 @@ async function confirmarCierreCorrida(){
         }
 
         // 2c. ACTUALIZAR TIROS DE MANTENIMIENTO PREVENTIVO DEL MOLDE (molds.shots_current)
+        const allOuts = currentCierreRun.outputs || [];
+        const activeOuts = allOuts.filter(o => !o.is_blocked);
+        const activeCavsRun = activeOuts.reduce((s, o) => s + Math.max(1, Number(o.cavities || 1)), 0);
+
         if (currentCierreRun.mold_id && totalProduced > 0) {
             try {
                 const { data: moldRow } = await client
@@ -2286,7 +2504,7 @@ async function confirmarCierreCorrida(){
                     .eq('id', currentCierreRun.mold_id)
                     .maybeSingle();
                 if (moldRow && moldRow.id) {
-                    const cavs = Math.max(1, Number(moldRow.cavities_active || moldRow.cavities || 1));
+                    const cavs = Math.max(1, activeCavsRun || Number(moldRow.cavities_active || moldRow.cavities || 1));
                     const shotsAdded = Math.ceil(totalProduced / cavs);
                     await client.from('molds').update({
                         shots_current: Number(moldRow.shots_current || 0) + shotsAdded,
@@ -2296,19 +2514,96 @@ async function confirmarCierreCorrida(){
             } catch (moldErr) { console.warn('Aviso al actualizar shots_current:', moldErr); }
         }
 
+        // 2d. ACTUALIZAR run_outputs CON CANTIDADES POR LADO Y REGISTRAR ENTRADAS WMS MULTI-LADO (LH/RH)
+        const sideInputs = Array.from(document.querySelectorAll('#cierreOutputsBox .cierre-side-good'));
+        const pulledShares = repartirPorCavidades(mFinal.pulled, activeOuts);
+        const scrapShares = repartirPorCavidades(totalScrap, activeOuts);
+        const sideGoodList = [];
+
+        if (allOuts.length > 1) {
+            for (const o of allOuts) {
+                if (o.is_blocked) {
+                    if (o.id) {
+                        try {
+                            await client.from('run_outputs').update({ good_quantity: 0, scrap_quantity: 0, total_quantity: 0 }).eq('id', o.id);
+                        } catch (_) {}
+                    }
+                } else {
+                    const idxAct = activeOuts.indexOf(o);
+                    const inp = sideInputs.find(el => String(el.dataset.outId) === String(o.id));
+                    const remSide = inp ? Math.max(0, parseInt(inp.value || 0)) : 0;
+                    const pulledSide = pulledShares[idxAct] || 0;
+                    const scrapSide = scrapShares[idxAct] || 0;
+                    const goodSideTotal = remSide + pulledSide;
+                    sideGoodList.push({
+                        out: o,
+                        part_id: Number(o.part_id),
+                        side: o.side || 'NA',
+                        remSide
+                    });
+                    if (o.id) {
+                        try {
+                            await client.from('run_outputs').update({
+                                good_quantity: goodSideTotal,
+                                scrap_quantity: scrapSide,
+                                total_quantity: goodSideTotal + scrapSide
+                            }).eq('id', o.id);
+                        } catch (_) {}
+                    }
+                }
+            }
+        } else if (allOuts.length === 1) {
+            const singleOut = allOuts[0];
+            sideGoodList.push({
+                out: singleOut,
+                part_id: Number(singleOut.part_id),
+                side: singleOut.side || 'NA',
+                remSide: remanente_good
+            });
+            if (singleOut.id) {
+                try {
+                    await client.from('run_outputs').update({
+                        good_quantity: totalGood,
+                        scrap_quantity: totalScrap,
+                        total_quantity: totalProduced
+                    }).eq('id', singleOut.id);
+                } catch (_) {}
+            }
+        }
+
         let authUserId = null;
         try { authUserId = (await client.auth.getUser())?.data?.user?.id || null; } catch (_) {}
 
         const maq = machines.find(m => String(m.id) === String(currentCierreRun.machine_id));
         const maqCode = maq ? (maq.machine_code || ('MAQ-' + maq.id)) : `MAQ-${currentCierreRun.machine_id}`;
-        const targetPartId = currentCierreRun.outputs[0]?.part_id || currentCierreRun.part_id || null;
+        const targetPartId = activeOuts[0]?.part_id || currentCierreRun.outputs[0]?.part_id || currentCierreRun.part_id || null;
         const targetPart = parts.find(p => String(p.id) === String(targetPartId));
         const opFolio = currentCierreRun.orden_produccion_folio || `RUN-${currentCierreRun.id}`;
 
         const movsToInsert = [];
 
-        // 3. ENTRADA DEL REMANENTE BUENO EN MAQxx-WIP (solo si quedó > 0 sin recoger)
-        if (remanente_good > 0 && targetPartId) {
+        // 3. ENTRADA DEL REMANENTE BUENO EN MAQxx-WIP (para TODOS los lados activos en Moldes Familia)
+        if (sideGoodList.length) {
+            sideGoodList.forEach(item => {
+                if (item.remSide > 0 && item.part_id) {
+                    const sideTag = (item.side && item.side !== 'NA') ? ` · Lado ${item.side}` : '';
+                    movsToInsert.push({
+                        part_id: item.part_id,
+                        quantity: item.remSide,
+                        movement_type: 'ENTRADA',
+                        status_stock: 'DISPONIBLE',
+                        to_location_id: location_id,
+                        to_container_id: null,
+                        lot_number: lot_number,
+                        area: 'Producción',
+                        comment: `[MES CIERRE #RUN-${currentCierreRun.id} · ${maqCode}${sideTag}] Remanente de fin de turno pendiente de retiro por Materialista`,
+                        orden_produccion_folio: opFolio,
+                        user_id: authUserId,
+                        created_at: nowIso
+                    });
+                }
+            });
+        } else if (remanente_good > 0 && targetPartId) {
             movsToInsert.push({
                 part_id: Number(targetPartId),
                 quantity: remanente_good,
@@ -2328,36 +2623,43 @@ async function confirmarCierreCorrida(){
         // 4. ENVÍO AUTOMÁTICO DE SCRAP AGRUPADO POR DEFECTO A Scrap (SCR-01)
         const scrapLoc = locations.find(l => String(l.location_code || '').toUpperCase().startsWith('SCR')) || null;
         const scrapEntries = Object.entries(currentCierreRun._scrapByDef || {});
-        if (scrapEntries.length && scrapLoc && targetPartId) {
+        const scrapTargets = activeOuts.length ? activeOuts : (targetPartId ? [{ part_id: Number(targetPartId), side: 'NA', cavities: 1 }] : []);
+        if (scrapEntries.length && scrapLoc && scrapTargets.length) {
             const wipLoc = locations.find(l => Number(l.id) === Number(currentCierreRun.wip_location_id)) || resolverWipLocDeMaquina(currentCierreRun.machine_id);
             scrapEntries.forEach(([defNom, qtyDef], idx) => {
                 if (qtyDef <= 0) return;
-                const grpId = `SCR-RUN-${currentCierreRun.id}-${Date.now()}-${idx}`;
-                const commScrap = `[DEFECTO: ${defNom}] [MES SCRAP #RUN-${currentCierreRun.id} · ${maqCode}] Cierre automático de turno`;
-                if (wipLoc) {
-                    // Entrada en WIP + Transferencia atómica WIP → SCR-01 con el defecto
-                    movsToInsert.push({
-                        part_id: Number(targetPartId), quantity: qtyDef, movement_type: 'ENTRADA', status_stock: 'DISPONIBLE',
-                        to_location_id: wipLoc.id, to_container_id: null, lot_number, area: 'Producción',
-                        comment: commScrap, orden_produccion_folio: opFolio, user_id: authUserId, created_at: nowIso
-                    });
-                    movsToInsert.push({
-                        part_id: Number(targetPartId), quantity: -qtyDef, movement_type: 'TRANSFERENCIA', status_stock: 'DISPONIBLE',
-                        from_location_id: wipLoc.id, from_container_id: null, lot_number, area: 'Producción',
-                        transfer_group_id: grpId, comment: commScrap, orden_produccion_folio: opFolio, user_id: authUserId, created_at: nowIso
-                    });
-                    movsToInsert.push({
-                        part_id: Number(targetPartId), quantity: qtyDef, movement_type: 'TRANSFERENCIA', status_stock: 'DISPONIBLE',
-                        to_location_id: scrapLoc.id, to_container_id: null, lot_number, area: 'Scrap',
-                        transfer_group_id: grpId, comment: commScrap, orden_produccion_folio: opFolio, user_id: authUserId, created_at: nowIso
-                    });
-                } else {
-                    movsToInsert.push({
-                        part_id: Number(targetPartId), quantity: qtyDef, movement_type: 'ENTRADA', status_stock: 'DISPONIBLE',
-                        to_location_id: scrapLoc.id, to_container_id: null, lot_number, area: 'Scrap',
-                        comment: commScrap, orden_produccion_folio: opFolio, user_id: authUserId, created_at: nowIso
-                    });
-                }
+                const defShares = repartirPorCavidades(qtyDef, scrapTargets);
+                scrapTargets.forEach((tgt, sIdx) => {
+                    const qPart = defShares[sIdx] || 0;
+                    if (qPart <= 0 || !tgt.part_id) return;
+                    const sideTag = (tgt.side && tgt.side !== 'NA') ? ` · Lado ${tgt.side}` : '';
+                    const grpId = `SCR-RUN-${currentCierreRun.id}-${Date.now()}-${idx}-${sIdx}`;
+                    const commScrap = `[DEFECTO: ${defNom}] [MES SCRAP #RUN-${currentCierreRun.id} · ${maqCode}${sideTag}] Cierre automático de turno`;
+                    if (wipLoc) {
+                        // Entrada en WIP + Transferencia atómica WIP → SCR-01 con el defecto
+                        movsToInsert.push({
+                            part_id: Number(tgt.part_id), quantity: qPart, movement_type: 'ENTRADA', status_stock: 'DISPONIBLE',
+                            to_location_id: wipLoc.id, to_container_id: null, lot_number, area: 'Producción',
+                            comment: commScrap, orden_produccion_folio: opFolio, user_id: authUserId, created_at: nowIso
+                        });
+                        movsToInsert.push({
+                            part_id: Number(tgt.part_id), quantity: -qPart, movement_type: 'TRANSFERENCIA', status_stock: 'DISPONIBLE',
+                            from_location_id: wipLoc.id, from_container_id: null, lot_number, area: 'Producción',
+                            transfer_group_id: grpId, comment: commScrap, orden_produccion_folio: opFolio, user_id: authUserId, created_at: nowIso
+                        });
+                        movsToInsert.push({
+                            part_id: Number(tgt.part_id), quantity: qPart, movement_type: 'TRANSFERENCIA', status_stock: 'DISPONIBLE',
+                            to_location_id: scrapLoc.id, to_container_id: null, lot_number, area: 'Scrap',
+                            transfer_group_id: grpId, comment: commScrap, orden_produccion_folio: opFolio, user_id: authUserId, created_at: nowIso
+                        });
+                    } else {
+                        movsToInsert.push({
+                            part_id: Number(tgt.part_id), quantity: qPart, movement_type: 'ENTRADA', status_stock: 'DISPONIBLE',
+                            to_location_id: scrapLoc.id, to_container_id: null, lot_number, area: 'Scrap',
+                            comment: commScrap, orden_produccion_folio: opFolio, user_id: authUserId, created_at: nowIso
+                        });
+                    }
+                });
             });
         }
 
@@ -2372,9 +2674,15 @@ async function confirmarCierreCorrida(){
         cerrarModalCierre();
 
         const locObj = locations.find(l => Number(l.id) === Number(location_id)) || locations[0];
+        const multiPartLabel = activeOuts.length > 1
+            ? activeOuts.map(o => {
+                const po = parts.find(p => String(p.id) === String(o.part_id));
+                return `${po ? po.part_number : ('#' + o.part_id)}(${o.side || 'NA'})`;
+              }).join(' / ')
+            : (targetPart?.part_number || 'PRODUCTO-TERMINADO');
         currentZebraData = {
             folio: `RUN-${currentCierreRun.id}`,
-            part_number: targetPart?.part_number || 'PRODUCTO-TERMINADO',
+            part_number: multiPartLabel,
             part_name: targetPart?.part_name || 'Pieza Inyectada PT',
             lote: lot_number,
             quantity: totalGood,
@@ -2387,8 +2695,12 @@ async function confirmarCierreCorrida(){
         const scrapMsg = scrapEntries.length
             ? `• Scrap enviado automáticamente a SCR-01: ${totalScrap} pzs (${scrapEntries.map(([k,v]) => `${v} ${k}`).join(', ')})\n`
             : `• Scrap del turno: 0 pzs\n`;
+        const wmsSidesSummary = sideGoodList.filter(i => i.remSide > 0).map(i => {
+            const po = parts.find(p => String(p.id) === String(i.part_id));
+            return `${po ? po.part_number : i.part_id} (${i.side}): ${i.remSide} pzs`;
+        }).join(' | ');
         const wipMsg = remanente_good > 0
-            ? `• Remanente en ${locObj?.location_code || 'WIP'}: ${remanente_good} pzs (alerta activa hasta retiro por Materialista)`
+            ? `• Remanente en ${locObj?.location_code || 'WIP'}: ${remanente_good} pzs${wmsSidesSummary ? ' [' + wmsSidesSummary + ']' : ''} (alerta activa hasta retiro por Materialista)`
             : `• Control Cero WIP: 0 piezas pendientes en máquina ✅`;
 
         alert(`✅ ¡Corrida #RUN-${currentCierreRun.id} Cerrada con Éxito!\n\n` +

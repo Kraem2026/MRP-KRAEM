@@ -91,6 +91,7 @@ tr:hover td{background:rgba(37,99,235,0.04)}
     </div>
     <div class="controls">
       <button class="btn btn-primary" id="btnNuevoMolde" onclick="nuevoMolde()"><i class="fas fa-plus"></i> <span id="lblBtnNuevoMolde">Nuevo Molde</span></button>
+      <button class="btn btn-purple-soft" id="btnMoldeFamilia" onclick="abrirModalFamilia()" title="Consolidar un molde familia con Lado LH y Lado RH"><i class="fas fa-code-branch"></i> <span>Molde Familia (LH/RH)</span></button>
       <button class="lang-btn" onclick="setLang('es')" title="Español"><img src="https://flagcdn.com/w80/mx.png" alt="MX"></button>
       <button class="lang-btn" onclick="setLang('ko')" title="한국어"><img src="https://flagcdn.com/w80/kr.png" alt="KR"></button>
       <button class="lang-btn" onclick="setLang('en')" title="English"><img src="https://flagcdn.com/w80/us.png" alt="US"></button>
@@ -253,6 +254,43 @@ tr:hover td{background:rgba(37,99,235,0.04)}
   </div>
 </div>
 
+<!-- MODAL CONSOLIDAR MOLDE FAMILIA (LH + RH) -->
+<div class="modal" id="modalFamilia" onclick="if(event.target===this)cerrarModal('modalFamilia')">
+  <div class="modal-content" style="max-width:860px">
+    <div class="modal-head">
+      <div>
+        <h3><i class="fas fa-code-branch" style="color:var(--purple)"></i> Consolidar Molde Familia (Lado LH + Lado RH)</h3>
+        <div class="muted">Une dos números de parte (izquierdo y derecho) bajo un solo código de molde físico para que MES capture ambos lados y permita tapar un lado si requieres nivelar inventario.</div>
+      </div>
+      <button class="btn btn-secondary btn-sm" onclick="cerrarModal('modalFamilia')"><i class="fas fa-times"></i></button>
+    </div>
+
+    <div class="form-grid" style="grid-template-columns:2fr 1fr 2fr 1fr;gap:12px;margin-bottom:14px;">
+      <div class="group"><label>Número de Parte Lado LH (Izquierdo) *</label><input id="mf_part_lh" list="dlParts" oninput="onFamiliaPartInput()" placeholder="Ej. 85850-BC000" style="text-transform:uppercase"></div>
+      <div class="group"><label>Cavidades LH *</label><input type="number" min="1" id="mf_cav_lh" value="1" oninput="onFamiliaPartInput()"></div>
+      <div class="group"><label>Número de Parte Lado RH (Derecho) *</label><input id="mf_part_rh" list="dlParts" oninput="onFamiliaPartInput()" placeholder="Ej. 85860-BC000" style="text-transform:uppercase"></div>
+      <div class="group"><label>Cavidades RH *</label><input type="number" min="1" id="mf_cav_rh" value="1" oninput="onFamiliaPartInput()"></div>
+    </div>
+
+    <div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px;">
+      <div class="group"><label>Código Molde Unificado *</label><input id="mf_code" placeholder="Ej. MLD-85850-60-BC000" style="text-transform:uppercase;font-weight:700"></div>
+      <div class="group" style="grid-column:span 2"><label>Nombre del Molde Familia *</label><input id="mf_name" placeholder="Ej. MOLDE FAMILIA TRIM LH/RH"></div>
+      <div class="group"><label>Cliente</label><input id="mf_cliente" placeholder="Ej. SEOYON"></div>
+      <div class="group"><label>Proyecto</label><input id="mf_project" placeholder="Ej. BL7m"></div>
+      <div class="group"><label>Ciclo Estándar (s)</label><input type="number" step="0.1" id="mf_cycle" placeholder="Auto"></div>
+      <div class="group"><label>Tonelaje mín.</label><input type="number" id="mf_ton_min"></div>
+      <div class="group"><label>Tonelaje máx.</label><input type="number" id="mf_ton_max"></div>
+    </div>
+
+    <div id="mfPreview" class="info-box" style="margin-top:12px;display:none;"></div>
+
+    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px;border-top:1px solid var(--border);padding-top:14px;">
+      <button class="btn btn-secondary" onclick="cerrarModal('modalFamilia')">Cancelar</button>
+      <button class="btn btn-primary" id="btnGuardarFamilia" onclick="guardarMoldeFamilia()"><i class="fas fa-link"></i> Consolidar Molde Familia</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const PAGE_SIZE = 50;
 let molds = [], partMolds = [], moldMachines = [], parts = [], machines = [];
@@ -310,6 +348,8 @@ function syncEditPermissions(){
   canEditIng = !(window.KraemAuth && typeof KraemAuth.canEdit === 'function') || KraemAuth.canEdit('ingenieria');
   const btnN = document.getElementById('btnNuevoMolde');
   if (btnN) btnN.style.display = canEditIng ? 'inline-flex' : 'none';
+  const btnFam = document.getElementById('btnMoldeFamilia');
+  if (btnFam) btnFam.style.display = canEditIng ? 'inline-flex' : 'none';
   const fc = document.getElementById('formCard');
   if (fc) fc.style.display = canEditIng ? 'block' : 'none';
   const mpAdd = document.getElementById('mpAddGrid');
@@ -466,7 +506,13 @@ function render(){
   body.innerHTML = pageLista.map(m => {
     const status = m.current_status || 'EN_ALMACEN';
     const maq = machines.find(x => sameId(x.id, m.current_machine_id));
-    const nP = partMolds.filter(pm => sameId(pm.mold_id, m.id) && pm.active !== false).length;
+    const relsM = partMolds.filter(pm => sameId(pm.mold_id, m.id) && pm.active !== false);
+    const nP = relsM.length;
+    const hasLH = relsM.some(pm => String(pm.side || '').toUpperCase() === 'LH');
+    const hasRH = relsM.some(pm => String(pm.side || '').toUpperCase() === 'RH');
+    const famBadge = (hasLH && hasRH)
+      ? `<span class="badge" style="background:#ede9fe;color:var(--purple);margin-left:4px" title="Molde Familia con lados LH y RH">LH+RH</span>`
+      : (nP > 1 ? `<span class="badge" style="background:#e0f2fe;color:#0369a1;margin-left:4px" title="Molde multicavidad / familia">${nP} partes</span>` : '');
     const nM = moldMachines.filter(mm => sameId(mm.mold_id, m.id) && mm.active !== false).length;
     const cavAct = m.cavities_active ?? m.cavities ?? 1;
     const cavWarn = Number(cavAct) < Number(m.cavities || 1) ? 'color:var(--warning);font-weight:800' : '';
@@ -480,7 +526,7 @@ function render(){
       <td><span class="badge st-${esc(status)}">${esc(status.replace('_',' '))}</span>
           ${maq ? `<div class="muted" style="margin-top:3px"><i class="fas fa-industry"></i> ${esc(maq.machine_code)}</div>` : ''}</td>
       <td>${pmInfo(m).html}</td>
-      <td><button class="btn btn-sm btn-blue-soft" onclick="abrirPartes('${esc(m.id)}')"><i class="fas fa-barcode"></i> ${nP}</button></td>
+      <td style="white-space:nowrap"><button class="btn btn-sm btn-blue-soft" onclick="abrirPartes('${esc(m.id)}')"><i class="fas fa-barcode"></i> ${nP}</button>${famBadge}</td>
       <td><button class="btn btn-sm btn-purple-soft" onclick="abrirMaquinas('${esc(m.id)}')"><i class="fas fa-industry"></i> ${nM}</button></td>
       <td style="text-align:right;white-space:nowrap">
         ${canEditIng ? `
@@ -832,7 +878,175 @@ function applyTheme(){
 
 function cerrarModal(id){ document.getElementById(id).style.display = 'none'; }
 
-document.addEventListener('DOMContentLoaded', init);
+// ---------------- CONSOLIDAR MOLDE FAMILIA (LH + RH) ----------------
+function abrirModalFamilia(){
+  ['mf_part_lh','mf_part_rh','mf_code','mf_name','mf_cliente','mf_project','mf_cycle','mf_ton_min','mf_ton_max'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.value = ''; if (el.dataset) el.dataset.manual = ''; }
+  });
+  document.getElementById('mf_cav_lh').value = 1;
+  document.getElementById('mf_cav_rh').value = 1;
+  const prev = document.getElementById('mfPreview');
+  if (prev) { prev.style.display = 'none'; prev.innerHTML = ''; }
+  document.getElementById('modalFamilia').style.display = 'flex';
+}
+
+function sugerirCodigoFamilia(pnLH, pnRH){
+  if (!pnLH && !pnRH) return '';
+  if (!pnLH || !pnRH) return 'MLD-' + (pnLH || pnRH);
+  const p1 = pnLH.split('-');
+  const p2 = pnRH.split('-');
+  if (p1.length >= 2 && p2.length >= 2 && p1.slice(1).join('-') === p2.slice(1).join('-')) {
+    const a = p1[0], b = p2[0];
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    const diffA = a.slice(i), diffB = b.slice(i);
+    if (i >= 2 && diffA.length <= 3 && diffB.length <= 3) {
+      return `MLD-${a}/${diffB}-${p1.slice(1).join('-')}`;
+    }
+    return `MLD-${a}-${b}-${p1.slice(1).join('-')}`;
+  }
+  return `MLD-${pnLH}/${pnRH}`;
+}
+
+function onFamiliaPartInput(){
+  const pnLH = val('mf_part_lh').toUpperCase();
+  const pnRH = val('mf_part_rh').toUpperCase();
+  const pLH = parts.find(x => (x.part_number || '').toUpperCase() === pnLH);
+  const pRH = parts.find(x => (x.part_number || '').toUpperCase() === pnRH);
+
+  const codeEl = document.getElementById('mf_code');
+  const nameEl = document.getElementById('mf_name');
+  const cycEl  = document.getElementById('mf_cycle');
+  const prev   = document.getElementById('mfPreview');
+
+  if (pLH && pRH) {
+    if (!codeEl.dataset.manual) codeEl.value = sugerirCodigoFamilia(pLH.part_number, pRH.part_number);
+    const cleanName = String(pLH.part_name || '').replace(/\b(LH|RH|IZQ|DER|LEFT|RIGHT)\b/gi, '').replace(/\s+/g, ' ').trim();
+    if (!nameEl.dataset.manual) nameEl.value = `FAMILIA ${cleanName || pLH.part_number} (LH/RH)`;
+    const cyc = Number(pLH.cycle_time_seg || pRH.cycle_time_seg || 0);
+    if (cyc > 0 && !cycEl.value) cycEl.value = cyc;
+
+    const cavLH = Math.max(1, num('mf_cav_lh') || 1);
+    const cavRH = Math.max(1, num('mf_cav_rh') || 1);
+    const dupMold = molds.find(m => (m.mold_code || '').toUpperCase() === codeEl.value.toUpperCase());
+    prev.style.display = 'block';
+    prev.innerHTML = `
+      <b>Vista previa Molde Familia:</b>
+      <span style="margin-left:6px">LH: <b>${esc(pLH.part_number)}</b> (${cavLH} cav)</span> +
+      <span>RH: <b>${esc(pRH.part_number)}</b> (${cavRH} cav)</span> =
+      <b>${cavLH + cavRH} cavidades totales</b>
+      ${dupMold ? `<div style="margin-top:4px;color:var(--warning);font-weight:700">⚠️ Ya existe el molde ${esc(dupMold.mold_code)}; al guardar se consolidarán ambas partes en ese molde.</div>` : ''}
+    `;
+  } else {
+    prev.style.display = 'none';
+  }
+}
+
+async function upsertPartMoldSide(moldId, partObj, side, cavs, cycleSec){
+  const fields = {
+    side,
+    cavities_for_part: cavs,
+    cycle_time_sec: cycleSec || (partObj.cycle_time_seg > 0 ? partObj.cycle_time_seg : null),
+    part_weight_gr: partObj.part_weight_gr > 0 ? partObj.part_weight_gr : null,
+    runner_weight_gr: partObj.runner_weight_gr ?? null,
+    is_primary: true,
+    active: true
+  };
+  const existing = partMolds.find(r => sameId(r.mold_id, moldId) && sameId(r.part_id, partObj.id));
+  const res = existing
+    ? await client.from('part_molds').update(fields).eq('id', existing.id)
+    : await client.from('part_molds').insert([{ ...fields, mold_id: moldId, part_id: partObj.id }]);
+  if (res.error) throw res.error;
+}
+
+async function guardarMoldeFamilia(){
+  if (!canEditIng) return alert('Sin permisos para editar Ingeniería.');
+  const pnLH = val('mf_part_lh').toUpperCase();
+  const pnRH = val('mf_part_rh').toUpperCase();
+  const pLH = parts.find(x => (x.part_number || '').toUpperCase() === pnLH);
+  const pRH = parts.find(x => (x.part_number || '').toUpperCase() === pnRH);
+  if (!pLH || !pRH) return alert('Debes seleccionar dos números de parte válidos del catálogo (LH y RH).');
+  if (sameId(pLH.id, pRH.id)) return alert('El lado LH y el lado RH deben ser dos números de parte distintos.');
+
+  const cavLH = num('mf_cav_lh') || 1;
+  const cavRH = num('mf_cav_rh') || 1;
+  if (cavLH < 1 || cavRH < 1) return alert('Las cavidades de LH y RH deben ser al menos 1.');
+
+  const code = val('mf_code').toUpperCase();
+  const name = val('mf_name');
+  if (!code || !name) return alert('Código y nombre del molde unificado son obligatorios.');
+
+  const tMin = num('mf_ton_min'), tMax = num('mf_ton_max');
+  if (tMin !== null && tMax !== null && tMin > tMax) return alert('El tonelaje mínimo no puede ser mayor al máximo.');
+
+  const cycleSec = num('mf_cycle');
+  const totalCav = cavLH + cavRH;
+
+  const btn = document.getElementById('btnGuardarFamilia');
+  btn.disabled = true;
+  try {
+    let targetMold = molds.find(m => (m.mold_code || '').toUpperCase() === code);
+    if (targetMold) {
+      if (!confirm(`El molde ${code} ya existe. ¿Consolidar ambos lados (LH y RH) y actualizar cavidades a ${totalCav} en este molde?`)) {
+        btn.disabled = false;
+        return;
+      }
+      const { error: uErr } = await client.from('molds').update({
+        mold_name: name,
+        name: name,
+        cavities: totalCav,
+        cavities_active: totalCav,
+        cliente: val('mf_cliente') || targetMold.cliente || null,
+        project: val('mf_project') || targetMold.project || null,
+        tonnage_min: tMin ?? targetMold.tonnage_min,
+        tonnage_max: tMax ?? targetMold.tonnage_max,
+        active: true
+      }).eq('id', targetMold.id);
+      if (uErr) throw uErr;
+    } else {
+      const { data: created, error: cErr } = await client.from('molds').insert([{
+        mold_code: code,
+        mold_name: name,
+        name: name,
+        cliente: val('mf_cliente') || null,
+        project: val('mf_project') || null,
+        cavities: totalCav,
+        cavities_active: totalCav,
+        tonnage_min: tMin,
+        tonnage_max: tMax,
+        runner_type: 'FRIA',
+        current_status: 'EN_ALMACEN',
+        active: true,
+        observaciones: `Molde Familia consolidado: LH=${pLH.part_number}, RH=${pRH.part_number}`
+      }]).select().single();
+      if (cErr) throw cErr;
+      targetMold = created;
+    }
+
+    await upsertPartMoldSide(targetMold.id, pLH, 'LH', cavLH, cycleSec);
+    await upsertPartMoldSide(targetMold.id, pRH, 'RH', cavRH, cycleSec);
+
+    cerrarModal('modalFamilia');
+    await cargarTodo();
+    document.getElementById('q').value = code;
+    currentPage = 1;
+    render();
+    alert(`✅ Molde Familia ${code} consolidado correctamente con Lado LH (${pLH.part_number}) y Lado RH (${pRH.part_number}).`);
+  } catch (err) {
+    alert('Error al consolidar molde familia: ' + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const mfCode = document.getElementById('mf_code');
+  const mfName = document.getElementById('mf_name');
+  if (mfCode) mfCode.addEventListener('input', () => { mfCode.dataset.manual = mfCode.value ? '1' : ''; });
+  if (mfName) mfName.addEventListener('input', () => { mfName.dataset.manual = mfName.value ? '1' : ''; });
+  init();
+});
 </script>
 </body>
 </html>
