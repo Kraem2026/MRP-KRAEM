@@ -6,6 +6,7 @@
 <title>KRAEM by APEX SYSTEM | Tablero APS & Kitting WMS</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
+<script src="kraem_plantas.js"></script>
 <script src="kraem_nav.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
 <style>
@@ -95,12 +96,15 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--border);border-r
       </div>
     </div>
     <div class="controls">
+      <div id="apsPlantBadge" title="Planta activa para APS" style="display:inline-flex;align-items:center;gap:5px;background:rgba(37,99,235,0.08);border:1px solid rgba(37,99,235,0.22);padding:5px 9px;border-radius:8px;font-size:11px;font-weight:700;color:var(--primary)">
+        <i class="fas fa-industry"></i> <span class="active-plant-name">Planta Monterrey</span>
+      </div>
       <button class="lang-btn" id="langEs" onclick="setLang('es')">ES</button>
       <button class="lang-btn" id="langKo" onclick="setLang('ko')">KO</button>
       <button class="lang-btn" id="langEn" onclick="setLang('en')">EN</button>
       <button class="btn btn-accent" id="btnGenAps" onclick="generarPropuestaAutomatica()"><i class="fas fa-wand-magic-sparkles"></i> <span id="lblBtnGen">Generar / Sincronizar APS</span></button>
       <button class="btn btn-primary" id="btnPublicarMes" onclick="publicarOrdenesAPiso(false)"><i class="fas fa-paper-plane"></i> <span id="lblBtnPub">Publicar a Piso MES</span></button>
-      <a href="planeacion_montaje_moldes.html" class="btn btn-success"><i class="fas fa-wrench"></i> Cola Montaje SMED →</a>
+      <a href="planeacion_montaje_moldes.html" class="btn btn-success"><i class="fas fa-wrench"></i> Siguiente: Montaje SMED →</a>
       <button class="btn" onclick="toggleTheme()"><i id="themeIcon" class="fas fa-moon"></i></button>
     </div>
   </div>
@@ -365,9 +369,13 @@ async function init(){
   baseDayMs = dayStartMs(todayStr(0));
 
   try {
-    const [partsData, rMesMach, rMachFb, moldsData, pmData, rMm, bomData, packsData, rRout, rProc, , rFirmReq, rDbPo] = await Promise.all([
+    if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+      await window.KraemPlant.loadFromSupabase();
+    }
+    const [partsData, rMesMach, rAreasGen, rMachFb, moldsData, pmData, rMm, bomData, packsData, rRout, rProc, , rFirmReq, rDbPo] = await Promise.all([
       cargarPartesCanonicas(),
       client.from('mes_machines').select('*').eq('active', true).order('machine_code'),
+      client.from('areas_generales').select('id, planta_id, active').eq('active', true),
       client.from('machines').select('*').neq('active', false).order('machine_code').then(r => r, () => ({ data: [] })),
       window.fetchAllRows ? window.fetchAllRows('molds', { orderBy: 'mold_code' }) : client.from('molds').select('*').order('mold_code').then(r => r.data || []),
       window.fetchAllRows ? window.fetchAllRows('part_molds', { filter: q => q.eq('active', true), orderBy: 'id' }) : client.from('part_molds').select('*').eq('active', true).then(r => r.data || []),
@@ -381,9 +389,17 @@ async function init(){
       client.from('production_orders').select('*').in('status', ['PROGRAMADA', 'planned', 'EN_PROCESO']).order('id', { ascending: true })
     ]);
 
+    const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
+    const areasFiltradas = window.KraemPlant ? window.KraemPlant.filterAreasGenerales(rAreasGen.data || []) : (rAreasGen.data || []);
+    const activeAreaIds = new Set(areasFiltradas.map(a => Number(a.id)));
+    const allMach = (rMesMach.data && rMesMach.data.length) ? rMesMach.data : (rMachFb.data || []);
+
     allParts = partsData || [];
     pts = allParts.filter(p => p.product_type === 'PT' || p.product_type === 'SUB-ENSAMBLE');
-    machines = (rMesMach.data && rMesMach.data.length) ? rMesMach.data : (rMachFb.data || []);
+    machines = allMach.filter(m => {
+      if (m.area_general_id != null) return activeAreaIds.size === 0 || activeAreaIds.has(Number(m.area_general_id));
+      return activePlantId === 1;
+    });
     molds = Array.isArray(moldsData) ? moldsData : (moldsData?.data || []);
     partMolds = Array.isArray(pmData) ? pmData : (pmData?.data || []);
     moldMachines = rMm.data || [];
@@ -1153,6 +1169,9 @@ async function confirmarKittingWms() {
 }
 
 document.addEventListener('DOMContentLoaded', init);
+document.addEventListener('kraem:authready', init);
+document.addEventListener('kraem:plantchange', init);
+document.addEventListener('kraem:plantsupdated', init);
 </script>
 </body>
 </html>

@@ -6,6 +6,7 @@
 <title>KRAEM ERP | Estación Montaje de Moldes (SMED) & Liberación Pre-Arranque</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
+<script src="kraem_plantas.js"></script>
 <script src="kraem_nav.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
 <style>
@@ -73,11 +74,15 @@ th{background:var(--thead);color:var(--muted);font-size:11px;text-transform:uppe
       </div>
     </div>
     <div class="controls">
+      <div id="smedPlantBadge" title="Planta activa para SMED" style="display:inline-flex;align-items:center;gap:5px;background:rgba(37,99,235,0.08);border:1px solid rgba(37,99,235,0.22);padding:5px 9px;border-radius:8px;font-size:11px;font-weight:700;color:var(--primary)">
+        <i class="fas fa-industry"></i> <span class="active-plant-name">Planta Monterrey</span>
+      </div>
       <button class="lang-btn" id="langEs" onclick="setLang('es')">ES</button>
       <button class="lang-btn" id="langKo" onclick="setLang('ko')">KO</button>
       <button class="lang-btn" id="langEn" onclick="setLang('en')">EN</button>
       <a href="planeacion_aps_tablero.html" class="btn"><i class="fas fa-calendar-week"></i> Tablero APS</a>
       <a href="catalogo_checklists.html" class="btn"><i class="fas fa-clipboard-check"></i> Checklists Maestro</a>
+      <a href="produccion_captura.html" class="btn btn-primary"><i class="fas fa-industry"></i> Siguiente: Captura Piso MES →</a>
       <button class="btn" onclick="toggleTheme()" title="Tema"><i id="themeIcon" class="fas fa-moon"></i></button>
     </div>
   </div>
@@ -230,8 +235,8 @@ async function cargarPartesCanonicas() {
       return (Array.isArray(fb) ? fb : (fb?.data || [])).filter(p => !p.is_archived_duplicate);
     }
   }
-  const { data } = await client.from('parts').select('id, part_number, part_name, cycle_time_seg, is_archived_duplicate');
-  return (data || []).filter(p => !p.is_archived_duplicate);
+  const { data } = await client.from('parts').select('id, part_number, part_name, cycle_time_seg, is_archived_duplicate').eq('is_archived_duplicate', false);
+  return data || [];
 }
 
 function buildChecksForChecklist(checklistId) {
@@ -264,10 +269,14 @@ async function init(){
   syncPermissions();
 
   try {
-    const [rPo, rMolds, rMach, rawParts, rRout, rProc, rMm, rChk, rItems, rExec] = await Promise.all([
+    if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+      await window.KraemPlant.loadFromSupabase();
+    }
+    const [rPo, rMolds, rMach, rAreasGen, rawParts, rRout, rProc, rMm, rChk, rItems, rExec] = await Promise.all([
       client.from('production_orders').select('*').order('id', { ascending: false }).limit(50),
       window.fetchAllRows ? window.fetchAllRows('molds', { orderBy: 'mold_code' }) : client.from('molds').select('*').then(r => r.data || []),
       client.from('mes_machines').select('*').eq('active', true).order('machine_code'),
+      client.from('areas_generales').select('id, planta_id, active').eq('active', true),
       cargarPartesCanonicas(),
       window.fetchAllRows ? window.fetchAllRows('part_routings', { filter: q => q.neq('is_active', false), orderBy: 'seq_num' }) : client.from('part_routings').select('*').neq('is_active', false).order('seq_num').then(r => r.data || []),
       client.from('procesos').select('*'),
@@ -277,8 +286,15 @@ async function init(){
       client.from('checklist_executions').select('*').eq('execution_type', 'MONTAJE_MOLDE').order('created_at', { ascending: false }).limit(20)
     ]);
 
+    const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
+    const areasFiltradas = window.KraemPlant ? window.KraemPlant.filterAreasGenerales(rAreasGen.data || []) : (rAreasGen.data || []);
+    const activeAreaIds = new Set(areasFiltradas.map(a => Number(a.id)));
+
     molds = (Array.isArray(rMolds) ? rMolds : (rMolds?.data || [])).filter(m => m.active !== false);
-    machines = rMach.data || [];
+    machines = (rMach.data || []).filter(m => {
+      if (m.area_general_id != null) return activeAreaIds.size === 0 || activeAreaIds.has(Number(m.area_general_id));
+      return activePlantId === 1;
+    });
     pts = rawParts || [];
     partRoutings = (Array.isArray(rRout) ? rRout : (rRout?.data || [])).filter(r => r.is_active !== false);
     procesos = rProc.data || [];
@@ -627,6 +643,9 @@ function renderSmedHistory(){
 }
 
 document.addEventListener('DOMContentLoaded', init);
+document.addEventListener('kraem:authready', init);
+document.addEventListener('kraem:plantchange', init);
+document.addEventListener('kraem:plantsupdated', init);
 </script>
 </body>
 </html>
