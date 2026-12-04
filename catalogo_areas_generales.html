@@ -332,6 +332,9 @@ function cambiarFiltroPlanta(plantId) {
 }
 
 async function cargarAreas() {
+  if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+    await window.KraemPlant.loadFromSupabase();
+  }
   initPlantControls();
   const tbody = document.getElementById('tabla_areas');
 
@@ -359,16 +362,11 @@ function renderTablaAreas() {
   const selFilter = document.getElementById('selFilterPlanta');
   const plantId = selFilter ? parseInt(selFilter.value, 10) : (window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1);
   const plantObj = window.KraemPlant ? window.KraemPlant.getPlantById(plantId) : { code: 'PL-MTY', nombre: 'Planta Monterrey' };
-  const areaMap = window.KraemPlant ? window.KraemPlant.getAreaGeneralPlantMap() : {};
 
-  // Filtrar estrictamente por la planta seleccionada
+  // Filtrar estrictamente por la columna planta_id de Supabase
   const areasFiltradas = areasCache.filter(function (a) {
-    if (a.planta_id !== undefined && a.planta_id !== null) {
-      return parseInt(a.planta_id, 10) === plantId;
-    }
-    const mapped = areaMap[a.id];
-    if (mapped !== undefined) return mapped === plantId;
-    return plantId === 1; // Por defecto asignadas a Planta 1 (Monterrey)
+    const pid = (a.planta_id !== undefined && a.planta_id !== null) ? parseInt(a.planta_id, 10) : 1;
+    return pid === plantId;
   });
 
   if (!areasFiltradas || areasFiltradas.length === 0) {
@@ -421,8 +419,7 @@ function editarAreaById(id) {
 
 function editarArea(area) {
   initPlantControls();
-  const areaMap = window.KraemPlant ? window.KraemPlant.getAreaGeneralPlantMap() : {};
-  const plantId = area.planta_id || areaMap[area.id] || 1;
+  const plantId = area.planta_id || 1;
 
   document.getElementById('modal_title').innerText = 'Editar Área General';
   document.getElementById('edit_id').value = area.id;
@@ -439,10 +436,11 @@ function cerrarModal() {
 
 async function guardarArea() {
   const id = document.getElementById('edit_id').value;
-  const plantId = parseInt(document.getElementById('area_planta_id').value, 10);
+  const plantId = parseInt(document.getElementById('area_planta_id').value, 10) || 1;
   const obj = {
     code: document.getElementById('codigo').value.trim().toUpperCase(),
     nombre: document.getElementById('nombre').value.trim(),
+    planta_id: plantId,
     active: document.getElementById('activo').value === 'true'
   };
 
@@ -453,7 +451,6 @@ async function guardarArea() {
 
   try {
     let error = null;
-    let savedId = id;
 
     if (id) {
       const res = await client
@@ -467,15 +464,9 @@ async function guardarArea() {
         .insert([obj])
         .select();
       error = res.error;
-      if (res.data && res.data[0]) savedId = res.data[0].id;
     }
 
     if (error) throw error;
-
-    // Guardar mapeo de planta en KraemPlant
-    if (savedId && window.KraemPlant) {
-      window.KraemPlant.assignAreaGeneralToPlant(savedId, plantId);
-    }
 
     alert('Área guardada correctamente y asignada a su Planta.');
     cerrarModal();
@@ -489,6 +480,9 @@ async function guardarArea() {
 
 document.addEventListener('DOMContentLoaded', function () {
   cargarAreas();
+  document.addEventListener('kraem:authready', function () {
+    cargarAreas();
+  });
   document.addEventListener('kraem:plantchange', function (e) {
     const selFilter = document.getElementById('selFilterPlanta');
     if (selFilter) selFilter.value = String(e.detail.id);

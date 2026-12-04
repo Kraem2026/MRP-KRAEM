@@ -492,6 +492,12 @@
           <select id="new_area"></select>
         </div>
         <div class="field">
+          <label>Planta Asignada</label>
+          <select id="new_plant_id">
+            <option value="">-- Todas (según rol) --</option>
+          </select>
+        </div>
+        <div class="field">
           <label>Tipo de Permiso (Rol)</label>
           <select id="new_role"></select>
         </div>
@@ -836,12 +842,14 @@ function escAttr(s) {
 
 function syncRoleSelects() {
   const roles = Object.keys((working.seguridad && working.seguridad.role_matrix) || {});
+  const isSA = !!(window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin());
+  const assignableRoles = roles.filter(r => r !== 'SUPERADMIN' || isSA);
 
   const selRole = document.getElementById('new_role');
   if (selRole) {
     const prev = selRole.value;
-    const defVal = roles.includes(prev) ? prev : (roles.includes('OPERADOR') ? 'OPERADOR' : (roles[0] || ''));
-    selRole.innerHTML = roles.map(r => `<option value="${r}" ${r === defVal ? 'selected' : ''}>${r}</option>`).join('');
+    const defVal = assignableRoles.includes(prev) ? prev : (assignableRoles.includes('OPERADOR') ? 'OPERADOR' : (assignableRoles[0] || ''));
+    selRole.innerHTML = assignableRoles.map(r => `<option value="${r}" ${r === defVal ? 'selected' : ''}>${r}</option>`).join('');
   }
 
   const fRole = document.getElementById('f_user_role');
@@ -946,8 +954,8 @@ async function agregarRol() {
 async function eliminarRol(role) {
   if (!isEditable) return alert('Sin permisos para editar configuración.');
   const target = String(role || '').toUpperCase();
-  if (target === 'ADMIN') {
-    return alert('El rol ADMIN está protegido y no se puede eliminar.');
+  if (target === 'ADMIN' || target === 'SUPERADMIN') {
+    return alert(`El rol ${target} está protegido y no se puede eliminar.`);
   }
   const asignados = (cachedUsers || []).filter(u => String(u.role || '').toUpperCase() === target).length;
   if (asignados > 0) {
@@ -972,9 +980,11 @@ async function eliminarRol(role) {
 function renderRoleMatrix() {
   const matrix = working.seguridad.role_matrix || {};
   const roles = Object.keys(matrix);
+  const isSA = !!(window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin());
   const head = `<thead><tr><th>Rol</th>${MODULES_LIST.map(m => `<th style="text-align:center;font-size:0.7rem;">${m.label}</th>`).join('')}<th style="text-align:center;">Acción</th></tr></thead>`;
   const body = `<tbody>${roles.map(role => {
-    const isFixed = role === 'ADMIN';
+    const isFixed = role === 'ADMIN' || role === 'SUPERADMIN';
+    const rowEditable = isEditable && (role !== 'SUPERADMIN' || isSA);
     const actHtml = isFixed
       ? `<span style="font-size:0.72rem;color:var(--muted);white-space:nowrap;"><i class="fas fa-lock"></i> Fijo</span>`
       : (isEditable
@@ -986,9 +996,9 @@ function renderRoleMatrix() {
       ${MODULES_LIST.map(m => {
         const perm = (matrix[role] && matrix[role][m.id]) || { view: false, edit: false };
         return `<td style="text-align:center;white-space:nowrap;">
-          <label title="Ver"><input type="checkbox" ${perm.view ? 'checked' : ''} onchange="setRolePerm('${role}','${m.id}','view',this.checked)" ${isEditable ? '' : 'disabled'}> V</label>
+          <label title="Ver"><input type="checkbox" ${perm.view ? 'checked' : ''} onchange="setRolePerm('${role}','${m.id}','view',this.checked)" ${rowEditable ? '' : 'disabled'}> V</label>
           &nbsp;
-          <label title="Editar"><input type="checkbox" ${perm.edit ? 'checked' : ''} onchange="setRolePerm('${role}','${m.id}','edit',this.checked)" ${isEditable ? '' : 'disabled'}> E</label>
+          <label title="Editar"><input type="checkbox" ${perm.edit ? 'checked' : ''} onchange="setRolePerm('${role}','${m.id}','edit',this.checked)" ${rowEditable ? '' : 'disabled'}> E</label>
         </td>`;
       }).join('')}
       <td style="text-align:center;">${actHtml}</td>
@@ -1380,26 +1390,37 @@ async function loadAreasForUsers() {
       catalogAreas.map(a => `<option value="${a}">${a}</option>`).join('') +
       '<option value="__SIN_AREA__">-- Sin área --</option>';
   }
+  const selNewPlant = document.getElementById('new_plant_id');
+  if (selNewPlant && window.KraemPlant) {
+    const plants = window.KraemPlant.getPlants();
+    selNewPlant.innerHTML = '<option value="">-- Todas (según rol) --</option>' +
+      plants.map(p => `<option value="${p.id}">${escHtml(p.nombre)} (${escHtml(p.code || 'PL-' + p.id)})</option>`).join('');
+  }
   renderPuestosEditor();
   syncRoleSelects();
 }
 
 async function crearNuevoUsuario() {
   if (!window.KraemAuth || !KraemAuth.isStrictAdmin()) {
-    return alert('Solo el rol ADMIN puede dar de alta nuevos usuarios.');
+    return alert('Solo ADMIN o SUPERADMIN puede dar de alta nuevos usuarios.');
   }
   const empleadoId = document.getElementById('new_empleado_id').value || null;
   const fullName = document.getElementById('new_full_name').value.trim();
   const username = document.getElementById('new_username').value.trim();
   const email = document.getElementById('new_email').value.trim().toLowerCase();
   const areaNombre = document.getElementById('new_area').value;
+  const plantVal = document.getElementById('new_plant_id')?.value || '';
+  const plantId = plantVal ? parseInt(plantVal, 10) : null;
   const role = document.getElementById('new_role').value;
   const password = document.getElementById('new_pass').value;
 
+  if (String(role).toUpperCase() === 'SUPERADMIN' && !KraemAuth.isSuperAdmin()) {
+    return alert('Únicamente SUPERADMIN puede crear cuentas con rol SUPERADMIN.');
+  }
   if (!fullName || !username || !email) return alert('Nombre del personal, usuario y email son obligatorios.');
   if (!password || password.length < 6) return alert('La contraseña debe tener al menos 6 caracteres.');
 
-  const { error } = await client.rpc('admin_create_kraem_user', {
+  const { data: newUid, error } = await client.rpc('admin_create_kraem_user', {
     p_email: email,
     p_password: password,
     p_full_name: fullName,
@@ -1417,10 +1438,15 @@ async function crearNuevoUsuario() {
     return alert('Error creando usuario: ' + error.message);
   }
 
+  if (plantId && newUid) {
+    await client.from('user_profiles').update({ plant_id: plantId }).eq('user_id', newUid);
+  }
+
   document.getElementById('new_empleado_id').value = '';
   document.getElementById('new_full_name').value = '';
   document.getElementById('new_full_name').readOnly = false;
   document.getElementById('new_area').disabled = false;
+  if (document.getElementById('new_plant_id')) document.getElementById('new_plant_id').value = '';
   document.getElementById('new_username').value = '';
   document.getElementById('new_username').dataset.auto = '';
   document.getElementById('new_email').value = '';
@@ -1439,7 +1465,11 @@ function toggleRowPass(uid, btn) {
 }
 
 function openPassModal(uid, label) {
-  if (!window.KraemAuth || !KraemAuth.isStrictAdmin()) return alert('Solo ADMIN puede cambiar contraseñas.');
+  if (!window.KraemAuth || !KraemAuth.isStrictAdmin()) return alert('Solo ADMIN o SUPERADMIN puede cambiar contraseñas.');
+  const target = cachedUsers.find(u => String(u.user_id) === String(uid));
+  if (target && String(target.role || '').toUpperCase() === 'SUPERADMIN' && !KraemAuth.isSuperAdmin()) {
+    return alert('Únicamente SUPERADMIN puede cambiar la contraseña de un SUPERADMIN.');
+  }
   resetTargetUid = uid;
   document.getElementById('passModalUser').textContent = `Usuario: ${label}`;
   document.getElementById('resetPassInput').value = '';
@@ -1489,10 +1519,14 @@ function onChangeUserEmp(uid) {
 
 async function eliminarUsuario(uid, label) {
   if (!window.KraemAuth || !KraemAuth.isStrictAdmin()) {
-    return alert('Solo el rol ADMIN puede eliminar cuentas.');
+    return alert('Solo ADMIN o SUPERADMIN puede eliminar cuentas.');
   }
   if (KraemAuth.user && KraemAuth.user.id === uid) {
     return alert('No puedes eliminar tu propia cuenta activa.');
+  }
+  const target = cachedUsers.find(u => String(u.user_id) === String(uid));
+  if (target && String(target.role || '').toUpperCase() === 'SUPERADMIN') {
+    return alert('Una cuenta SUPERADMIN no se puede eliminar desde aquí.');
   }
   if (!confirm(`¿Eliminar permanentemente la cuenta de "${label}"?\n\nEl usuario perderá acceso inmediato al sistema.`)) return;
   const { error } = await client.rpc('admin_delete_kraem_user', { p_user_id: uid });
@@ -1522,11 +1556,13 @@ function clearUserFilters() {
 
 function renderUsersTable() {
   const strictAdmin = window.KraemAuth ? KraemAuth.isStrictAdmin() : false;
+  const isSA = !!(window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin());
   const myUid = (window.KraemAuth && KraemAuth.user) ? KraemAuth.user.id : null;
   const tbody = document.getElementById('tbodyUsers');
   const countEl = document.getElementById('f_user_count');
   const roles = Object.keys(working.seguridad.role_matrix || {});
-  const colSpan = strictAdmin ? 9 : 8;
+  const plantsList = window.KraemPlant ? window.KraemPlant.getPlants() : [];
+  const colSpan = strictAdmin ? 10 : 9;
 
   const q = (document.getElementById('f_user_search')?.value || '').trim().toLowerCase();
   const fArea = document.getElementById('f_user_area')?.value || '';
@@ -1570,45 +1606,58 @@ function renderUsersTable() {
     const areaOpts = [''].concat(catalogAreas.includes(uarea) || !uarea ? catalogAreas : [uarea, ...catalogAreas]);
     const realPwd = cachedCredsMap[u.user_id] || '';
     const isSelf = myUid && String(myUid) === String(u.user_id);
+    const uRoleUpper = String(u.role || '').toUpperCase();
+    const isTargetSA = uRoleUpper === 'SUPERADMIN';
+    const rowEditable = isEditable && (!isTargetSA || isSA);
     const empOptions = '<option value="">-- Manual --</option>' + catalogEmpleados.map(e =>
       `<option value="${e.id}" ${String(u.empleado_id || '') === String(e.id) ? 'selected' : ''}>${e.nombre_completo}${e.estatus !== 'ACTIVO' ? ' (' + e.estatus + ')' : ''}</option>`
+    ).join('');
+    const plantOpts = '<option value="">Todas (según rol)</option>' + plantsList.map(p =>
+      `<option value="${p.id}" ${String(u.plant_id || '') === String(p.id) ? 'selected' : ''}>${escHtml(p.code || p.nombre)}</option>`
     ).join('');
     return `
     <tr>
       <td>
-        <select id="u_emp_${u.user_id}" onchange="onChangeUserEmp('${u.user_id}')" style="padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);max-width:155px;" ${isEditable ? '' : 'disabled'}>
+        <select id="u_emp_${u.user_id}" onchange="onChangeUserEmp('${u.user_id}')" style="padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);max-width:155px;" ${rowEditable ? '' : 'disabled'}>
           ${empOptions}
         </select>
       </td>
       <td>
-        <input type="text" id="u_name_${u.user_id}" value="${String(effName).replace(/"/g, '&quot;')}" style="padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);width:145px;" ${(isEditable && !linkedEmp) ? '' : (linkedEmp ? 'readonly' : 'disabled')}>
+        <input type="text" id="u_name_${u.user_id}" value="${String(effName).replace(/"/g, '&quot;')}" style="padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);width:145px;" ${(rowEditable && !linkedEmp) ? '' : (linkedEmp ? 'readonly' : 'disabled')}>
         ${upuesto ? `<div style="font-size:0.72rem;color:var(--muted);margin-top:2px;"><i class="fas fa-id-badge"></i> ${upuesto}</div>` : ''}
       </td>
-      <td><input type="text" id="u_user_${u.user_id}" value="${String(uname).replace(/"/g, '&quot;')}" style="padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);width:105px;" ${isEditable ? '' : 'disabled'}></td>
+      <td><input type="text" id="u_user_${u.user_id}" value="${String(uname).replace(/"/g, '&quot;')}" style="padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);width:105px;" ${rowEditable ? '' : 'disabled'}></td>
       <td><b>${u.email}</b></td>
       <td>
-        <select id="u_area_${u.user_id}" style="padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);" ${(isEditable && !linkedEmp) ? '' : 'disabled'}>
+        <select id="u_area_${u.user_id}" style="padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);" ${(rowEditable && !linkedEmp) ? '' : 'disabled'}>
           ${areaOpts.map(a => `<option value="${a}" ${uarea === a ? 'selected' : ''}>${a || '-- Sin área --'}</option>`).join('')}
         </select>
       </td>
       <td>
-        <select id="u_role_${u.user_id}" style="padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);" ${isEditable ? '' : 'disabled'}>
+        <select id="u_plant_${u.user_id}" style="padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);max-width:125px;" ${rowEditable ? '' : 'disabled'}>
+          ${plantOpts}
+        </select>
+      </td>
+      <td>
+        <select id="u_role_${u.user_id}" style="padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);" ${rowEditable ? '' : 'disabled'}>
           ${(() => {
-            const uRoleUpper = String(u.role || '').toUpperCase();
-            const rowRoles = (uRoleUpper && !roles.includes(uRoleUpper)) ? [uRoleUpper, ...roles] : roles;
+            const assignable = roles.filter(r => r !== 'SUPERADMIN' || isSA || uRoleUpper === 'SUPERADMIN');
+            const rowRoles = (uRoleUpper && !assignable.includes(uRoleUpper)) ? [uRoleUpper, ...assignable] : assignable;
             return rowRoles.map(r => `<option value="${r}" ${uRoleUpper === r ? 'selected' : ''}>${r}</option>`).join('');
           })()}
         </select>
       </td>
       ${strictAdmin ? `<td style="white-space:nowrap;">
-        <code id="pwd_txt_${u.user_id}" data-real="${String(realPwd).replace(/"/g, '&quot;')}" data-shown="0">••••••••</code>
-        <button type="button" class="btn" style="padding:3px 7px;font-size:0.75rem;" onclick="toggleRowPass('${u.user_id}', this)" title="Ver / Ocultar"><i class="fas fa-eye"></i></button>
-        <button type="button" class="btn" style="padding:3px 7px;font-size:0.75rem;color:var(--warning);" onclick="openPassModal('${u.user_id}', '${String(u.email).replace(/'/g, '')}')" title="Cambiar Contraseña"><i class="fas fa-key"></i></button>
+        ${(!isTargetSA || isSA) ? `
+          <code id="pwd_txt_${u.user_id}" data-real="${String(realPwd).replace(/"/g, '&quot;')}" data-shown="0">••••••••</code>
+          <button type="button" class="btn" style="padding:3px 7px;font-size:0.75rem;" onclick="toggleRowPass('${u.user_id}', this)" title="Ver / Ocultar"><i class="fas fa-eye"></i></button>
+          <button type="button" class="btn" style="padding:3px 7px;font-size:0.75rem;color:var(--warning);" onclick="openPassModal('${u.user_id}', '${String(u.email).replace(/'/g, '')}')" title="Cambiar Contraseña"><i class="fas fa-key"></i></button>
+        ` : '<span style="color:var(--muted);font-size:0.75rem;"><i class="fas fa-shield-alt"></i> Protegido</span>'}
       </td>` : ''}
-      <td><input type="checkbox" id="u_act_${u.user_id}" ${u.active !== false ? 'checked' : ''} ${isEditable ? '' : 'disabled'}></td>
+      <td><input type="checkbox" id="u_act_${u.user_id}" ${u.active !== false ? 'checked' : ''} ${rowEditable ? '' : 'disabled'}></td>
       <td style="white-space:nowrap;">
-        ${isEditable ? `<button type="button" class="btn btn-primary" style="padding:5px 9px;font-size:0.78rem;" onclick="saveUserRole('${u.user_id}')" title="Guardar cambios"><i class="fas fa-save"></i></button>` : '-'}
-        ${(strictAdmin && !isSelf) ? `<button type="button" class="btn" style="padding:5px 9px;font-size:0.78rem;color:var(--danger);border-color:var(--danger);" onclick="eliminarUsuario('${u.user_id}', '${String(effName || u.email).replace(/'/g, '')}')" title="Eliminar Cuenta"><i class="fas fa-trash-alt"></i></button>` : ''}
+        ${rowEditable ? `<button type="button" class="btn btn-primary" style="padding:5px 9px;font-size:0.78rem;" onclick="saveUserRole('${u.user_id}')" title="Guardar cambios"><i class="fas fa-save"></i></button>` : '<i class="fas fa-lock" style="color:var(--muted)"></i>'}
+        ${(strictAdmin && !isSelf && !isTargetSA) ? `<button type="button" class="btn" style="padding:5px 9px;font-size:0.78rem;color:var(--danger);border-color:var(--danger);" onclick="eliminarUsuario('${u.user_id}', '${String(effName || u.email).replace(/'/g, '')}')" title="Eliminar Cuenta"><i class="fas fa-trash-alt"></i></button>` : ''}
       </td>
     </tr>`;
   }).join('');
@@ -1618,10 +1667,10 @@ async function cargarUsuarios() {
   const strictAdmin = window.KraemAuth ? KraemAuth.isStrictAdmin() : false;
   const thead = document.getElementById('usersThead');
   const tbody = document.getElementById('tbodyUsers');
-  const colSpan = strictAdmin ? 9 : 8;
+  const colSpan = strictAdmin ? 10 : 9;
 
   thead.innerHTML = `<tr>
-    <th>Registro RH</th><th>Personal / Puesto</th><th>Usuario</th><th>Email</th><th>Área</th><th>Permiso (Rol)</th>
+    <th>Registro RH</th><th>Personal / Puesto</th><th>Usuario</th><th>Email</th><th>Área</th><th>Planta</th><th>Permiso (Rol)</th>
     ${strictAdmin ? '<th>Contraseña (ADMIN)</th>' : ''}
     <th>Activo</th><th>Acción</th>
   </tr>`;
@@ -1653,17 +1702,28 @@ async function cargarUsuarios() {
 
 async function saveUserRole(uid) {
   if (!isEditable) return;
+  const isSA = !!(window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin());
+  const currentUser = cachedUsers.find(u => String(u.user_id) === String(uid));
+  if (currentUser && String(currentUser.role || '').toUpperCase() === 'SUPERADMIN' && !isSA) {
+    return alert('Únicamente SUPERADMIN puede modificar una cuenta SUPERADMIN.');
+  }
   const empleado_id = document.getElementById('u_emp_' + uid).value || null;
   const full_name = document.getElementById('u_name_' + uid).value.trim();
   const username = document.getElementById('u_user_' + uid).value.trim();
   const area_nombre = document.getElementById('u_area_' + uid).value || null;
+  const plantVal = document.getElementById('u_plant_' + uid)?.value || '';
+  const plant_id = plantVal ? parseInt(plantVal, 10) : null;
   const role = document.getElementById('u_role_' + uid).value;
+  if (String(role).toUpperCase() === 'SUPERADMIN' && !isSA) {
+    return alert('Únicamente SUPERADMIN puede asignar el rol SUPERADMIN.');
+  }
   const active = document.getElementById('u_act_' + uid).checked;
   const { error } = await client.from('user_profiles').update({
-    empleado_id, full_name, username, area_nombre, role, active, updated_at: new Date().toISOString()
+    empleado_id, full_name, username, area_nombre, plant_id, role, active, updated_at: new Date().toISOString()
   }).eq('user_id', uid);
   if (error) return alert('Error actualizando usuario: ' + error.message);
   toast('Perfil de usuario actualizado');
+  await cargarUsuarios();
 }
 
 function updateSyncStatus() {
@@ -1709,59 +1769,10 @@ function importBackup(ev) {
 }
 
 const SQL_TEXT = `-- Ejecuta el archivo completo configuracion_sistema.sql en Supabase -> SQL Editor
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-
-CREATE TABLE IF NOT EXISTS public.system_settings (
-  key TEXT PRIMARY KEY,
-  category TEXT NOT NULL DEFAULT 'general',
-  value JSONB NOT NULL DEFAULT '{}'::jsonb,
-  updated_by TEXT,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-ALTER TABLE public.system_settings ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "system_settings_read_auth" ON public.system_settings;
-CREATE POLICY "system_settings_read_auth" ON public.system_settings FOR SELECT TO authenticated USING (true);
-DROP POLICY IF EXISTS "system_settings_write_auth" ON public.system_settings;
-CREATE POLICY "system_settings_write_auth" ON public.system_settings FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
-CREATE TABLE IF NOT EXISTS public.user_profiles (
-  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  email TEXT UNIQUE NOT NULL,
-  full_name TEXT,
-  username TEXT,
-  area_nombre TEXT,
-  empleado_id UUID DEFAULT NULL,
-  role TEXT NOT NULL DEFAULT 'OPERADOR',
-  permissions JSONB DEFAULT NULL,
-  active BOOLEAN NOT NULL DEFAULT true,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS username TEXT;
-ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS area_nombre TEXT;
-ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "user_profiles_read_auth" ON public.user_profiles;
-CREATE POLICY "user_profiles_read_auth" ON public.user_profiles FOR SELECT TO authenticated USING (true);
-DROP POLICY IF EXISTS "user_profiles_write_auth" ON public.user_profiles;
-CREATE POLICY "user_profiles_write_auth" ON public.user_profiles FOR ALL TO authenticated USING (true) WITH CHECK (true);
-
-CREATE TABLE IF NOT EXISTS public.admin_user_credentials (
-  user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-  password_display TEXT NOT NULL,
-  updated_by TEXT,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-ALTER TABLE public.admin_user_credentials ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "admin_creds_strict_admin" ON public.admin_user_credentials;
-CREATE POLICY "admin_creds_strict_admin" ON public.admin_user_credentials FOR ALL TO authenticated
-USING (EXISTS (SELECT 1 FROM public.user_profiles up WHERE up.user_id = auth.uid() AND upper(up.role) = 'ADMIN'))
-WITH CHECK (EXISTS (SELECT 1 FROM public.user_profiles up WHERE up.user_id = auth.uid() AND upper(up.role) = 'ADMIN'));
-
-INSERT INTO public.user_profiles (user_id, email, full_name, username, role, active)
-SELECT id, email, COALESCE(raw_user_meta_data->>'full_name', split_part(email, '@', 1)), split_part(email, '@', 1), 'ADMIN', true
-FROM auth.users ON CONFLICT (user_id) DO NOTHING;
-
--- Además incluye las funciones RPC admin_create_kraem_user y admin_reset_kraem_password incluidas en configuracion_sistema.sql`;
+-- Incluye: public.plantas (solo SUPERADMIN puede crear/editar/eliminar),
+-- areas_generales.planta_id, user_profiles.plant_id, funciones is_superadmin()/is_admin_or_superadmin()/is_high_rank(),
+-- políticas RLS estrictas en system_settings, user_profiles, plantas, admin_user_credentials
+-- y RPCs admin_create_kraem_user / admin_reset_kraem_password / admin_delete_kraem_user.`;
 
 function openSqlModal() {
   document.getElementById('sqlPreview').textContent = SQL_TEXT;

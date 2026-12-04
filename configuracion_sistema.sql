@@ -1,11 +1,33 @@
 -- ============================================================================
--- KRAEM MRP - Configuración Centralizada del Sistema, Perfiles y Gestión Admin
--- Ejecutar este script una vez en Supabase -> SQL Editor
+-- KRAEM MRP - Configuración Centralizada del Sistema, Multi-Planta, SUPERADMIN y RLS
+-- Ejecutar este script en Supabase -> SQL Editor
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
--- 1. Tabla de Parámetros Globales del Sistema (Editables desde configuracion_sistema.html)
+-- 1. Tabla Maestra de Plantas / Sedes Industriales (Creación/Edición SOLO SUPERADMIN)
+CREATE TABLE IF NOT EXISTS public.plantas (
+    id SERIAL PRIMARY KEY,
+    code TEXT UNIQUE NOT NULL,
+    nombre TEXT NOT NULL,
+    ciudad TEXT DEFAULT '',
+    direccion TEXT DEFAULT '',
+    active BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO public.plantas (id, code, nombre, ciudad, direccion, active)
+VALUES (1, 'PL-MTY', 'Planta Monterrey (Matriz)', 'Monterrey, N.L.', 'Parque Industrial Apodaca', true)
+ON CONFLICT (id) DO NOTHING;
+
+SELECT setval(
+    pg_get_serial_sequence('public.plantas', 'id'),
+    COALESCE((SELECT MAX(id) FROM public.plantas), 1),
+    true
+);
+
+-- 2. Tabla de Parámetros Globales del Sistema (Editables desde configuracion_sistema.html)
 CREATE TABLE IF NOT EXISTS public.system_settings (
     key TEXT PRIMARY KEY,
     category TEXT NOT NULL DEFAULT 'general',
@@ -13,6 +35,116 @@ CREATE TABLE IF NOT EXISTS public.system_settings (
     updated_by TEXT,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- 3. Tabla de Perfiles y Permisos por Usuario (Sincronizada con KraemAuth en config.js)
+CREATE TABLE IF NOT EXISTS public.user_profiles (
+    user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+    email TEXT UNIQUE NOT NULL,
+    full_name TEXT,
+    username TEXT,
+    area_nombre TEXT,
+    empleado_id UUID DEFAULT NULL,
+    plant_id INTEGER DEFAULT NULL REFERENCES public.plantas(id),
+    role TEXT NOT NULL DEFAULT 'OPERADOR',
+    permissions JSONB DEFAULT NULL,
+    active BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS username TEXT;
+ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS area_nombre TEXT;
+ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS empleado_id UUID DEFAULT NULL;
+ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS plant_id INTEGER DEFAULT NULL REFERENCES public.plantas(id);
+
+-- 4. Bóveda de Credenciales SOLO visible/editable por ADMIN / SUPERADMIN
+CREATE TABLE IF NOT EXISTS public.admin_user_credentials (
+    user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+    password_display TEXT NOT NULL,
+    updated_by TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- 5. Funciones Helper de Autorización
+CREATE OR REPLACE FUNCTION public.is_superadmin()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.user_profiles
+        WHERE user_id = auth.uid()
+          AND active = true
+          AND upper(role) = 'SUPERADMIN'
+    );
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_admin_or_superadmin()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.user_profiles
+        WHERE user_id = auth.uid()
+          AND active = true
+          AND upper(role) IN ('ADMIN', 'SUPERADMIN')
+    );
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_high_rank()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM public.user_profiles
+        WHERE user_id = auth.uid()
+          AND active = true
+          AND upper(role) IN ('ADMIN', 'SUPERADMIN', 'GERENCIA')
+    );
+$$;
+
+REVOKE ALL ON FUNCTION public.is_superadmin() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.is_admin_or_superadmin() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.is_high_rank() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_superadmin() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_admin_or_superadmin() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_high_rank() TO authenticated;
+
+-- 6. Políticas RLS Estrictas de Gobernanza
+ALTER TABLE public.plantas ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "plantas_select_auth" ON public.plantas;
+CREATE POLICY "plantas_select_auth"
+ON public.plantas FOR SELECT
+TO authenticated
+USING (true);
+
+DROP POLICY IF EXISTS "plantas_insert_superadmin" ON public.plantas;
+CREATE POLICY "plantas_insert_superadmin"
+ON public.plantas FOR INSERT
+TO authenticated
+WITH CHECK (public.is_superadmin());
+
+DROP POLICY IF EXISTS "plantas_update_superadmin" ON public.plantas;
+CREATE POLICY "plantas_update_superadmin"
+ON public.plantas FOR UPDATE
+TO authenticated
+USING (public.is_superadmin())
+WITH CHECK (public.is_superadmin());
+
+DROP POLICY IF EXISTS "plantas_delete_superadmin" ON public.plantas;
+CREATE POLICY "plantas_delete_superadmin"
+ON public.plantas FOR DELETE
+TO authenticated
+USING (public.is_superadmin());
 
 ALTER TABLE public.system_settings ENABLE ROW LEVEL SECURITY;
 
@@ -26,27 +158,8 @@ DROP POLICY IF EXISTS "system_settings_write_auth" ON public.system_settings;
 CREATE POLICY "system_settings_write_auth"
 ON public.system_settings FOR ALL
 TO authenticated
-USING (true)
-WITH CHECK (true);
-
--- 2. Tabla de Perfiles y Permisos por Usuario (Sincronizada con KraemAuth en config.js)
-CREATE TABLE IF NOT EXISTS public.user_profiles (
-    user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-    email TEXT UNIQUE NOT NULL,
-    full_name TEXT,
-    username TEXT,
-    area_nombre TEXT,
-    empleado_id UUID DEFAULT NULL,
-    role TEXT NOT NULL DEFAULT 'OPERADOR',
-    permissions JSONB DEFAULT NULL,
-    active BOOLEAN NOT NULL DEFAULT true,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS username TEXT;
-ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS area_nombre TEXT;
-ALTER TABLE public.user_profiles ADD COLUMN IF NOT EXISTS empleado_id UUID DEFAULT NULL;
+USING (public.is_high_rank())
+WITH CHECK (public.is_high_rank());
 
 ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;
 
@@ -60,15 +173,13 @@ DROP POLICY IF EXISTS "user_profiles_write_auth" ON public.user_profiles;
 CREATE POLICY "user_profiles_write_auth"
 ON public.user_profiles FOR ALL
 TO authenticated
-USING (true)
-WITH CHECK (true);
-
--- 3. Bóveda de Credenciales SOLO visible/editable por ADMIN estricto (ni GERENCIA ni otros roles)
-CREATE TABLE IF NOT EXISTS public.admin_user_credentials (
-    user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
-    password_display TEXT NOT NULL,
-    updated_by TEXT,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+USING (
+    public.is_admin_or_superadmin()
+    AND (upper(role) <> 'SUPERADMIN' OR public.is_superadmin())
+)
+WITH CHECK (
+    public.is_admin_or_superadmin()
+    AND (upper(role) <> 'SUPERADMIN' OR public.is_superadmin())
 );
 
 ALTER TABLE public.admin_user_credentials ENABLE ROW LEVEL SECURITY;
@@ -78,50 +189,58 @@ CREATE POLICY "admin_creds_strict_admin"
 ON public.admin_user_credentials FOR ALL
 TO authenticated
 USING (
-    EXISTS (
-        SELECT 1 FROM public.user_profiles up
-        WHERE up.user_id = auth.uid() AND upper(up.role) = 'ADMIN'
+    public.is_admin_or_superadmin()
+    AND (
+        public.is_superadmin()
+        OR NOT EXISTS (
+            SELECT 1 FROM public.user_profiles up
+            WHERE up.user_id = admin_user_credentials.user_id
+              AND upper(up.role) = 'SUPERADMIN'
+        )
     )
 )
 WITH CHECK (
-    EXISTS (
-        SELECT 1 FROM public.user_profiles up
-        WHERE up.user_id = auth.uid() AND upper(up.role) = 'ADMIN'
+    public.is_admin_or_superadmin()
+    AND (
+        public.is_superadmin()
+        OR NOT EXISTS (
+            SELECT 1 FROM public.user_profiles up
+            WHERE up.user_id = admin_user_credentials.user_id
+              AND upper(up.role) = 'SUPERADMIN'
+        )
     )
 );
 
--- Trigger automático para nuevos usuarios creados directamente en Supabase Auth
+-- 7. Trigger automático para nuevos usuarios creados directamente en Supabase Auth
 CREATE OR REPLACE FUNCTION public.handle_new_kraem_user()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
 BEGIN
-    INSERT INTO public.user_profiles (user_id, email, full_name, username, area_nombre, role, active)
+    INSERT INTO public.user_profiles (user_id, email, full_name, username, area_nombre, role, plant_id, active)
     VALUES (
         NEW.id,
         NEW.email,
         COALESCE(NEW.raw_user_meta_data->>'full_name', split_part(NEW.email, '@', 1)),
         COALESCE(NEW.raw_user_meta_data->>'username', split_part(NEW.email, '@', 1)),
         NEW.raw_user_meta_data->>'area_nombre',
-        COALESCE(NEW.raw_user_meta_data->>'role', 'ADMIN'),
+        COALESCE(NULLIF(upper(NEW.raw_user_meta_data->>'role'), ''), 'OPERADOR'),
+        NULLIF(NEW.raw_user_meta_data->>'plant_id', '')::INTEGER,
         true
     )
     ON CONFLICT (user_id) DO NOTHING;
     RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
 
 DROP TRIGGER IF EXISTS on_auth_user_created_kraem ON auth.users;
 CREATE TRIGGER on_auth_user_created_kraem
 AFTER INSERT ON auth.users
 FOR EACH ROW EXECUTE FUNCTION public.handle_new_kraem_user();
 
--- Seed inicial para usuarios ya existentes en auth.users
-INSERT INTO public.user_profiles (user_id, email, full_name, username, role, active)
-SELECT id, email, COALESCE(raw_user_meta_data->>'full_name', split_part(email, '@', 1)), split_part(email, '@', 1), 'ADMIN', true
-FROM auth.users
-ON CONFLICT (user_id) DO NOTHING;
-
--- 4. RPC: Crear nuevo usuario en auth.users + perfil + bóveda (SOLO ADMIN)
-DROP FUNCTION IF EXISTS public.admin_create_kraem_user(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT);
+-- 8. RPC: Crear nuevo usuario en auth.users + perfil + bóveda (ADMIN / SUPERADMIN)
 CREATE OR REPLACE FUNCTION public.admin_create_kraem_user(
     p_email TEXT,
     p_password TEXT,
@@ -142,12 +261,14 @@ DECLARE
     v_caller_email TEXT;
     v_full_name TEXT := p_full_name;
     v_area_nombre TEXT := p_area_nombre;
+    v_role TEXT := COALESCE(NULLIF(upper(trim(p_role)), ''), 'OPERADOR');
 BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM public.user_profiles
-        WHERE user_id = auth.uid() AND upper(role) = 'ADMIN'
-    ) THEN
-        RAISE EXCEPTION 'Acceso denegado: únicamente ADMIN puede crear usuarios.';
+    IF NOT public.is_admin_or_superadmin() THEN
+        RAISE EXCEPTION 'Acceso denegado: únicamente ADMIN o SUPERADMIN puede crear usuarios.';
+    END IF;
+
+    IF v_role = 'SUPERADMIN' AND NOT public.is_superadmin() THEN
+        RAISE EXCEPTION 'Acceso denegado: únicamente SUPERADMIN puede crear cuentas SUPERADMIN.';
     END IF;
 
     IF v_email = '' OR length(coalesce(p_password, '')) < 6 THEN
@@ -184,7 +305,7 @@ BEGIN
         crypt(p_password, gen_salt('bf')),
         now(),
         '{"provider":"email","providers":["email"]}'::jsonb,
-        jsonb_build_object('full_name', v_full_name, 'username', p_username, 'area_nombre', v_area_nombre, 'role', upper(p_role), 'empleado_id', p_empleado_id),
+        jsonb_build_object('full_name', v_full_name, 'username', p_username, 'area_nombre', v_area_nombre, 'role', v_role, 'empleado_id', p_empleado_id),
         now(), now(), '', '', '', ''
     );
 
@@ -200,7 +321,7 @@ BEGIN
     );
 
     INSERT INTO public.user_profiles (user_id, email, full_name, username, area_nombre, empleado_id, role, active)
-    VALUES (v_uid, v_email, v_full_name, p_username, v_area_nombre, p_empleado_id, upper(p_role), true)
+    VALUES (v_uid, v_email, v_full_name, p_username, v_area_nombre, p_empleado_id, v_role, true)
     ON CONFLICT (user_id) DO UPDATE SET
         full_name = EXCLUDED.full_name,
         username = EXCLUDED.username,
@@ -220,7 +341,7 @@ BEGIN
 END;
 $$;
 
--- 5. RPC: Cambiar contraseña de cualquier usuario (SOLO ADMIN)
+-- 9. RPC: Cambiar contraseña de cualquier usuario (ADMIN / SUPERADMIN)
 CREATE OR REPLACE FUNCTION public.admin_reset_kraem_password(
     p_user_id UUID,
     p_new_password TEXT
@@ -232,12 +353,15 @@ SET search_path = public, auth, extensions
 AS $$
 DECLARE
     v_caller_email TEXT;
+    v_target_role TEXT;
 BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM public.user_profiles
-        WHERE user_id = auth.uid() AND upper(role) = 'ADMIN'
-    ) THEN
-        RAISE EXCEPTION 'Acceso denegado: únicamente ADMIN puede cambiar contraseñas.';
+    IF NOT public.is_admin_or_superadmin() THEN
+        RAISE EXCEPTION 'Acceso denegado: únicamente ADMIN o SUPERADMIN puede cambiar contraseñas.';
+    END IF;
+
+    SELECT upper(role) INTO v_target_role FROM public.user_profiles WHERE user_id = p_user_id;
+    IF v_target_role = 'SUPERADMIN' AND NOT public.is_superadmin() THEN
+        RAISE EXCEPTION 'Acceso denegado: únicamente SUPERADMIN puede cambiar la contraseña de un SUPERADMIN.';
     END IF;
 
     IF length(coalesce(p_new_password, '')) < 6 THEN
@@ -266,7 +390,7 @@ BEGIN
 END;
 $$;
 
--- 6. RPC: Eliminar cuenta de usuario por completo (SOLO ADMIN)
+-- 10. RPC: Eliminar cuenta de usuario por completo (ADMIN / SUPERADMIN, protege SUPERADMIN)
 CREATE OR REPLACE FUNCTION public.admin_delete_kraem_user(
     p_user_id UUID
 )
@@ -275,16 +399,20 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, auth, extensions
 AS $$
+DECLARE
+    v_target_role TEXT;
 BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM public.user_profiles
-        WHERE user_id = auth.uid() AND upper(role) = 'ADMIN'
-    ) THEN
-        RAISE EXCEPTION 'Acceso denegado: únicamente ADMIN puede eliminar cuentas.';
+    IF NOT public.is_admin_or_superadmin() THEN
+        RAISE EXCEPTION 'Acceso denegado: únicamente ADMIN o SUPERADMIN puede eliminar cuentas.';
     END IF;
 
     IF p_user_id = auth.uid() THEN
         RAISE EXCEPTION 'No puedes eliminar tu propia cuenta activa.';
+    END IF;
+
+    SELECT upper(role) INTO v_target_role FROM public.user_profiles WHERE user_id = p_user_id;
+    IF v_target_role = 'SUPERADMIN' THEN
+        RAISE EXCEPTION 'No se puede eliminar una cuenta SUPERADMIN.';
     END IF;
 
     DELETE FROM public.admin_user_credentials WHERE user_id = p_user_id;
@@ -300,9 +428,13 @@ BEGIN
 END;
 $$;
 
--- 7. Trigger automático: si cambia nombre o área en rh_empleados, sincroniza user_profiles
+-- 11. Trigger automático: si cambia nombre o área en rh_empleados, sincroniza user_profiles
 CREATE OR REPLACE FUNCTION public.sync_user_profile_from_empleado()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
 DECLARE
     v_area_nombre TEXT;
 BEGIN
@@ -314,7 +446,7 @@ BEGIN
     WHERE empleado_id = NEW.id;
     RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
 
 DO $$
 BEGIN
@@ -326,6 +458,11 @@ BEGIN
     END IF;
 END $$;
 
+REVOKE ALL ON FUNCTION public.handle_new_kraem_user() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.sync_user_profile_from_empleado() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.admin_create_kraem_user(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.admin_reset_kraem_password(UUID, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.admin_delete_kraem_user(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_create_kraem_user(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_reset_kraem_password(UUID, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_delete_kraem_user(UUID) TO authenticated;

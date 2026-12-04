@@ -329,7 +329,7 @@ tr:hover td {
     </div>
 
     <div style="display:flex; gap:10px; align-items:center;">
-      <button class="btn btn-primary" onclick="abrirModalNuevaPlanta()">
+      <button class="btn btn-primary" id="btnNuevaPlanta" style="display:none;" onclick="abrirModalNuevaPlanta()">
         <i class="fas fa-plus"></i> Nueva Planta
       </button>
       <button class="btn" onclick="exportarExcel()"><i class="fas fa-file-excel"></i> Exportar</button>
@@ -365,7 +365,7 @@ tr:hover td {
       <i class="fas fa-search" style="color:var(--text-muted); font-size:0.8rem;"></i>
       <input type="text" id="filtroPlantas" placeholder="Buscar por código, nombre o ciudad..." onkeyup="filtrarTablaPlantas(this.value)">
     </div>
-    <div style="font-size:0.82rem; color:var(--text-muted);">
+    <div id="plantScopeNotice" style="font-size:0.82rem; color:var(--text-muted);">
       <i class="fas fa-shield-halved" style="color:#60a5fa; margin-right:4px;"></i>
       <span>Aislamiento multi-planta estricto: Las áreas y ubicaciones no se mezclan entre plantas.</span>
     </div>
@@ -440,14 +440,35 @@ tr:hover td {
 <script>
 let plantasData = [];
 
-function cargarTablaPlantas() {
+function esSuperAdmin() {
+  return !!(window.KraemAuth && typeof window.KraemAuth.isSuperAdmin === 'function' && window.KraemAuth.isSuperAdmin());
+}
+
+function actualizarControlesSuperAdmin() {
+  const isSA = esSuperAdmin();
+  const btnNew = document.getElementById('btnNuevaPlanta');
+  if (btnNew) btnNew.style.display = isSA ? 'inline-flex' : 'none';
+
+  const notice = document.getElementById('plantScopeNotice');
+  if (notice) {
+    notice.innerHTML = isSA
+      ? '<i class="fas fa-crown" style="color:#f59e0b; margin-right:4px;"></i><span>Modo SUPERADMIN: Autorizado para crear, editar o dar de baja sedes en Supabase.</span>'
+      : '<i class="fas fa-lock" style="color:#94a3b8; margin-right:4px;"></i><span>Modo consulta: únicamente el SUPERADMIN puede agregar, editar o eliminar sedes contratadas.</span>';
+  }
+}
+
+async function cargarTablaPlantas() {
+  actualizarControlesSuperAdmin();
+  if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+    await KraemPlant.loadFromSupabase(true);
+  }
   plantasData = KraemPlant.getPlants();
   const activePlant = KraemPlant.getActivePlant();
   const tbody = document.getElementById('tablaPlantasBody');
-  
-  // Actualizar KPIs
+  const isSA = esSuperAdmin();
+
   document.getElementById('kpiTotalPlantas').textContent = plantasData.length;
-  document.getElementById('kpiPlantasActivas').textContent = plantasData.filter(p => p.active).length;
+  document.getElementById('kpiPlantasActivas').textContent = plantasData.filter(p => p.active !== false).length;
   document.getElementById('kpiPlantaActivaTxt').textContent = activePlant.nombre;
 
   if (!plantasData || plantasData.length === 0) {
@@ -455,21 +476,24 @@ function cargarTablaPlantas() {
     return;
   }
 
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
   tbody.innerHTML = plantasData.map(p => {
     const isCurrent = p.id === activePlant.id;
+    const isActive = p.active !== false;
     return `
       <tr>
         <td style="font-weight:700; color:var(--text-muted);">${p.id}</td>
-        <td><span class="plant-code-badge">${p.code || 'PL-0' + p.id}</span></td>
+        <td><span class="plant-code-badge">${esc(p.code || 'PL-0' + p.id)}</span></td>
         <td>
-          <strong style="color:var(--text); font-size:0.92rem;">${p.nombre}</strong>
+          <strong style="color:var(--text); font-size:0.92rem;">${esc(p.nombre)}</strong>
           ${isCurrent ? '<span class="active-plant-tag" style="margin-left:8px;"><span class="live-dot"></span> EN USO</span>' : ''}
         </td>
-        <td><i class="fas fa-location-dot" style="color:#60a5fa; margin-right:5px; font-size:0.8rem;"></i> ${p.ciudad || 'No especificada'}</td>
-        <td style="color:var(--text-muted); font-size:0.82rem;">${p.direccion || '-'}</td>
+        <td><i class="fas fa-location-dot" style="color:#60a5fa; margin-right:5px; font-size:0.8rem;"></i> ${esc(p.ciudad || 'No especificada')}</td>
+        <td style="color:var(--text-muted); font-size:0.82rem;">${esc(p.direccion || '-')}</td>
         <td>
-          <span class="status-badge ${p.active ? 'status-active' : 'status-inactive'}">
-            ${p.active ? 'ACTIVO' : 'INACTIVO'}
+          <span class="status-badge ${isActive ? 'status-active' : 'status-inactive'}">
+            ${isActive ? 'ACTIVO' : 'INACTIVO'}
           </span>
         </td>
         <td style="text-align:center;">
@@ -482,15 +506,17 @@ function cargarTablaPlantas() {
           `}
         </td>
         <td style="text-align:center;">
-          <div style="display:inline-flex; gap:6px;">
-            <button class="btn btn-sm" onclick="editarPlanta(${p.id})" title="Editar Planta"><i class="fas fa-edit"></i></button>
-            <button class="btn btn-sm" onclick="toggleEstatusPlanta(${p.id})" title="Alternar Activo/Inactivo" style="color:${p.active ? '#ef4444' : '#10b981'};">
-              <i class="fas fa-power-off"></i>
-            </button>
-            <button class="btn btn-sm" onclick="confirmarEliminarPlanta(${p.id})" title="Eliminar Planta Definitivamente" style="color:#ef4444; border-color:rgba(239,68,68,0.3);">
-              <i class="fas fa-trash"></i>
-            </button>
-          </div>
+          ${isSA ? `
+            <div style="display:inline-flex; gap:6px;">
+              <button class="btn btn-sm" onclick="editarPlanta(${p.id})" title="Editar Planta"><i class="fas fa-edit"></i></button>
+              <button class="btn btn-sm" onclick="toggleEstatusPlanta(${p.id})" title="Alternar Activo/Inactivo" style="color:${isActive ? '#ef4444' : '#10b981'};">
+                <i class="fas fa-power-off"></i>
+              </button>
+              <button class="btn btn-sm" onclick="confirmarEliminarPlanta(${p.id})" title="Eliminar Planta Definitivamente" style="color:#ef4444; border-color:rgba(239,68,68,0.3);">
+                <i class="fas fa-trash"></i>
+              </button>
+            </div>
+          ` : `<span style="color:var(--text-muted); font-size:0.76rem;"><i class="fas fa-lock"></i> Solo SuperAdmin</span>`}
         </td>
       </tr>
     `;
@@ -510,13 +536,15 @@ function seleccionarPlanta(id) {
   const success = KraemPlant.setActivePlant(id);
   if (success) {
     cargarTablaPlantas();
-    // Mensaje visual suave
     const active = KraemPlant.getActivePlant();
     alert('Has cambiado a: ' + active.nombre + '\n\nLas áreas, prensas y almacenes ahora se filtran automáticamente bajo esta sede.');
   }
 }
 
 function abrirModalNuevaPlanta() {
+  if (!esSuperAdmin()) {
+    return alert('Acceso denegado: únicamente el SUPERADMIN puede dar de alta nuevas plantas.');
+  }
   document.getElementById('editPlantId').value = '';
   document.getElementById('modalPlantaTitle').textContent = 'Nueva Planta Industrial';
   document.getElementById('inPlantCode').value = '';
@@ -528,6 +556,9 @@ function abrirModalNuevaPlanta() {
 }
 
 function editarPlanta(id) {
+  if (!esSuperAdmin()) {
+    return alert('Acceso denegado: únicamente el SUPERADMIN puede editar plantas.');
+  }
   const plant = plantasData.find(p => p.id === id);
   if (!plant) return;
   document.getElementById('editPlantId').value = plant.id;
@@ -536,7 +567,7 @@ function editarPlanta(id) {
   document.getElementById('inPlantName').value = plant.nombre || '';
   document.getElementById('inPlantCity').value = plant.ciudad || '';
   document.getElementById('inPlantAddress').value = plant.direccion || '';
-  document.getElementById('inPlantActive').value = plant.active ? 'true' : 'false';
+  document.getElementById('inPlantActive').value = plant.active !== false ? 'true' : 'false';
   document.getElementById('modalPlantaBackdrop').classList.add('open');
 }
 
@@ -544,7 +575,10 @@ function cerrarModalPlanta() {
   document.getElementById('modalPlantaBackdrop').classList.remove('open');
 }
 
-function guardarPlanta() {
+async function guardarPlanta() {
+  if (!esSuperAdmin()) {
+    return alert('Acceso denegado: únicamente el SUPERADMIN puede guardar cambios de plantas.');
+  }
   const idStr = document.getElementById('editPlantId').value;
   const code = document.getElementById('inPlantCode').value.trim().toUpperCase();
   const nombre = document.getElementById('inPlantName').value.trim();
@@ -557,53 +591,57 @@ function guardarPlanta() {
     return;
   }
 
-  let list = KraemPlant.getPlants();
-  if (idStr) {
-    // Editar
-    const id = parseInt(idStr, 10);
-    list = list.map(p => p.id === id ? { ...p, code, nombre, ciudad, direccion, active } : p);
-  } else {
-    // Nueva
-    const nextId = list.reduce((max, p) => p.id > max ? p.id : max, 0) + 1;
-    list.push({ id: nextId, code, nombre, ciudad, direccion, active });
-  }
+  const payload = { code, nombre, ciudad, direccion, active };
+  const res = idStr
+    ? await KraemPlant.updatePlant(parseInt(idStr, 10), payload)
+    : await KraemPlant.createPlant(payload);
 
-  KraemPlant.savePlants(list);
-  cerrarModalPlanta();
-  cargarTablaPlantas();
-}
-
-function toggleEstatusPlanta(id) {
-  let list = KraemPlant.getPlants();
-  const target = list.find(p => p.id === id);
-  if (!target) return;
-  if (target.id === KraemPlant.getActivePlant().id && target.active) {
-    alert('No puedes desactivar la planta que tienes actualmente en uso. Cambia de planta primero.');
+  if (!res.ok) {
+    alert('Error al guardar planta en Supabase: ' + res.error);
     return;
   }
-  target.active = !target.active;
-  KraemPlant.savePlants(list);
-  cargarTablaPlantas();
+  cerrarModalPlanta();
+  await cargarTablaPlantas();
 }
 
-function confirmarEliminarPlanta(id) {
+async function toggleEstatusPlanta(id) {
+  if (!esSuperAdmin()) {
+    return alert('Acceso denegado: únicamente el SUPERADMIN puede cambiar el estatus de una planta.');
+  }
+  const target = plantasData.find(p => p.id === id);
+  if (!target) return;
+  const nextActive = !(target.active !== false);
+  const res = await KraemPlant.togglePlantActive(id, nextActive);
+  if (!res.ok) {
+    alert(res.error);
+    return;
+  }
+  await cargarTablaPlantas();
+}
+
+async function confirmarEliminarPlanta(id) {
+  if (!esSuperAdmin()) {
+    return alert('Acceso denegado: únicamente el SUPERADMIN puede eliminar plantas.');
+  }
   const plant = plantasData.find(p => p.id === id);
   if (!plant) return;
   if (!confirm(`¿Estás seguro de que deseas eliminar permanentemente la sede "${plant.nombre}" (${plant.code})?\n\nEsta acción actualizará de inmediato todos los selectores y filtros del sistema.`)) {
     return;
   }
-  const deleted = KraemPlant.deletePlant(id);
-  if (deleted) {
-    cargarTablaPlantas();
-    alert(`Planta "${plant.nombre}" eliminada correctamente.`);
+  const res = await KraemPlant.deletePlant(id);
+  if (!res.ok) {
+    alert(res.error);
+    return;
   }
+  await cargarTablaPlantas();
+  alert(`Planta "${plant.nombre}" eliminada correctamente.`);
 }
 
 function exportarExcel() {
   const data = KraemPlant.getPlants();
   let csv = 'ID,Codigo,Nombre,Ciudad,Direccion,Estatus\n';
   data.forEach(p => {
-    csv += `"${p.id}","${p.code}","${p.nombre}","${p.ciudad}","${p.direccion}","${p.active ? 'ACTIVO' : 'INACTIVO'}"\n`;
+    csv += `"${p.id}","${p.code}","${p.nombre}","${p.ciudad || ''}","${p.direccion || ''}","${p.active !== false ? 'ACTIVO' : 'INACTIVO'}"\n`;
   });
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
@@ -613,21 +651,12 @@ function exportarExcel() {
   a.click();
 }
 
-function toggleTheme() {
-  const current = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-  document.documentElement.setAttribute('data-theme', current);
-  localStorage.setItem('theme', current);
-  const icon = document.getElementById('themeIcon');
-  if (icon) icon.className = current === 'light' ? 'fas fa-sun' : 'fas fa-moon';
-}
-
 document.addEventListener('DOMContentLoaded', () => {
-  const savedTheme = localStorage.getItem('theme') || 'dark';
-  document.documentElement.setAttribute('data-theme', savedTheme);
-  const icon = document.getElementById('themeIcon');
-  if (icon) icon.className = savedTheme === 'light' ? 'fas fa-sun' : 'fas fa-moon';
-
-  cargarTablaPlantas();
+  if (window.KraemAuth && window.KraemAuth.ready) {
+    cargarTablaPlantas();
+  }
+  document.addEventListener('kraem:authready', cargarTablaPlantas);
+  document.addEventListener('kraem:plantchange', cargarTablaPlantas);
 });
 </script>
 

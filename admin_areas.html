@@ -227,10 +227,16 @@ tr:hover{
 
         </div>
 
-        <button class="btn btn-primary" onclick="guardarArea()">
-            <i class="fas fa-save"></i>
-            Guardar Área
-        </button>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button class="btn btn-primary" onclick="guardarArea()">
+                <i class="fas fa-save"></i>
+                Guardar Área
+            </button>
+            <button type="button" id="btnCancelEdit" class="btn btn-back" style="display:none;" onclick="limpiar()">
+                <i class="fas fa-times"></i>
+                Cancelar Edición
+            </button>
+        </div>
 
     </div>
 
@@ -325,14 +331,22 @@ async function load(){
             .select(`
                 *,
                 areas_generales (
-                    nombre
+                    id,
+                    nombre,
+                    planta_id
                 )
             `)
             .order('area_code');
 
         if(error) throw error;
 
-        areasCache = data || [];
+        const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
+        areasCache = (data || []).filter(a => {
+            const pid = (a.areas_generales && a.areas_generales.planta_id != null)
+                ? parseInt(a.areas_generales.planta_id, 10)
+                : 1;
+            return pid === activePlantId;
+        });
         if(areasCache.length === 0){
 
             body.innerHTML = `
@@ -418,6 +432,9 @@ function editar(id){
     document.getElementById('area_name').value =
         a.area_name || '';
 
+    const cancelBtn = document.getElementById('btnCancelEdit');
+    if (cancelBtn) cancelBtn.style.display = 'inline-flex';
+
     window.scrollTo({
         top:0,
         behavior:'smooth'
@@ -490,12 +507,17 @@ async function guardarArea(){
 }
 async function toggle(id,state){
 
-    await client
+    const { error } = await client
         .from('areas')
         .update({
             active: !state
         })
         .eq('id',id);
+
+    if (error) {
+        alert('Error al cambiar estatus: ' + error.message);
+        return;
+    }
 
     load();
 }
@@ -510,9 +532,16 @@ function limpiar(){
     document.getElementById('area_code').value = '';
 
     document.getElementById('area_name').value = '';
+
+    const cancelBtn = document.getElementById('btnCancelEdit');
+    if (cancelBtn) cancelBtn.style.display = 'none';
 }
 
 async function init(){
+
+    if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+        await window.KraemPlant.loadFromSupabase();
+    }
 
     await cargarAreasGenerales();
 
@@ -520,7 +549,9 @@ async function init(){
 }
 
 document.addEventListener('DOMContentLoaded', init);
+document.addEventListener('kraem:authready', init);
 document.addEventListener('kraem:plantchange', init);
+document.addEventListener('kraem:plantsupdated', init);
 
 </script>
 

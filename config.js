@@ -95,9 +95,9 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
         'catalogo_areas_generales.html': 'configuracion', 'admin_ubicaciones.html': 'wms', 'admin_maquinas.html': 'ingenieria',
         'catalogo_procesos.html': 'ingenieria', 'admin_defectos.html': 'calidad', 'catalogo_checklists.html': 'calidad',
         'catalogo_materiales.html': 'ingenieria', 'catalogo_clientes.html': 'planeacion', 'ingenieria_nuevo_np.html': 'ingenieria',
-        'part_ficha_tecnica.html': 'ingenieria', 'Admin.html': 'ingenieria',
+        'part_ficha_tecnica.html': 'ingenieria', 'admin.html': 'ingenieria',
         'planeacion_hub.html': 'planeacion', 'planeacion_mrp_forecast.html': 'planeacion', 'planeacion_aps_tablero.html': 'planeacion',
-        'planeacion_montaje_moldes.html': 'planeacion', 'Planeacion.html': 'planeacion', 'planeacion_calendario_maquinas.html': 'planeacion',
+        'planeacion_montaje_moldes.html': 'planeacion', 'planeacion.html': 'planeacion', 'planeacion_calendario_maquinas.html': 'planeacion',
         'planeacion_forecast.html': 'planeacion', 'planeacion_produccion.html': 'planeacion', 'planeacion_propuesta.html': 'planeacion',
         'planeacion_requerimientos.html': 'planeacion',
         'calidad_control.html': 'calidad', 'control_documental_iso.html': 'calidad', 'analisis.html': 'calidad',
@@ -114,18 +114,22 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
     window.KraemAuth = {
         user: null,
         profile: null,
-        role: 'ADMIN',
+        role: 'OPERADOR',
         permissions: null,
         ready: false,
         currentModule,
         MODULE_BY_PAGE,
         isHighRank: function () {
-            const roleUpper = String(this.role || 'ADMIN').toUpperCase();
+            const roleUpper = String(this.role || 'OPERADOR').toUpperCase();
             const highRoles = (window.KraemSettings && window.KraemSettings.get('seguridad', 'high_rank_roles')) || ['ADMIN', 'SUPERADMIN', 'GERENCIA'];
             return highRoles.map(r => String(r).toUpperCase()).includes(roleUpper);
         },
+        isSuperAdmin: function () {
+            return String(this.role || 'OPERADOR').toUpperCase() === 'SUPERADMIN';
+        },
         isStrictAdmin: function () {
-            return String(this.role || 'ADMIN').toUpperCase() === 'ADMIN';
+            const r = String(this.role || 'OPERADOR').toUpperCase();
+            return r === 'ADMIN' || r === 'SUPERADMIN';
         },
         _resolveModulePerm: function (mod) {
             if (this.permissions && this.permissions[mod]) return this.permissions[mod];
@@ -211,14 +215,14 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
 
             const user = data.session.user;
             window.KraemAuth.user = user;
-            window.KraemAuth.role = (user.user_metadata && user.user_metadata.role) || 'ADMIN';
+            window.KraemAuth.role = (user.user_metadata && user.user_metadata.role) || 'OPERADOR';
 
             // Cargar configuración global del sistema antes de evaluar permisos de módulo
             if (window.KraemSettings && typeof window.KraemSettings.load === 'function') {
                 await window.KraemSettings.load();
             }
 
-            // Intento opcional de cargar perfil/permisos desde `user_profiles` si la tabla ya existe
+            // Cargar perfil/permisos desde `user_profiles`
             try {
                 const { data: prof, error: pErr } = await client
                     .from('user_profiles')
@@ -236,6 +240,15 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
                     if (prof.permissions) window.KraemAuth.permissions = prof.permissions;
                 }
             } catch (_) { /* Tabla opcional aún no creada */ }
+
+            // Cargar catálogo real de plantas desde Supabase y aplicar aislamiento por planta asignada
+            if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+                await window.KraemPlant.loadFromSupabase();
+                const assignedPlant = window.KraemAuth.getPlantId();
+                if (!window.KraemAuth.isHighRank() && assignedPlant) {
+                    window.KraemPlant.setActivePlant(assignedPlant);
+                }
+            }
 
             if (!window.KraemAuth.hasModuleAccess(currentModule)) {
                 alert('Tu perfil no tiene acceso a este módulo (' + currentModule + ').');
@@ -3322,6 +3335,7 @@ window.KraemSettings = (function () {
         seguridad: {
             high_rank_roles: ['ADMIN', 'SUPERADMIN', 'GERENCIA'],
             role_matrix: {
+                SUPERADMIN: { dashboard:{view:true,edit:true}, ingenieria:{view:true,edit:true}, planeacion:{view:true,edit:true}, calidad:{view:true,edit:true}, wms:{view:true,edit:true}, compras:{view:true,edit:true}, produccion:{view:true,edit:true}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:true,edit:true}, rh_personal:{view:true,edit:true}, configuracion:{view:true,edit:true} },
                 ADMIN: { dashboard:{view:true,edit:true}, ingenieria:{view:true,edit:true}, planeacion:{view:true,edit:true}, calidad:{view:true,edit:true}, wms:{view:true,edit:true}, compras:{view:true,edit:true}, produccion:{view:true,edit:true}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:true,edit:true}, rh_personal:{view:true,edit:true}, configuracion:{view:true,edit:true} },
                 GERENCIA: { dashboard:{view:true,edit:true}, ingenieria:{view:true,edit:true}, planeacion:{view:true,edit:true}, calidad:{view:true,edit:true}, wms:{view:true,edit:true}, compras:{view:true,edit:true}, produccion:{view:true,edit:true}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:true,edit:true}, rh_personal:{view:true,edit:true}, configuracion:{view:true,edit:true} },
                 DIR_FINANZAS: { dashboard:{view:true,edit:false}, ingenieria:{view:true,edit:false}, planeacion:{view:true,edit:false}, calidad:{view:true,edit:false}, wms:{view:true,edit:false}, compras:{view:true,edit:false}, produccion:{view:true,edit:false}, rh_5s:{view:true,edit:false}, rh_asistencia:{view:true,edit:false}, rh_solicitudes:{view:true,edit:false}, rh_capacitacion:{view:true,edit:false}, rh_prenomina:{view:true,edit:false}, rh_personal:{view:true,edit:false}, configuracion:{view:false,edit:false} },
