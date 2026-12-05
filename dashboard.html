@@ -1842,6 +1842,19 @@
     <!-- Dashboard Body -->
     <div id="homeDashboardView" class="dashboard-body">
 
+      <!-- TAREA PENDIENTE: DOCUMENTOS POR AUTORIZAR (CALIDAD / GERENCIA / DIRECCIÓN) -->
+      <div id="sgcPendingAuthBanner" style="display:none;margin-bottom:14px;padding:12px 16px;border-radius:12px;border:1px solid rgba(245,158,11,0.45);border-left:5px solid #f59e0b;background:rgba(245,158,11,0.1);justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div>
+          <div style="font-size:13px;font-weight:800;color:#d97706;">
+            <i class="fas fa-clipboard-check"></i> <span id="sgcPendingTitle">Tienes documentos pendientes de autorizar</span>
+          </div>
+          <div id="sgcPendingList" style="font-size:12px;color:var(--text-muted);margin-top:2px;"></div>
+        </div>
+        <button type="button" onclick="openModuleInShell('control_documental_iso.html?pendientes=1')" style="background:#d97706;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
+          <i class="fas fa-signature"></i> Revisar y Autorizar →
+        </button>
+      </div>
+
       <!-- 1. SUPPLY CHAIN FLOW (GRANDE, VISIBLE COMPLETO Y RESPONSIVE EN MÓVIL/TABLET) -->
       <section class="flow-wrapper" id="sec-pipeline">
         <div class="flow-header">
@@ -3693,5 +3706,32 @@ window.addEventListener('keydown', (e) => {
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.23/jspdf.plugin.autotable.min.js"></script>
 <script src="iso_sop_ayuda.js"></script>
+<script>
+async function cargarPendientesAutorizacionSgc() {
+  try {
+    if (!window.KraemAuth) return;
+    const r = String(window.KraemAuth.role || '').toUpperCase();
+    if (!['SUPERADMIN', 'ADMIN', 'GERENCIA', 'CALIDAD'].includes(r)) return;
+    const c = window.getSupabaseClient ? window.getSupabaseClient() : (typeof client !== 'undefined' ? client : null);
+    if (!c) return;
+    const { data, error } = await c
+      .from('sgc_documentos_revisiones')
+      .select('doc_codigo, revision')
+      .eq('estatus', 'EN_REVISION')
+      .order('doc_codigo');
+    if (error || !data || !data.length) return;
+    const banner = document.getElementById('sgcPendingAuthBanner');
+    if (!banner) return;
+    banner.style.display = 'flex';
+    document.getElementById('sgcPendingTitle').textContent = `Tarea Pendiente: ${data.length} documento(s) en revisión esperando autorización`;
+    document.getElementById('sgcPendingList').textContent = data.map(d => `${d.doc_codigo} (Rev. ${d.revision})`).join(' · ');
+  } catch (e) { console.warn('cargarPendientesAutorizacionSgc:', e); }
+}
+if (window.KraemAuth && window.KraemAuth.ready) {
+  cargarPendientesAutorizacionSgc();
+} else {
+  document.addEventListener('kraem:authready', cargarPendientesAutorizacionSgc, { once: true });
+}
+</script>
 </body>
 </html>
