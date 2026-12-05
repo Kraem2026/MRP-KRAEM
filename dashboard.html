@@ -3024,39 +3024,61 @@ async function cargarMetricasGerenciales() {
     const startIso = `${monthStart}T00:00:00.000Z`;
     const endIso = `${monthEnd}T23:59:59.999Z`;
 
-    const [rMach, rInsp, rPlan, rOrd, rIra] = await Promise.all([
-      client.from('mes_machines').select('id, status, oee_target_pct, active').eq('active', true),
+    const [rMach, rAreasGen, rRuns, rInsp, rPlan, rOrd, rIra] = await Promise.all([
+      client.from('mes_machines').select('id, area_general_id, status, oee_target_pct, active').eq('active', true),
+      client.from('areas_generales').select('id, planta_id, active').eq('active', true),
+      client.from('runs').select('id, machine_id, status, start_time, good_pieces, scrap_pieces, oee_availability, oee_performance, oee_quality, oee_pct').neq('status', 'CANCELADA').gte('start_time', startIso).lte('start_time', endIso).limit(500),
       client.from('inspeccion_produccion').select('fecha, cant_inspeccionada, cant_defectuosa').gte('fecha', monthStart).lte('fecha', monthEnd).limit(500),
       client.from('production_plan').select('id, planned_qty, plan_date, status').gte('plan_date', monthStart).lte('plan_date', monthEnd).limit(300),
-      client.from('production_orders').select('id, quantity_planned, estimated_hours, status, created_at').limit(300),
+      client.from('production_orders').select('id, quantity_planned, quantity_produced, estimated_hours, status, created_at').neq('status', 'CANCELADA').limit(300),
       client.from('v_history_master').select('quantity, comment, created_at').or('comment.ilike.%[AUDIT_IRA:%,comment.ilike.%Audit: Sis%').gte('created_at', startIso).lte('created_at', endIso).limit(300)
     ]);
 
-    const machs = rMach.data || [];
+    const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
+    const agFiltered = window.KraemPlant ? window.KraemPlant.filterAreasGenerales(rAreasGen.data || []) : (rAreasGen.data || []);
+    const activeAgIds = new Set(agFiltered.map(a => Number(a.id)));
+    const machs = (rMach.data || []).filter(m => {
+      if (m.area_general_id != null) return activeAgIds.size === 0 || activeAgIds.has(Number(m.area_general_id));
+      return activePlantId === 1;
+    });
+    const machIdSet = new Set(machs.map(m => Number(m.id)));
+    const runsRows = (rRuns.data || []).filter(r => !r.machine_id || machIdSet.has(Number(r.machine_id)));
     const inspRows = rInsp.data || [];
     const planRows = rPlan.data || [];
     const ordRows = rOrd.data || [];
     const iraRows = rIra.data || [];
 
-    // 1. OEE / Calidad real del mes
+    // 1. OEE real del mes desde corridas MES cerradas (fallback a Calidad si aún no hay corridas cerradas)
+    const runsClosed = runsRows.filter(r => String(r.status || '').toUpperCase() === 'CERRADA' && r.oee_pct != null && Number(r.oee_pct) > 0);
+    const runsGoodTotal = runsClosed.reduce((s, r) => s + (Number(r.good_pieces) || 0), 0);
+    const oeeRunsAvg = runsClosed.length
+      ? runsClosed.reduce((s, r) => s + Number(r.oee_pct), 0) / runsClosed.length
+      : null;
+
     const totInsp = inspRows.reduce((a, r) => a + (Number(r.cant_inspeccionada) || 0), 0);
     const totDef = inspRows.reduce((a, r) => a + (Number(r.cant_defectuosa) || 0), 0);
     const qualPct = totInsp > 0 ? ((totInsp - totDef) / totInsp) * 100 : null;
-    pintarKpi(
-      'oee',
-      qualPct,
-      cfgOeeTarget,
-      qualPct !== null ? 'Calidad Mes' : 'Sin datos',
-      totInsp > 0 ? `${(totInsp - totDef).toLocaleString()} OK / ${totInsp.toLocaleString()} insp. · ${machs.length} prensas` : `${machs.length} prensas activas · Sin capturas`
-    );
+    const oeeFinal = oeeRunsAvg !== null ? oeeRunsAvg : qualPct;
+    const oeeBadgeTxt = oeeRunsAvg !== null
+      ? `${runsClosed.length} corrida(s) MES`
+      : (qualPct !== null ? 'Calidad Mes' : 'Sin datos');
+    const oeeDetailTxt = oeeRunsAvg !== null
+      ? `${runsGoodTotal.toLocaleString()} pzs buenas · ${machs.length} prensas`
+      : (totInsp > 0 ? `${(totInsp - totDef).toLocaleString()} OK / ${totInsp.toLocaleString()} insp. · ${machs.length} prensas` : `${machs.length} prensas activas · Sin corridas`);
 
-    // 2. Cumplimiento Plan vs Real
+    pintarKpi('oee', oeeFinal, cfgOeeTarget, oeeBadgeTxt, oeeDetailTxt);
+
+    // 2. Cumplimiento Plan vs Real (sumando quantity_produced real de production_orders)
     const ordMonth = ordRows.filter(o => (o.created_at || '').slice(0, 10) >= monthStart && (o.created_at || '').slice(0, 10) <= monthEnd);
     const allPlanCount = ordMonth.length + planRows.length;
     const planTotal = ordMonth.reduce((s, o) => s + (Number(o.quantity_planned) || 0), 0) + planRows.reduce((s, p) => s + (Number(p.planned_qty) || 0), 0);
-    const doneTotal = ordMonth.filter(o => ['COMPLETADA', 'CERRADA', 'FINALIZADA'].includes(String(o.status || '').toUpperCase())).reduce((s, o) => s + (Number(o.quantity_planned) || 0), 0)
+    const doneTotal = ordMonth.reduce((s, o) => {
+        const isDone = ['COMPLETADA', 'CERRADA', 'FINALIZADA'].includes(String(o.status || '').toUpperCase());
+        const prod = Number(o.quantity_produced || 0);
+        return s + (prod > 0 ? prod : (isDone ? (Number(o.quantity_planned) || 0) : 0));
+      }, 0)
       + planRows.filter(p => ['COMPLETADA', 'CERRADA', 'COMPLETED', 'DONE'].includes(String(p.status || '').toUpperCase())).reduce((s, p) => s + (Number(p.planned_qty) || 0), 0);
-    const planPct = planTotal > 0 ? (doneTotal / planTotal) * 100 : null;
+    const planPct = planTotal > 0 ? Math.min(100, (doneTotal / planTotal) * 100) : null;
     pintarKpi(
       'plan',
       planPct,
@@ -3109,19 +3131,36 @@ async function cargarMetricasGerenciales() {
 
     // Series reales de los últimos 7 días para sparklines y gráfica ejecutiva
     const oee7 = last7Days.map(d => {
+      const rDay = runsClosed.filter(r => (r.start_time || '').slice(0, 10) === d);
+      if (rDay.length) {
+        return Number((rDay.reduce((s, r) => s + Number(r.oee_pct), 0) / rDay.length).toFixed(1));
+      }
       const rows = inspRows.filter(r => r.fecha === d);
       const t = rows.reduce((s, r) => s + (Number(r.cant_inspeccionada) || 0), 0);
       const df = rows.reduce((s, r) => s + (Number(r.cant_defectuosa) || 0), 0);
       return t > 0 ? Number((((t - df) / t) * 100).toFixed(1)) : 0;
     });
-    const real7 = last7Days.map(d =>
-      inspRows.filter(r => r.fecha === d).reduce((s, r) => s + Math.max(0, (Number(r.cant_inspeccionada) || 0) - (Number(r.cant_defectuosa) || 0)), 0)
-    );
+    const real7 = last7Days.map(d => {
+      const rDayGood = runsClosed.filter(r => (r.start_time || '').slice(0, 10) === d).reduce((s, r) => s + (Number(r.good_pieces) || 0), 0);
+      if (rDayGood > 0) return rDayGood;
+      return inspRows.filter(r => r.fecha === d).reduce((s, r) => s + Math.max(0, (Number(r.cant_inspeccionada) || 0) - (Number(r.cant_defectuosa) || 0)), 0);
+    });
     const plan7 = last7Days.map(d =>
       planRows.filter(p => p.plan_date === d).reduce((s, p) => s + (Number(p.planned_qty) || 0), 0)
       + ordRows.filter(o => (o.created_at || '').slice(0, 10) === d).reduce((s, o) => s + (Number(o.quantity_planned) || 0), 0)
     );
     const wo7 = last7Days.map(d => ordRows.filter(o => (o.created_at || '').slice(0, 10) === d).length);
+
+    // Actualizar Panel Inspector lateral con datos reales
+    const runningMachs = machs.filter(m => ['RUNNING', 'PRODUCCION', 'PRODUCCIÓN'].includes(String(m.status || '').toUpperCase())).length;
+    const elInsOee = document.getElementById('inspOeeVal');
+    const elInsOeeSub = document.getElementById('inspOeeSub');
+    const elInsMach = document.getElementById('inspMachVal');
+    const elInsWos = document.getElementById('inspWosVal');
+    if (elInsOee) elInsOee.textContent = oeeFinal !== null ? `${oeeFinal.toFixed(1)}%` : '--%';
+    if (elInsOeeSub) elInsOeeSub.textContent = `Meta ${cfgOeeTarget}%`;
+    if (elInsMach) elInsMach.textContent = `${runningMachs} / ${machs.length}`;
+    if (elInsWos) elInsWos.textContent = `${activeWos.length} activas`;
 
     renderSparklinesReales(oee7, plan7, iraSpark, wo7, dayLabels, real7, plan7);
   } catch(e) {
@@ -3564,23 +3603,23 @@ window.addEventListener('keydown', (e) => {
       <div class="drawer-status-grid">
         <div class="drawer-mini-card">
           <span class="dm-label">OEE Global</span>
-          <span class="dm-val text-emerald">89.4%</span>
-          <span class="dm-sub">En meta (>85%)</span>
+          <span class="dm-val text-emerald" id="inspOeeVal">--%</span>
+          <span class="dm-sub" id="inspOeeSub">Meta 85%</span>
         </div>
         <div class="drawer-mini-card">
           <span class="dm-label">Prensas Activas</span>
-          <span class="dm-val text-blue">8 / 10</span>
+          <span class="dm-val text-blue" id="inspMachVal">--</span>
           <span class="dm-sub">Inyección en piso</span>
         </div>
         <div class="drawer-mini-card">
           <span class="dm-label">Órdenes APS</span>
-          <span class="dm-val text-amber">42 activas</span>
-          <span class="dm-sub">3 con SMED hoy</span>
+          <span class="dm-val text-amber" id="inspWosVal">--</span>
+          <span class="dm-sub">En programa</span>
         </div>
         <div class="drawer-mini-card">
           <span class="dm-label">Alertas WMS</span>
-          <span class="dm-val text-rose">2 SKUs</span>
-          <span class="dm-sub">Punto de reorden</span>
+          <span class="dm-val text-rose">FIFO</span>
+          <span class="dm-sub">Control de piso</span>
         </div>
       </div>
 
