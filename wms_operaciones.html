@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<title>KRAEM by APEX SYSTEM | Estación Unificada de Operaciones WMS</title>
+<title>KRAEM by GO·ON | Estación Unificada de Operaciones WMS</title>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -223,7 +223,7 @@ th { background:var(--bg); font-weight:800; color:var(--text-secondary); text-tr
       <div class="title-box">
         <h1 id="txtTitle" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <span>⚡ WMS Estación Operativa Unificada</span>
-          <span style="font-size:10px;font-weight:800;color:var(--primary);background:rgba(37,99,235,0.12);padding:2px 7px;border-radius:4px;letter-spacing:0.5px">by APEX SYSTEM</span>
+          <span style="font-size:10px;font-weight:800;color:var(--primary);background:rgba(37,99,235,0.12);padding:2px 7px;border-radius:4px;letter-spacing:0.5px">by GO·ON</span>
         </h1>
         <p id="txtSub">Entradas, Salidas FIFO Automáticas, Transferencias, Ajustes y Reversas Blindadas</p>
       </div>
@@ -393,7 +393,6 @@ th { background:var(--bg); font-weight:800; color:var(--text-secondary); text-tr
           <option value="">🏭 Producción / Inyección (sin origen)</option>
           <option value="COMPRA">🧾 Compra / Proveedor</option>
           <option value="DEVOLUCION">↩️ Devolución de cliente</option>
-          <option value="RETRABAJO">🔧 Retorno de retrabajo / inspección</option>
           <option value="OTRO">📦 Otro</option>
         </select>
       </div>
@@ -1837,6 +1836,22 @@ async function procesarGuardado() {
     comm = `[AJUSTE: ${mot}]${defTagAdj} ${comm}`.trim();
   } else if (!comm) {
     comm = COMENTARIO_DEFAULT[mode] || 'Movimiento WMS';
+  }
+
+  // Regla WMS/Calidad: En Retrabajo / Rework (y Cuarentena en Salida) NO se permiten Entradas ni Salidas directas; solo Transferencias
+  if (mode === 'ENTRADA') {
+    const areaDestTxtChk = (areaDestSelect.options[areaDestSelect.selectedIndex] || {}).text || '';
+    const destLocTxtChk = (document.getElementById('destInput') || {}).value || '';
+    if (/REWORK|RETRABAJO/i.test(areaDestTxtChk) || /^RWK/i.test(destLocTxtChk.trim())) {
+      return alert("🚫 OPERACIÓN BLOQUEADA EN RETRABAJO:\n\nNo se puede dar una ENTRADA directa a Retrabajo/Rework. El inventario debe venir de máquina o almacén mediante una TRANSFERENCIA (3. REUBICAR).");
+    }
+  }
+  if (mode === 'SALIDA') {
+    const areaOrigTxtChk = (areaSelect.options[areaSelect.selectedIndex] || {}).text || '';
+    const origLocTxtChk = (document.getElementById('originInput') || {}).value || '';
+    if (esAreaReworkOCuarentena(areaOrigTxtChk, origLocTxtChk)) {
+      return alert("🚫 OPERACIÓN BLOQUEADA EN RETRABAJO / CUARENTENA:\n\nNo se permite dar SALIDA directa desde Retrabajo o Cuarentena. Libéralo primero mediante TRANSFERENCIA (3. REUBICAR) o en Calidad SGC.");
+    }
   }
 
   // Cualquier REUBICAR (individual o masivo) o ENTRADA hacia Scrap exige seleccionar Defecto del Catálogo de Calidad

@@ -1,5 +1,5 @@
-/**
- * KRAEM by APEX SYSTEM - Smart Navigation Bridge (kraem_nav.js)
+﻿/**
+ * KRAEM by GO·ON - Smart Navigation Bridge (kraem_nav.js)
  * Maneja la navegación jerárquica unificada tanto dentro del App Shell (iframe)
  * como en modo autónomo (móvil, tabletas o accesos directos).
  */

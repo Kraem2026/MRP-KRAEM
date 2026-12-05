@@ -1,5 +1,5 @@
-/**
- * KRAEM by APEX SYSTEM - Multi-Plant Architecture & Scope Controller (kraem_plantas.js)
+﻿/**
+ * KRAEM by GO·ON - Multi-Plant Architecture & Scope Controller (kraem_plantas.js)
  * Catálogo de Plantas sincronizado 100% con Supabase (`public.plantas`) y control estricto
  * de creación/edición/eliminación reservado exclusivamente para el rol SUPERADMIN.
  */
