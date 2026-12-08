@@ -117,10 +117,39 @@
     injectMobileMasterStyles: function () {
       if (document.getElementById('kraem-mobile-master-styles')) return;
 
+      var isShellPage = this.getCurrentFileName() === 'dashboard.html';
       var style = document.createElement('style');
       style.id = 'kraem-mobile-master-styles';
-      style.textContent = [
-        '/* --- KRAEM ERP UNIVERSAL MOBILE & TABLET RESPONSIVE ENGINE --- */',
+
+      var baseRules = [
+        '/* --- KRAEM ERP UNIVERSAL RESPONSIVE ENGINE (PC, TABLET & MOBILE) --- */',
+        'html, body { max-width: 100%; overflow-x: hidden; }',
+        'img, svg, canvas, video { max-width: 100%; }',
+        '.kraem-table-scroll { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; display: block; }'
+      ];
+
+      if (isShellPage) {
+        style.textContent = baseRules.join('\n');
+        document.head.appendChild(style);
+        return;
+      }
+
+      var moduleRules = baseRules.concat([
+        '*, *::before, *::after { box-sizing: border-box; }',
+        '/* Tablet y pantallas medianas (<= 1024px) */',
+        '@media (max-width: 1024px) {',
+        '  .chart-box, .chart-card, .comparison-section, .card, .main-card, .panel, .container, .wrapper {',
+        '    min-width: 0 !important;',
+        '    max-width: 100% !important;',
+        '  }',
+        '  .grid-charts, .charts-grid, .ficha-main-grid, .main-grid, .exec-grid, .grid-routing, .grid-quality, .main-container, .grid-layout {',
+        '    grid-template-columns: minmax(0, 1fr) !important;',
+        '  }',
+        '  .kpi-grid, .kpi-strip, .metrics-grid, .stats-grid, .mods-grid, .depts-grid {',
+        '    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;',
+        '  }',
+        '}',
+        '/* Celular y Tablet vertical (<= 820px) */',
         '@media (max-width: 820px) {',
         '  html, body {',
         '    max-width: 100vw !important;',
@@ -188,18 +217,13 @@
         '    margin-top: 0 !important;',
         '  }',
         '  /* 3. Rejillas: colapsar columnas forzadas a una sola columna ordenada en móvil */',
-        '  .grid,',
-        '  .form-grid,',
-        '  .filter-grid,',
-        '  .fields-grid,',
-        '  .search-container,',
-        '  .filters,',
-        '  .kpi-grid,',
-        '  .kpi-row,',
-        '  .stats-grid,',
-        '  .card-grid,',
-        '  .wo-grid {',
-        '    grid-template-columns: 1fr !important;',
+        '  .grid, .form-grid, .filter-grid, .filter-bar, .filter-bar-grid, .grid-filters,',
+        '  .fields-grid, .search-container, .filters, .kpi-grid, .kpi-row, .kpi-strip,',
+        '  .kpi-top-row, .stats-grid, .metrics-grid, .card-grid, .wo-grid, .form-row-2,',
+        '  .row-2, .grid-charts, .charts-grid, .grid-routing, .exec-grid, .main-container,',
+        '  .main-grid, .mods-grid, .grid-top, .ficha-main-grid, .grid-quality, .depts-grid, .grid-layout,',
+        '  .info-grid, .status-selector-grid, .s-grid, .filter-panel, .pareto-row, .cat-links {',
+        '    grid-template-columns: minmax(0, 1fr) !important;',
         '    gap: 12px !important;',
         '  }',
         '  .form-row,',
@@ -210,10 +234,7 @@
         '    gap: 10px !important;',
         '  }',
         '  /* 4. Encabezados y barras de acción: cero ruido visual y botones claros */',
-        '  header,',
-        '  .header,',
-        '  .topbar,',
-        '  .top-nav {',
+        '  header, .header, .topbar, .top-nav, .header-panel, .comp-header, .toolbar, .action-bar, .top-bar, .page-header {',
         '    padding: 10px 14px !important;',
         '    margin-bottom: 14px !important;',
         '    border-radius: 12px !important;',
@@ -222,17 +243,20 @@
         '    flex-wrap: wrap !important;',
         '    justify-content: space-between !important;',
         '    align-items: center !important;',
+        '    max-width: 100% !important;',
         '  }',
+        '  .comp-header .filter-group { width: 100% !important; }',
         '  header h1, header h2,',
         '  .header h1, .header h2,',
         '  .topbar h1, .topbar h2,',
+        '  .header-panel h1, .header-panel h2,',
         '  .title-box h1, .title-box h2 {',
         '    font-size: 16px !important;',
         '    line-height: 1.3 !important;',
         '    margin: 0 !important;',
         '    word-break: break-word !important;',
         '  }',
-        '  .title-box p, header p, .topbar p {',
+        '  .title-box p, header p, .topbar p, .header-panel p {',
         '    font-size: 11px !important;',
         '    margin-top: 2px !important;',
         '  }',
@@ -249,16 +273,21 @@
         '    font-size: 11px !important;',
         '    margin-bottom: 12px !important;',
         '  }',
-        '  /* 5. Contenedores y Tarjetas */',
-        '  .container,',
-        '  .card,',
-        '  .main-card,',
-        '  .filter-panel {',
+        '  /* 5. Contenedores y Tarjetas sin desbordamiento */',
+        '  body > div, .container, .wrapper, .panel, .card, .main-card, .filter-panel, .comparison-section, .chart-box, .obs-container, .search-wrap {',
+        '    min-width: 0 !important;',
+        '    max-width: 100% !important;',
+        '    box-sizing: border-box !important;',
+        '  }',
+        '  .container, .card, .main-card, .filter-panel {',
         '    padding: 14px !important;',
         '    border-radius: 12px !important;',
         '    margin-bottom: 14px !important;',
+        '  }',
+        '  div[style*="width:"]:not(.progress-bar):not([class*="bar"]):not([class*="fill"]),',
+        '  select[style*="width:"],',
+        '  input[style*="width:"] {',
         '    max-width: 100% !important;',
-        '    box-sizing: border-box !important;',
         '  }',
         '  /* 6. Pestañas (Tabs) deslizables de forma táctil sin amontonamiento */',
         '  .tabs,',
@@ -289,20 +318,27 @@
         '  /* 7. Tablas de datos con desplazamiento fluido sin romper diseño */',
         '  .table-container,',
         '  .table-wrap,',
-        '  .table-responsive {',
+        '  .table-responsive,',
+        '  .table-wrapper,',
+        '  .grid-wrap,',
+        '  .kraem-table-scroll {',
         '    width: 100% !important;',
         '    max-width: 100% !important;',
         '    overflow-x: auto !important;',
         '    -webkit-overflow-scrolling: touch !important;',
         '    border-radius: 10px !important;',
         '    margin-bottom: 14px !important;',
+        '    display: block !important;',
         '  }',
         '  /* 8. Modales y avisos emergentes adaptados a pantallas chicas */',
         '  .modal-content,',
         '  .modal-card,',
+        '  .modal-box,',
         '  .lock-box {',
-        '    width: 95% !important;',
-        '    max-width: 95% !important;',
+        '    width: 95vw !important;',
+        '    max-width: 95vw !important;',
+        '    max-height: 92vh !important;',
+        '    overflow-y: auto !important;',
         '    padding: 16px 14px !important;',
         '    margin: 10px auto !important;',
         '    box-sizing: border-box !important;',
@@ -322,9 +358,31 @@
         '    gap: 10px !important;',
         '  }',
         '}'
-      ].join('\n');
+      ]);
 
+      style.textContent = moduleRules.join('\n');
       document.head.appendChild(style);
+    },
+
+    /**
+     * Envuelve tablas sin contenedor scrollable en .kraem-table-scroll
+     * para evitar desbordamiento horizontal en móviles y tabletas.
+     */
+    wrapOverflowTables: function () {
+      if (this.getCurrentFileName() === 'dashboard.html') return;
+      var tables = document.querySelectorAll('table');
+      tables.forEach(function (tbl) {
+        if (tbl.closest('.table-container, .table-wrap, .table-responsive, .table-wrapper, .kraem-table-scroll')) return;
+        var p = tbl.parentElement;
+        if (p) {
+          var cs = window.getComputedStyle(p);
+          if (cs && (cs.overflowX === 'auto' || cs.overflowX === 'scroll')) return;
+          var wrapper = document.createElement('div');
+          wrapper.className = 'kraem-table-scroll';
+          p.insertBefore(wrapper, tbl);
+          wrapper.appendChild(tbl);
+        }
+      });
     },
 
     /**
@@ -390,6 +448,15 @@
       var self = this;
       var initFn = function () {
         self.injectMobileMasterStyles();
+        self.wrapOverflowTables();
+        if (self.getCurrentFileName() !== 'dashboard.html' && typeof MutationObserver !== 'undefined' && document.body) {
+          var tableTimer = null;
+          var obs = new MutationObserver(function () {
+            clearTimeout(tableTimer);
+            tableTimer = setTimeout(function () { self.wrapOverflowTables(); }, 150);
+          });
+          obs.observe(document.body, { childList: true, subtree: true });
+        }
         var inShell = self.isInsideShell();
 
         if (inShell) {
