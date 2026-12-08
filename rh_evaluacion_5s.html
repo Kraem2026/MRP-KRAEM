@@ -412,7 +412,42 @@ let auditData = {
     observaciones: {},
     obsTags: { s1: [], s2: [], s3: [], s4: [], s5: [] },
     obsCustom: { s1: "", s2: "", s3: "", s4: "", s5: "" },
+    jigObsTags: { s1: [], s2: [], s3: [], s4: [], s5: [] },
+    jigObsCustom: { s1: "", s2: "", s3: "", s4: "", s5: "" },
     score: 0
+};
+
+const causasJigs5S = {
+    s1: [
+        "Jig obsoleto o de otro modelo en la estación",
+        "Jigs ajenos o sin uso acumulados en mesa/rack",
+        "Herramientas o piezas ajenas encima del Jig"
+    ],
+    s2: [
+        "Jig mal ubicado o fuera de su soporte asignado",
+        "Rack o espacio de resguardo de Jigs desordenado",
+        "Jig mal acomodado con riesgo de caída o golpe"
+    ],
+    s3: [
+        "Jig con rebaba o residuos plásticos en el nido",
+        "Jig con residuos de crayón o marcador",
+        "Jig con polvo, grasa o suciedad acumulada",
+        "Sensores, botones o conectores del Jig sucios"
+    ],
+    s4: [
+        "Jig sin identificación o etiqueta ilegible",
+        "Jig dañado (estructura, cables o conectores)",
+        "Jig quebrado o fisurado en nido/base",
+        "Jig mal tapizado o con protección/fomi despegado",
+        "Desgaste en apoyos, guías, topes o pines del Jig",
+        "Lámpara indicadora o buzzer del Jig dañado"
+    ],
+    s5: [
+        "Falla en sensor, botón o lámpara del Jig sin reportar",
+        "Uso inadecuado o golpeo al manipular el Jig",
+        "Falta de limpieza del Jig al término de turno",
+        "Uso de Jig dañado sin avisar a mantenimiento/calidad"
+    ]
 };
 
 const causasEstandar5S = {
@@ -707,6 +742,22 @@ function syncObsStep() {
     const partes = [...tags];
     if (custom) partes.push(custom);
     auditData.observaciones[key] = partes.join('; ');
+
+    // Sincronizar también observaciones específicas de Jigs si está visible
+    const jigInput = document.getElementById('jig_obs_input');
+    if (jigInput) {
+        const jTags = auditData.jigObsTags[key] || [];
+        const jCustom = jigInput.value.trim();
+        auditData.jigObsCustom[key] = jCustom;
+        const jPartes = [...jTags];
+        if (jCustom) jPartes.push(jCustom);
+        const jKey = `jig_${key}`;
+        if (jPartes.length > 0) {
+            auditData.observaciones[jKey] = jPartes.join('; ');
+        } else {
+            delete auditData.observaciones[jKey];
+        }
+    }
 }
 
 function renderObsSelector() {
@@ -783,6 +834,73 @@ function onCustomObsInput() {
     syncObsStep();
 }
 
+function renderJigObsSelector() {
+    const key = getCurrentStepKey();
+    const box = document.getElementById('jig_tags_box');
+    const selectEl = document.getElementById('jig_obs_select');
+    const suggEl = document.getElementById('jig_suggestions');
+    const inputEl = document.getElementById('jig_obs_input');
+    if (!box || !suggEl || !inputEl) return;
+
+    const tags = auditData.jigObsTags[key] || [];
+    const catalog = causasJigs5S[key] || [];
+
+    if (tags.length === 0) {
+        box.innerHTML = `<span class="obs-tags-empty">Selecciona causas del Jig si hubo hallazgo (NO / PARCIAL)...</span>`;
+    } else {
+        box.innerHTML = tags.map((t, i) => `
+            <span class="obs-chip" style="background:#fef3c7; color:#92400e; border-color:#fcd34d;">
+                <span>${t}</span>
+                <button type="button" class="obs-chip-remove" style="background:#fde68a; color:#78350f;" title="Quitar" onclick="removeJigObsTag(${i})">&times;</button>
+            </span>
+        `).join('');
+    }
+
+    if (selectEl) {
+        selectEl.innerHTML = `<option value="">+ Seleccionar causa de Jig de la lista...</option>` +
+            catalog.map(c => `<option value="${c.replace(/"/g, '&quot;')}">${c}</option>`).join('');
+    }
+
+    suggEl.innerHTML = catalog.map(c => {
+        const isSel = tags.includes(c);
+        const safe = c.replace(/'/g, "\\'");
+        return `<button type="button" class="obs-sugg-btn ${isSel ? 'selected' : ''}" onclick="toggleJigObsTag('${safe}')">${isSel ? '✓ ' : '+ '}${c}</button>`;
+    }).join('');
+
+    inputEl.value = auditData.jigObsCustom[key] || "";
+}
+
+function onSelectJigCause(selectEl) {
+    if (selectEl.value) {
+        const key = getCurrentStepKey();
+        if (!auditData.jigObsTags[key]) auditData.jigObsTags[key] = [];
+        if (!auditData.jigObsTags[key].includes(selectEl.value)) {
+            auditData.jigObsTags[key].push(selectEl.value);
+        }
+        selectEl.value = "";
+        syncObsStep();
+        renderJigObsSelector();
+    }
+}
+
+function toggleJigObsTag(label) {
+    const key = getCurrentStepKey();
+    if (!auditData.jigObsTags[key]) auditData.jigObsTags[key] = [];
+    const idx = auditData.jigObsTags[key].indexOf(label);
+    if (idx >= 0) auditData.jigObsTags[key].splice(idx, 1);
+    else auditData.jigObsTags[key].push(label);
+    syncObsStep();
+    renderJigObsSelector();
+}
+
+function removeJigObsTag(index) {
+    const key = getCurrentStepKey();
+    if (!auditData.jigObsTags[key]) return;
+    auditData.jigObsTags[key].splice(index, 1);
+    syncObsStep();
+    renderJigObsSelector();
+}
+
 function prevStep(){
     syncObsStep();
     if(currentStep === 0){
@@ -848,10 +966,24 @@ function render(){
                         <button class="btn-opt ${respuestaJigGuardada === 0.5 ? 'active' : ''}" data-score="0.5" onclick="setAns('${idx}_jig',0.5,this)">PARCIAL</button>
                         <button class="btn-opt ${respuestaJigGuardada === 0 ? 'active' : ''}" data-score="0" onclick="setAns('${idx}_jig',0,this)">NO</button>
                     </div>
+                    <div style="margin-top:12px; padding-top:10px; border-top:1px dashed #fcd34d;">
+                        <div style="font-size:11px; font-weight:700; color:#b45309; margin-bottom:6px; text-transform:uppercase;">
+                            <i class="fas fa-wrench"></i> Causas / Hallazgos específicos del Jig:
+                        </div>
+                        <div class="obs-tags-box" id="jig_tags_box" style="min-height:42px; border-color:#fcd34d; margin-bottom:8px;"></div>
+                        <div class="obs-picker-row" style="margin-bottom:8px;">
+                            <select id="jig_obs_select" onchange="onSelectJigCause(this)" style="border-color:#fcd34d;">
+                                <option value="">+ Seleccionar causa de Jig de la lista...</option>
+                            </select>
+                        </div>
+                        <div class="obs-suggestions" id="jig_suggestions" style="margin-bottom:8px;"></div>
+                        <input type="text" id="jig_obs_input" placeholder="Nota adicional del Jig (opcional)..." style="margin:0; font-size:12px; padding:8px;" oninput="syncObsStep()">
+                    </div>
                 </div>`;
         }
 
         document.getElementById("preguntas_cont").innerHTML = htmlPreguntas;
+        if (tipo === 'estacion' && aplicaJigs) renderJigObsSelector();
         window.scrollTo(0,0);
     }
     else{
