@@ -197,6 +197,104 @@
             color:var(--primary);
             margin:25px 0;
         }
+        /* Selector de causas estilo OCC */
+        .obs-box-wrapper {
+            margin-top: 20px;
+            background: #f8fafc;
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 14px;
+        }
+        .obs-tags-box {
+            min-height: 52px;
+            background: #ffffff;
+            border: 1.5px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 8px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        .obs-tags-empty {
+            color: #94a3b8;
+            font-size: 13px;
+            padding: 4px;
+        }
+        .obs-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: #eff6ff;
+            color: #1e40af;
+            border: 1px solid #bfdbfe;
+            border-radius: 999px;
+            padding: 5px 10px;
+            font-size: 12px;
+            font-weight: 600;
+            line-height: 1.2;
+        }
+        .obs-chip-remove {
+            background: #dbeafe;
+            color: #1e3a8a;
+            border: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            font-size: 12px;
+            font-weight: 800;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+            line-height: 1;
+        }
+        .obs-chip-remove:hover {
+            background: #ef4444;
+            color: #ffffff;
+        }
+        .obs-picker-row {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+        .obs-picker-row select {
+            flex: 1;
+            margin: 0;
+            font-size: 13px;
+            padding: 10px;
+        }
+        .obs-suggestions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 10px;
+        }
+        .obs-sugg-btn {
+            background: #ffffff;
+            border: 1px dashed #94a3b8;
+            color: #334155;
+            border-radius: 999px;
+            padding: 5px 10px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: .15s;
+            text-align: left;
+        }
+        .obs-sugg-btn:hover {
+            border-color: var(--primary);
+            color: var(--primary);
+            background: #eff6ff;
+        }
+        .obs-sugg-btn.selected {
+            background: #dcfce7;
+            border-style: solid;
+            border-color: #16a34a;
+            color: #166534;
+        }
     </style>
 </head>
 <body>
@@ -269,9 +367,30 @@
 
         <div id="preguntas_cont"></div>
 
-        <div style="margin-top:20px;">
-            <label>Observaciones de esta sección</label>
-            <textarea id="obs_input" rows="3" placeholder="Hallazgos, mejoras, problemas detectados..."></textarea>
+        <div class="obs-box-wrapper">
+            <label style="display:block; font-weight:700; margin-bottom:8px; color:#1e293b;">
+                <i class="fas fa-tags" style="color:var(--primary);"></i> Causas / Hallazgos de esta sección
+            </label>
+
+            <div class="obs-tags-box" id="obs_tags_box">
+                <span class="obs-tags-empty">Selecciona una o más causas de la lista para agregarlas aquí...</span>
+            </div>
+
+            <div class="obs-picker-row">
+                <select id="obs_select" onchange="onSelectObsCause(this)">
+                    <option value="">+ Seleccionar causa estandarizada de la lista...</option>
+                </select>
+            </div>
+
+            <div style="font-size:11px; font-weight:700; color:#64748b; margin-bottom:6px; text-transform:uppercase;">
+                Selección rápida (toca para agregar o quitar):
+            </div>
+            <div class="obs-suggestions" id="obs_suggestions"></div>
+
+            <label style="display:block; font-size:12px; font-weight:600; color:#475569; margin-bottom:4px;">
+                Nota adicional (opcional)
+            </label>
+            <textarea id="obs_input" rows="2" placeholder="Escribe algún detalle adicional si no está en la lista..." oninput="onCustomObsInput()"></textarea>
         </div>
 
         <button class="btn-wizard" style="margin-top:20px;" onclick="nextStep()">SIGUIENTE</button>
@@ -291,7 +410,56 @@ let currentStep = 0;
 let auditData = {
     respuestas: {},
     observaciones: {},
+    obsTags: { s1: [], s2: [], s3: [], s4: [], s5: [] },
+    obsCustom: { s1: "", s2: "", s3: "", s4: "", s5: "" },
     score: 0
+};
+
+const causasEstandar5S = {
+    s1: [
+        "Presencia de vasos, termos o bebidas en mesa de trabajo",
+        "Objetos personales o alimentos en estación de trabajo",
+        "Caja o contenedor de scrap sin identificación",
+        "Material o producto acumulado en mesa de trabajo",
+        "Presencia de herramientas o insumos innecesarios",
+        "Jigs, moldes o refacciones obsoletas en el área",
+        "Purga de plástico o merma fuera de contenedor"
+    ],
+    s2: [
+        "Contenedores de componentes sin identificación",
+        "Contenedores o cajas fuera de ubicación asignada",
+        "Herramientas o insumos fuera de su lugar designado",
+        "Falta de orden en mesa o estación de trabajo",
+        "Pasillos, accesos o salidas obstruidos",
+        "Mangueras, cables o líneas de aire desordenadas",
+        "Instrucciones de trabajo o ayudas visuales no visibles"
+    ],
+    s3: [
+        "Falta de limpieza en mesa de trabajo",
+        "Falta de limpieza en área de trabajo o piso",
+        "Presencia de rebabas o residuos plásticos en mesa",
+        "Falta de limpieza en máquina o equipo periférico",
+        "Contenedores, racks o charolas sucias",
+        "Falta de bote de basura o bote saturado",
+        "Derrame de aceite, agua o grasa en piso/máquina",
+        "Falta de frecuencia o constancia en limpieza de turno"
+    ],
+    s4: [
+        "Personal sin uniforme completo de trabajo",
+        "Falta de uso de EPP requerido (lentes, guantes, tapones)",
+        "Falta de delimitación o señalización en área de trabajo",
+        "Etiquetas de identificación dañadas, ilegibles o faltantes",
+        "Ayudas visuales o instrucciones de trabajo desactualizadas",
+        "Falta de estándar visual o código de colores en estación"
+    ],
+    s5: [
+        "Falta de conocimiento en metodología 5S",
+        "Falta de hábito y constancia en limpieza y orden",
+        "Incumplimiento a instrucciones estándar de trabajo",
+        "No se reportan anomalías o condiciones inseguras a tiempo",
+        "Falta de cierre o seguimiento en checklist de turno",
+        "Uso de celular o distractores en estación de trabajo"
+    ]
 };
 
 let listaEmpleados = [];
@@ -519,14 +687,104 @@ function nextStep(){
             }
         }
 
-        auditData.observaciones[`s${currentStep}`] = document.getElementById('obs_input').value;
+        syncObsStep();
     }
 
     currentStep++;
     render();
 }
 
+function getCurrentStepKey() {
+    return `s${currentStep}`;
+}
+
+function syncObsStep() {
+    if (currentStep < 1 || currentStep > 5) return;
+    const key = getCurrentStepKey();
+    const tags = auditData.obsTags[key] || [];
+    const custom = (document.getElementById('obs_input')?.value || '').trim();
+    auditData.obsCustom[key] = custom;
+    const partes = [...tags];
+    if (custom) partes.push(custom);
+    auditData.observaciones[key] = partes.join('; ');
+}
+
+function renderObsSelector() {
+    const key = getCurrentStepKey();
+    const tags = auditData.obsTags[key] || [];
+    const catalog = causasEstandar5S[key] || [];
+
+    const box = document.getElementById('obs_tags_box');
+    if (tags.length === 0) {
+        box.innerHTML = `<span class="obs-tags-empty">Selecciona una o más causas de la lista para agregarlas aquí...</span>`;
+    } else {
+        box.innerHTML = tags.map((t, i) => `
+            <span class="obs-chip">
+                <span>${t}</span>
+                <button type="button" class="obs-chip-remove" title="Quitar" onclick="removeObsTag(${i})">&times;</button>
+            </span>
+        `).join('');
+    }
+
+    const selectEl = document.getElementById('obs_select');
+    selectEl.innerHTML = `<option value="">+ Seleccionar causa estandarizada de la lista...</option>` +
+        catalog.map(c => `<option value="${c.replace(/"/g, '&quot;')}">${c}</option>`).join('');
+
+    const suggEl = document.getElementById('obs_suggestions');
+    suggEl.innerHTML = catalog.map(c => {
+        const isSel = tags.includes(c);
+        const safe = c.replace(/'/g, "\\'");
+        return `<button type="button" class="obs-sugg-btn ${isSel ? 'selected' : ''}" onclick="toggleObsTag('${safe}')">${isSel ? '✓ ' : '+ '}${c}</button>`;
+    }).join('');
+
+    document.getElementById('obs_input').value = auditData.obsCustom[key] || "";
+}
+
+function addObsTag(label) {
+    if (!label) return;
+    const key = getCurrentStepKey();
+    if (!auditData.obsTags[key]) auditData.obsTags[key] = [];
+    if (!auditData.obsTags[key].includes(label)) {
+        auditData.obsTags[key].push(label);
+    }
+    syncObsStep();
+    renderObsSelector();
+}
+
+function removeObsTag(index) {
+    const key = getCurrentStepKey();
+    if (!auditData.obsTags[key]) return;
+    auditData.obsTags[key].splice(index, 1);
+    syncObsStep();
+    renderObsSelector();
+}
+
+function toggleObsTag(label) {
+    const key = getCurrentStepKey();
+    if (!auditData.obsTags[key]) auditData.obsTags[key] = [];
+    const idx = auditData.obsTags[key].indexOf(label);
+    if (idx >= 0) {
+        auditData.obsTags[key].splice(idx, 1);
+    } else {
+        auditData.obsTags[key].push(label);
+    }
+    syncObsStep();
+    renderObsSelector();
+}
+
+function onSelectObsCause(selectEl) {
+    if (selectEl.value) {
+        addObsTag(selectEl.value);
+        selectEl.value = "";
+    }
+}
+
+function onCustomObsInput() {
+    syncObsStep();
+}
+
 function prevStep(){
+    syncObsStep();
     if(currentStep === 0){
         if (window.KraemNav) KraemNav.back('dashboard.html');
         else location.href='dashboard.html';
@@ -564,7 +822,7 @@ function render(){
         const idx = currentStep - 1;
         document.getElementById("section-label").innerText = nombres5S[idx];
         document.getElementById("progress-bar").style.width = (currentStep * 20) + "%";
-        document.getElementById('obs_input').value = auditData.observaciones[`s${currentStep}`] || "";
+        renderObsSelector();
 
         let htmlPreguntas = matrizPreguntas[idx].map((p, j) => {
             const respuestaGuardada = auditData.respuestas[`${idx}_${j}`];

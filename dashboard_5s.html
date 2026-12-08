@@ -123,13 +123,29 @@
     <div style="height: 350px;"><canvas id="barChart"></canvas></div>
 </div>
 
+<div class="comparison-section">
+    <div class="comp-header">
+        <div>
+            <h3 style="margin:0;"><i class="fas fa-chart-area" style="color:var(--danger);"></i> Pareto de Causas / Hallazgos 5S</h3>
+            <div id="pareto-summary" style="font-size:12px; color:var(--text-secondary); margin-top:4px;">Analizando causas registradas en observaciones...</div>
+        </div>
+        <div class="filter-group" style="width: 250px;">
+            <select id="pareto-scope" onchange="updateParetoChart()" style="border: 1px solid var(--primary); font-weight: bold;">
+                <option value="all">Todas las auditorías</option>
+                <option value="low">Solo bajas puntuaciones (&lt; 80%)</option>
+            </select>
+        </div>
+    </div>
+    <div style="height: 380px;"><canvas id="paretoChart"></canvas></div>
+</div>
+
 <div class="obs-container">
     <h3><i class="fas fa-comment-dots"></i> Hallazgos Registrados</h3>
     <div class="obs-list" id="obs-list"></div>
 </div>
 
 <script>
-let lineChart, radarChart, barChart;
+let lineChart, radarChart, barChart, paretoChart;
 let lastFetchedData = [];
 let masterEmpleados = [];
 let masterTurnos = [];
@@ -345,6 +361,8 @@ function processDashboard(data) {
         if(radarChart) radarChart.destroy();
         if(lineChart) lineChart.destroy();
         if(barChart) barChart.destroy();
+        if(paretoChart) paretoChart.destroy();
+        document.getElementById('pareto-summary').innerText = "Sin datos para el filtro seleccionado.";
         return;
     }
 
@@ -406,6 +424,7 @@ function processDashboard(data) {
     document.getElementById('obs-list').innerHTML = obsHtml || "<p style='text-align:center; padding:20px; color:gray;'>No hay hallazgos negativos.</p>";
     updateMainCharts(data, s_avgs);
     updateComparisonChart();
+    updateParetoChart();
 }
 
 function getSColor(num) { return ['#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981'][num-1]; }
@@ -457,6 +476,161 @@ function updateComparisonChart() {
             datasets: [{ label: 'Promedio %', data: sortedLabels.map(i => i.avg), backgroundColor: sortedLabels.map(i => i.avg < 70 ? '#ef4444' : (i.avg < 90 ? '#f59e0b' : '#22c55e')), borderRadius: 5 }]
         },
         options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 0, max: 105 } }, plugins: { legend: { display: false } } }
+    });
+}
+
+function normalizeParetoCause(raw) {
+    const t = (raw || '').trim();
+    if (!t) return null;
+    const low = t.toLowerCase();
+
+    // Ignorar comentarios vacíos o sin hallazgo
+    if (/^(ok|n\/a|na|ninguna|sin novedad|todo bien|excelente|cumple)$/.test(low)) return null;
+
+    // Mapeo unificado (compatibilidad entre causas estandarizadas nuevas e historial)
+    if (/(vaso|termo|botella|bebida|comida|alimento|taza)/.test(low)) return "Vasos / bebidas en mesa de trabajo";
+    if (/(uniforme|playera|camisa|bata)/.test(low)) return "Personal sin uniforme completo";
+    if (/(epp|lentes|tapones|guantes|zapato|credencial|gafete)/.test(low)) return "Falta de uso de EPP";
+    if (/(rebaba|residuo|purga)/.test(low)) return "Rebabas / residuos plásticos en mesa";
+    if (/(limpie|limpio|limpia|sucio|sucia|polvo|mancha|barrer|bote)/.test(low)) {
+        if (/(habito|hábito|constan|frecuencia)/.test(low)) return "Falta de hábito / constancia de limpieza";
+        if (/(area|área|aria|piso)/.test(low)) return "Falta de limpieza en área o piso";
+        return "Falta de limpieza en mesa de trabajo";
+    }
+    if (/(conocimiento|5s|5 s)/.test(low)) return "Falta de conocimiento en 5S";
+    if (/(scrap|merma)/.test(low) && /(identific|etiquet)/.test(low)) return "Caja de scrap sin identificación";
+    if (/(contenedor|caja)/.test(low) && /(identific|etiquet)/.test(low)) return "Contenedores / cajas sin identificación";
+    if (/(delimita|señaliza)/.test(low)) return "Falta de delimitación en área";
+    if (/(acumulad|despejar)/.test(low)) return "Material acumulado en mesa / área";
+    if (/(orden|horden|acomod|desorden|lugar)/.test(low)) return "Falta de orden / fuera de lugar";
+    if (/(derrame|aceite|agua|grasa)/.test(low)) return "Derrames de aceite / agua en piso o máq.";
+    if (/(celular|distractor)/.test(low)) return "Uso de celular / distractores";
+
+    // Si ya viene como causa estandarizada nueva u otro texto claro, conservar capitalizado
+    return t.length > 48 ? t.slice(0, 45) + '...' : t;
+}
+
+function updateParetoChart() {
+    const scope = document.getElementById('pareto-scope')?.value || 'all';
+    const summaryEl = document.getElementById('pareto-summary');
+    const canvas = document.getElementById('paretoChart');
+    if (!canvas) return;
+
+    const filtered = scope === 'low'
+        ? lastFetchedData.filter(a => (a.puntuacion || 0) < 80)
+        : lastFetchedData;
+
+    const counts = {};
+    let totalMenciones = 0;
+
+    filtered.forEach(audit => {
+        if (!audit.observaciones) return;
+        Object.values(audit.observaciones).forEach(text => {
+            if (!text || !text.trim()) return;
+            // Soportar múltiples causas separadas por ';', '\n' o '|'
+            const parts = text.split(/[;\n|]+/);
+            parts.forEach(p => {
+                const label = normalizeParetoCause(p);
+                if (!label) return;
+                counts[label] = (counts[label] || 0) + 1;
+                totalMenciones++;
+            });
+        });
+    });
+
+    if (paretoChart) paretoChart.destroy();
+
+    if (totalMenciones === 0) {
+        summaryEl.innerText = "No hay causas registradas en observaciones para este filtro.";
+        return;
+    }
+
+    let sorted = Object.entries(counts)
+        .map(([label, count]) => ({ label, count }))
+        .sort((a, b) => b.count - a.count);
+
+    // Agrupar cola larga después del Top 10
+    if (sorted.length > 10) {
+        const top = sorted.slice(0, 10);
+        const othersCount = sorted.slice(10).reduce((s, x) => s + x.count, 0);
+        if (othersCount > 0) top.push({ label: "Otras causas", count: othersCount });
+        sorted = top;
+    }
+
+    let running = 0;
+    const cumPct = sorted.map(item => {
+        running += item.count;
+        return Math.round((running / totalMenciones) * 100);
+    });
+
+    const topCause = sorted[0];
+    const topPct = Math.round((topCause.count / totalMenciones) * 100);
+    summaryEl.innerHTML = `Total de hallazgos analizados: <strong>${totalMenciones}</strong> &nbsp;|&nbsp; Causa #1: <strong style="color:#dc2626;">${topCause.label}</strong> (${topCause.count} menciones, ${topPct}%)`;
+
+    paretoChart = new Chart(canvas.getContext('2d'), {
+        data: {
+            labels: sorted.map(i => i.label),
+            datasets: [
+                {
+                    type: 'line',
+                    label: '% Acumulado',
+                    data: cumPct,
+                    yAxisID: 'y1',
+                    borderColor: '#f59e0b',
+                    backgroundColor: '#f59e0b',
+                    borderWidth: 2.5,
+                    pointRadius: 4,
+                    tension: 0.15
+                },
+                {
+                    type: 'bar',
+                    label: 'Frecuencia',
+                    data: sorted.map(i => i.count),
+                    yAxisID: 'y',
+                    backgroundColor: sorted.map((_, idx) => cumPct[idx] <= 80 || idx === 0 ? '#ef4444' : '#3b82f6'),
+                    borderRadius: 6
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            scales: {
+                x: {
+                    ticks: {
+                        font: { size: 11 },
+                        maxRotation: 30,
+                        minRotation: 15
+                    }
+                },
+                y: {
+                    type: 'linear',
+                    position: 'left',
+                    beginAtZero: true,
+                    title: { display: true, text: 'Cantidad de menciones' }
+                },
+                y1: {
+                    type: 'linear',
+                    position: 'right',
+                    min: 0,
+                    max: 100,
+                    grid: { drawOnChartArea: false },
+                    ticks: { callback: v => v + '%' },
+                    title: { display: true, text: '% Acumulado (Pareto)' }
+                }
+            },
+            plugins: {
+                legend: { position: 'top' },
+                tooltip: {
+                    callbacks: {
+                        label: ctx => ctx.dataset.yAxisID === 'y1'
+                            ? `% Acumulado: ${ctx.parsed.y}%`
+                            : `Menciones: ${ctx.parsed.y} (${Math.round((ctx.parsed.y / totalMenciones) * 100)}%)`
+                    }
+                }
+            }
+        }
     });
 }
 
