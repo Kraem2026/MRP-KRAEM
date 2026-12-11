@@ -155,11 +155,86 @@ TO authenticated
 USING (true);
 
 DROP POLICY IF EXISTS "system_settings_write_auth" ON public.system_settings;
-CREATE POLICY "system_settings_write_auth"
-ON public.system_settings FOR ALL
+DROP POLICY IF EXISTS "system_settings_insert_high_rank" ON public.system_settings;
+CREATE POLICY "system_settings_insert_high_rank"
+ON public.system_settings FOR INSERT
+TO authenticated
+WITH CHECK (public.is_high_rank());
+
+DROP POLICY IF EXISTS "system_settings_update_high_rank" ON public.system_settings;
+CREATE POLICY "system_settings_update_high_rank"
+ON public.system_settings FOR UPDATE
 TO authenticated
 USING (public.is_high_rank())
 WITH CHECK (public.is_high_rank());
+
+DROP POLICY IF EXISTS "system_settings_delete_superadmin" ON public.system_settings;
+CREATE POLICY "system_settings_delete_superadmin"
+ON public.system_settings FOR DELETE
+TO authenticated
+USING (public.is_superadmin());
+
+-- Trigger de protección para que nadie pueda remover o alterar privilegios de SUPERADMIN en system_settings
+CREATE OR REPLACE FUNCTION public.protect_superadmin_security_settings()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    v_is_sa BOOLEAN := (auth.uid() IS NULL) OR public.is_superadmin();
+    v_high_roles JSONB;
+    v_matrix JSONB;
+    v_sa_full CONSTANT JSONB := '{
+        "dashboard":{"view":true,"edit":true},
+        "ingenieria":{"view":true,"edit":true},
+        "planeacion":{"view":true,"edit":true},
+        "calidad":{"view":true,"edit":true},
+        "wms":{"view":true,"edit":true},
+        "compras":{"view":true,"edit":true},
+        "produccion":{"view":true,"edit":true},
+        "rh_5s":{"view":true,"edit":true},
+        "rh_asistencia":{"view":true,"edit":true},
+        "rh_solicitudes":{"view":true,"edit":true},
+        "rh_capacitacion":{"view":true,"edit":true},
+        "rh_prenomina":{"view":true,"edit":true},
+        "rh_personal":{"view":true,"edit":true},
+        "configuracion":{"view":true,"edit":true}
+    }'::jsonb;
+BEGIN
+    IF NEW.key = 'seguridad' THEN
+        IF TG_OP = 'UPDATE' AND NOT v_is_sa AND (OLD.value ? 'high_rank_roles') THEN
+            v_high_roles := OLD.value->'high_rank_roles';
+        ELSE
+            v_high_roles := COALESCE(NEW.value->'high_rank_roles', '["SUPERADMIN","ADMIN","GERENCIA"]'::jsonb);
+        END IF;
+
+        IF jsonb_typeof(v_high_roles) <> 'array' THEN
+            v_high_roles := '["SUPERADMIN","ADMIN","GERENCIA"]'::jsonb;
+        END IF;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM jsonb_array_elements_text(v_high_roles) AS r(val)
+            WHERE upper(r.val) = 'SUPERADMIN'
+        ) THEN
+            v_high_roles := '["SUPERADMIN"]'::jsonb || v_high_roles;
+        END IF;
+
+        v_matrix := COALESCE(NEW.value->'role_matrix', '{}'::jsonb);
+        IF TG_OP = 'UPDATE' AND NOT v_is_sa AND ((OLD.value->'role_matrix') ? 'ADMIN') THEN
+            v_matrix := v_matrix || jsonb_build_object('ADMIN', OLD.value->'role_matrix'->'ADMIN');
+        END IF;
+        v_matrix := v_matrix || jsonb_build_object('SUPERADMIN', v_sa_full);
+        NEW.value := COALESCE(NEW.value, '{}'::jsonb) || jsonb_build_object('high_rank_roles', v_high_roles, 'role_matrix', v_matrix);
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_superadmin_security_settings ON public.system_settings;
+CREATE TRIGGER trg_protect_superadmin_security_settings
+BEFORE INSERT OR UPDATE ON public.system_settings
+FOR EACH ROW EXECUTE FUNCTION public.protect_superadmin_security_settings();
 
 ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;
 
@@ -170,16 +245,38 @@ TO authenticated
 USING (true);
 
 DROP POLICY IF EXISTS "user_profiles_write_auth" ON public.user_profiles;
-CREATE POLICY "user_profiles_write_auth"
-ON public.user_profiles FOR ALL
+DROP POLICY IF EXISTS "user_profiles_insert_superadmin" ON public.user_profiles;
+CREATE POLICY "user_profiles_insert_superadmin"
+ON public.user_profiles FOR INSERT
+TO authenticated
+WITH CHECK (public.is_superadmin());
+
+DROP POLICY IF EXISTS "user_profiles_update_admin" ON public.user_profiles;
+CREATE POLICY "user_profiles_update_admin"
+ON public.user_profiles FOR UPDATE
 TO authenticated
 USING (
-    public.is_admin_or_superadmin()
-    AND (upper(role) <> 'SUPERADMIN' OR public.is_superadmin())
+    public.is_superadmin()
+    OR (
+        public.is_admin_or_superadmin()
+        AND upper(role) NOT IN ('ADMIN', 'SUPERADMIN')
+    )
 )
 WITH CHECK (
-    public.is_admin_or_superadmin()
-    AND (upper(role) <> 'SUPERADMIN' OR public.is_superadmin())
+    public.is_superadmin()
+    OR (
+        public.is_admin_or_superadmin()
+        AND upper(role) NOT IN ('ADMIN', 'SUPERADMIN')
+    )
+);
+
+DROP POLICY IF EXISTS "user_profiles_delete_superadmin" ON public.user_profiles;
+CREATE POLICY "user_profiles_delete_superadmin"
+ON public.user_profiles FOR DELETE
+TO authenticated
+USING (
+    public.is_superadmin()
+    AND upper(role) <> 'SUPERADMIN'
 );
 
 ALTER TABLE public.admin_user_credentials ENABLE ROW LEVEL SECURITY;
@@ -189,24 +286,24 @@ CREATE POLICY "admin_creds_strict_admin"
 ON public.admin_user_credentials FOR ALL
 TO authenticated
 USING (
-    public.is_admin_or_superadmin()
-    AND (
-        public.is_superadmin()
-        OR NOT EXISTS (
+    public.is_superadmin()
+    OR (
+        public.is_admin_or_superadmin()
+        AND NOT EXISTS (
             SELECT 1 FROM public.user_profiles up
             WHERE up.user_id = admin_user_credentials.user_id
-              AND upper(up.role) = 'SUPERADMIN'
+              AND upper(up.role) IN ('ADMIN', 'SUPERADMIN')
         )
     )
 )
 WITH CHECK (
-    public.is_admin_or_superadmin()
-    AND (
-        public.is_superadmin()
-        OR NOT EXISTS (
+    public.is_superadmin()
+    OR (
+        public.is_admin_or_superadmin()
+        AND NOT EXISTS (
             SELECT 1 FROM public.user_profiles up
             WHERE up.user_id = admin_user_credentials.user_id
-              AND upper(up.role) = 'SUPERADMIN'
+              AND upper(up.role) IN ('ADMIN', 'SUPERADMIN')
         )
     )
 );
@@ -240,7 +337,7 @@ CREATE TRIGGER on_auth_user_created_kraem
 AFTER INSERT ON auth.users
 FOR EACH ROW EXECUTE FUNCTION public.handle_new_kraem_user();
 
--- 8. RPC: Crear nuevo usuario en auth.users + perfil + bóveda (ADMIN / SUPERADMIN)
+-- 8. RPC: Crear nuevo usuario en auth.users + perfil + bóveda (SOLO SUPERADMIN)
 CREATE OR REPLACE FUNCTION public.admin_create_kraem_user(
     p_email TEXT,
     p_password TEXT,
@@ -263,8 +360,8 @@ DECLARE
     v_area_nombre TEXT := p_area_nombre;
     v_role TEXT := COALESCE(NULLIF(upper(trim(p_role)), ''), 'OPERADOR');
 BEGIN
-    IF NOT public.is_admin_or_superadmin() THEN
-        RAISE EXCEPTION 'Acceso denegado: únicamente ADMIN o SUPERADMIN puede crear usuarios.';
+    IF NOT public.is_superadmin() THEN
+        RAISE EXCEPTION 'Acceso denegado: únicamente SUPERADMIN puede crear usuarios.';
     END IF;
 
     IF v_role = 'SUPERADMIN' AND NOT public.is_superadmin() THEN
@@ -360,8 +457,8 @@ BEGIN
     END IF;
 
     SELECT upper(role) INTO v_target_role FROM public.user_profiles WHERE user_id = p_user_id;
-    IF v_target_role = 'SUPERADMIN' AND NOT public.is_superadmin() THEN
-        RAISE EXCEPTION 'Acceso denegado: únicamente SUPERADMIN puede cambiar la contraseña de un SUPERADMIN.';
+    IF v_target_role IN ('ADMIN', 'SUPERADMIN') AND NOT public.is_superadmin() THEN
+        RAISE EXCEPTION 'Acceso denegado: únicamente SUPERADMIN puede cambiar la contraseña de cuentas ADMIN o SUPERADMIN.';
     END IF;
 
     IF length(coalesce(p_new_password, '')) < 6 THEN
@@ -390,7 +487,7 @@ BEGIN
 END;
 $$;
 
--- 10. RPC: Eliminar cuenta de usuario por completo (ADMIN / SUPERADMIN, protege SUPERADMIN)
+-- 10. RPC: Eliminar cuenta de usuario por completo (SOLO SUPERADMIN, protege cuentas SUPERADMIN)
 CREATE OR REPLACE FUNCTION public.admin_delete_kraem_user(
     p_user_id UUID
 )
@@ -402,8 +499,8 @@ AS $$
 DECLARE
     v_target_role TEXT;
 BEGIN
-    IF NOT public.is_admin_or_superadmin() THEN
-        RAISE EXCEPTION 'Acceso denegado: únicamente ADMIN o SUPERADMIN puede eliminar cuentas.';
+    IF NOT public.is_superadmin() THEN
+        RAISE EXCEPTION 'Acceso denegado: únicamente SUPERADMIN puede eliminar cuentas.';
     END IF;
 
     IF p_user_id = auth.uid() THEN
@@ -459,6 +556,7 @@ BEGIN
 END $$;
 
 REVOKE ALL ON FUNCTION public.handle_new_kraem_user() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.protect_superadmin_security_settings() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.sync_user_profile_from_empleado() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.admin_create_kraem_user(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.admin_reset_kraem_password(UUID, TEXT) FROM PUBLIC, anon;
@@ -466,3 +564,6 @@ REVOKE ALL ON FUNCTION public.admin_delete_kraem_user(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_create_kraem_user(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_reset_kraem_password(UUID, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_delete_kraem_user(UUID) TO authenticated;
+
+-- Re-sanear registro de seguridad actual para asegurar SUPERADMIN en role_matrix y high_rank_roles
+UPDATE public.system_settings SET updated_at = now() WHERE key = 'seguridad';

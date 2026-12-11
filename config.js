@@ -84,7 +84,7 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
     const MODULE_BY_PAGE = {
         'dashboard.html': 'dashboard', 'dashboard_kpi.html': 'dashboard',
         'configuracion_sistema.html': 'configuracion',
-        'apex_clientes_admin.html': 'configuracion',
+        'apex_clientes_admin.html': 'superadmin',
         'rh_empleados.html': 'rh_personal', 'admin_rh.html': 'rh_personal', 'rh_turnos.html': 'rh_personal',
         'rh_reporte_asistencia.html': 'rh_prenomina',
         'rh_solicitudes.html': 'rh_solicitudes',
@@ -106,7 +106,7 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
         'wms_operaciones.html': 'wms', 'consulta_fifo.html': 'wms', 'historial.html': 'wms', 'conteos_menu.html': 'wms',
         'captura_inventario.html': 'wms', 'ciclicos_lista.html': 'wms', 'inventarios.html': 'wms', 'inventarios_ubicacion.html': 'wms',
         'compras_ordenes.html': 'compras', 'compras_recibo.html': 'compras', 'catalogo_proveedores.html': 'compras',
-        'catalogo_plantas.html': 'configuracion',
+        'catalogo_plantas.html': 'superadmin',
         'produccion_captura.html': 'produccion'
     };
 
@@ -121,6 +121,7 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
         currentModule,
         MODULE_BY_PAGE,
         isHighRank: function () {
+            if (this.isSuperAdmin()) return true;
             const roleUpper = String(this.role || 'OPERADOR').toUpperCase();
             const highRoles = (window.KraemSettings && window.KraemSettings.get('seguridad', 'high_rank_roles')) || ['ADMIN', 'SUPERADMIN', 'GERENCIA'];
             return highRoles.map(r => String(r).toUpperCase()).includes(roleUpper);
@@ -140,6 +141,8 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
             return null;
         },
         hasModuleAccess: function (mod) {
+            if (this.isSuperAdmin()) return true;
+            if (mod === 'superadmin') return false;
             if (this.isHighRank()) return true;
             const p = this._resolveModulePerm(mod);
             if (!p) return mod !== 'configuracion';
@@ -147,6 +150,8 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
         },
         canEdit: function (mod) {
             const target = mod || this.currentModule;
+            if (this.isSuperAdmin()) return true;
+            if (target === 'superadmin') return false;
             if (this.isHighRank()) return true;
             const p = this._resolveModulePerm(target);
             if (!p) return !this.permissions;
@@ -193,11 +198,12 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
     document.documentElement.classList.add('kraem-checking');
     document.head.appendChild(gateStyle);
 
-    // Ocultar bloques técnicos de arquitectura/BD a cualquier perfil que no sea ADMIN estricto
+    // Ocultar bloques técnicos de arquitectura/BD a cualquier perfil que no sea ADMIN estricto,
+    // y ocultar cualquier elemento exclusivo de SUPERADMIN a los demás perfiles
     if (!document.getElementById('kraem-admin-tech-style')) {
         const techStyle = document.createElement('style');
         techStyle.id = 'kraem-admin-tech-style';
-        techStyle.textContent = 'html:not(.kraem-is-admin) .admin-only-tech { display: none !important; }';
+        techStyle.textContent = 'html:not(.kraem-is-admin) .admin-only-tech { display: none !important; }\nhtml:not(.kraem-is-superadmin) .superadmin-only { display: none !important; }';
         document.head.appendChild(techStyle);
     }
 
@@ -259,6 +265,7 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
 
             window.KraemAuth.ready = true;
             document.documentElement.classList.toggle('kraem-is-admin', window.KraemAuth.isStrictAdmin());
+            document.documentElement.classList.toggle('kraem-is-superadmin', window.KraemAuth.isSuperAdmin());
             document.documentElement.classList.remove('kraem-checking');
             if (gateStyle.parentNode) gateStyle.parentNode.removeChild(gateStyle);
             document.dispatchEvent(new CustomEvent('kraem:authready', { detail: window.KraemAuth }));
@@ -3380,6 +3387,13 @@ window.KraemSettings = (function () {
                 merged[cat] = Object.assign({}, merged[cat], saved[cat]);
             }
         });
+        if (saved.seguridad) {
+            const hr = Array.isArray(saved.seguridad.high_rank_roles)
+                ? saved.seguridad.high_rank_roles.map(r => String(r || '').trim().toUpperCase()).filter(Boolean)
+                : deepClone(DEFAULTS.seguridad.high_rank_roles);
+            if (!hr.includes('SUPERADMIN')) hr.unshift('SUPERADMIN');
+            merged.seguridad.high_rank_roles = Array.from(new Set(hr));
+        }
         if (saved.seguridad && saved.seguridad.role_matrix && Object.keys(saved.seguridad.role_matrix).length > 0) {
             const defMatrix = DEFAULTS.seguridad.role_matrix;
             const allMods = Object.keys(defMatrix.ADMIN);
@@ -3405,8 +3419,11 @@ window.KraemSettings = (function () {
                 });
                 resMatrix[role] = base;
             });
+            resMatrix.SUPERADMIN = deepClone(defMatrix.SUPERADMIN);
             if (!resMatrix.ADMIN) resMatrix.ADMIN = deepClone(defMatrix.ADMIN);
             merged.seguridad.role_matrix = resMatrix;
+        } else {
+            merged.seguridad.role_matrix.SUPERADMIN = deepClone(DEFAULTS.seguridad.role_matrix.SUPERADMIN);
         }
         return merged;
     }
@@ -3455,6 +3472,27 @@ window.KraemSettings = (function () {
 
     async function saveCategory(category, obj) {
         const nextCat = Object.assign({}, DEFAULTS[category] || {}, obj || {});
+        if (category === 'seguridad') {
+            const isSA = !!(window.KraemAuth && typeof window.KraemAuth.isSuperAdmin === 'function' && window.KraemAuth.isSuperAdmin());
+            const prevHigh = (cache && cache.seguridad && Array.isArray(cache.seguridad.high_rank_roles))
+                ? deepClone(cache.seguridad.high_rank_roles)
+                : deepClone(DEFAULTS.seguridad.high_rank_roles);
+            let nextHigh = isSA && Array.isArray(nextCat.high_rank_roles)
+                ? nextCat.high_rank_roles.map(r => String(r || '').trim().toUpperCase()).filter(Boolean)
+                : prevHigh;
+            if (!nextHigh.includes('SUPERADMIN')) nextHigh.unshift('SUPERADMIN');
+            nextCat.high_rank_roles = Array.from(new Set(nextHigh));
+
+            const nextMatrix = (nextCat.role_matrix && typeof nextCat.role_matrix === 'object') ? deepClone(nextCat.role_matrix) : {};
+            nextMatrix.SUPERADMIN = deepClone(DEFAULTS.seguridad.role_matrix.SUPERADMIN);
+            if (!isSA) {
+                const prevAdmin = (cache && cache.seguridad && cache.seguridad.role_matrix && cache.seguridad.role_matrix.ADMIN)
+                    ? deepClone(cache.seguridad.role_matrix.ADMIN)
+                    : deepClone(DEFAULTS.seguridad.role_matrix.ADMIN);
+                nextMatrix.ADMIN = prevAdmin;
+            }
+            nextCat.role_matrix = nextMatrix;
+        }
         cache[category] = nextCat;
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cache)); } catch (_) {}
 

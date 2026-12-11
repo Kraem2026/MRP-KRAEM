@@ -196,10 +196,10 @@
       </div>
     </div>
     <div class="actions">
-      <a id="btnApexClientesAdmin" href="apex_clientes_admin.html" class="btn" style="display:none;background:#0f172a;color:#f8fafc;border-color:#334155;" title="Consola privada SUPERADMIN de clientes SaaS y cobranza"><i class="fas fa-crown" style="color:#f59e0b"></i> <span>Clientes GO·ON</span></a>
+      <a id="btnApexClientesAdmin" href="apex_clientes_admin.html" class="btn superadmin-only" style="display:none;background:#0f172a;color:#f8fafc;border-color:#334155;" title="Consola privada SUPERADMIN de clientes SaaS y cobranza"><i class="fas fa-crown" style="color:#f59e0b"></i> <span>Clientes GO·ON</span></a>
       <span id="syncPill" class="pill pill-warn"><i class="fas fa-database"></i> <span id="syncTxt">Verificando BD...</span></span>
       <span id="rankPill" class="pill pill-ok"><i class="fas fa-user-shield"></i> <span id="rankTxt">ADMIN</span></span>
-      <button type="button" class="btn" onclick="openSqlModal()"><i class="fas fa-code"></i> <span data-i18n="btn_sql">SQL Supabase</span></button>
+      <button type="button" id="btnSqlModal" class="btn superadmin-only" onclick="openSqlModal()"><i class="fas fa-code"></i> <span data-i18n="btn_sql">SQL Supabase</span></button>
       <button type="button" class="btn" onclick="toggleTheme()"><i id="themeIcon" class="fas fa-moon"></i></button>
       <button type="button" class="btn btn-back" onclick="KraemNav.back('dashboard.html')"><i class="fas fa-arrow-left"></i> <span data-i18n="back">Dashboard</span></button>
     </div>
@@ -446,13 +446,17 @@
           <button type="button" class="btn btn-success" onclick="saveSeguridad()" data-guard><i class="fas fa-save"></i> <span data-i18n="btn_save">Guardar Cambios</span></button>
         </div>
       </div>
-      <p class="card-desc">Define qué roles tienen rango alto (pueden editar este panel) y qué módulos puede <b>Ver</b> o <b>Editar</b> cada perfil.</p>
+      <p class="card-desc">Define qué módulos puede <b>Ver</b> o <b>Editar</b> cada perfil operativo. Los privilegios y cuentas de <b>SUPERADMIN</b> son intocables por cualquier otro rol.</p>
 
-      <div class="form-grid" style="margin-bottom:16px;">
+      <div class="banner superadmin-only" style="background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.4);margin-bottom:14px;">
+        <span><i class="fas fa-crown" style="color:#f59e0b"></i> <b>Modo SUPERADMIN activo:</b> Tienes control total e intocable sobre Alta/Baja de usuarios, Catálogo de Plantas, Clientes GO·ON y Roles de Alto Rango. Los perfiles ADMIN pueden ajustar permisos de roles operativos pero nunca ver ni modificar funciones SUPERADMIN.</span>
+      </div>
+
+      <div class="form-grid superadmin-only" style="margin-bottom:16px;">
         <div class="field">
-          <label>Roles de Alto Rango (separados por coma)</label>
-          <input type="text" id="sec_high_roles" placeholder="ADMIN, SUPERADMIN, GERENCIA">
-          <small>Estos roles tienen acceso completo sin bloqueo a todos los módulos y a Settings.</small>
+          <label>Roles de Alto Rango (separados por coma · Solo SUPERADMIN)</label>
+          <input type="text" id="sec_high_roles" placeholder="SUPERADMIN, ADMIN, GERENCIA">
+          <small>Estos roles tienen acceso completo a módulos operativos y a Settings (sin acceso a funciones exclusivas de SUPERADMIN).</small>
         </div>
       </div>
 
@@ -510,9 +514,9 @@
       </div>
     </div>
 
-    <div class="card" id="boxNewUser" style="display:none;">
+    <div class="card superadmin-only" id="boxNewUser" style="display:none;">
       <div class="card-head">
-        <h2><i class="fas fa-user-plus" style="color:var(--success)"></i> Alta de Nuevo Usuario (Solo ADMIN)</h2>
+        <h2><i class="fas fa-user-plus" style="color:var(--success)"></i> Alta de Nuevo Usuario (Solo SUPERADMIN)</h2>
       </div>
       <p class="card-desc">Selecciona personal del registro de RH para vincular su nombre y área automáticamente, o crea una cuenta manual sin depender de correo real (ej. <code>usuario@kraem.com</code>).</p>
       <div class="form-grid">
@@ -890,6 +894,7 @@ function escAttr(s) {
 function syncRoleSelects() {
   const roles = Object.keys((working.seguridad && working.seguridad.role_matrix) || {});
   const isSA = !!(window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin());
+  const visibleRoles = roles.filter(r => r !== 'SUPERADMIN' || isSA);
   const assignableRoles = roles.filter(r => r !== 'SUPERADMIN' || isSA);
 
   const selRole = document.getElementById('new_role');
@@ -903,14 +908,15 @@ function syncRoleSelects() {
   if (fRole) {
     const prev = fRole.value;
     fRole.innerHTML = '<option value="">Todos los permisos</option>' +
-      roles.map(r => `<option value="${r}" ${r === prev ? 'selected' : ''}>${r}</option>`).join('');
+      visibleRoles.map(r => `<option value="${r}" ${r === prev ? 'selected' : ''}>${r}</option>`).join('');
   }
 
   const copySel = document.getElementById('sec_new_role_copy');
   if (copySel) {
     const prev = copySel.value;
+    const copyRoles = isSA ? visibleRoles : visibleRoles.filter(r => r !== 'ADMIN');
     copySel.innerHTML = '<option value="">En blanco (solo Dashboard)</option>' +
-      roles.map(r => `<option value="${r}" ${r === prev ? 'selected' : ''}>${r}</option>`).join('');
+      copyRoles.map(r => `<option value="${r}" ${r === prev ? 'selected' : ''}>${r}</option>`).join('');
   }
 
   syncPuestosSelects();
@@ -974,6 +980,9 @@ async function agregarRol() {
   if (role.length < 2 || role.length > 32) {
     return alert('El nombre del rol debe tener entre 2 y 32 caracteres válidos (letras, números o guion bajo).');
   }
+  if (role === 'SUPERADMIN') {
+    return alert('El rol SUPERADMIN está reservado y protegido por el sistema.');
+  }
   if (!working.seguridad.role_matrix) working.seguridad.role_matrix = {};
   if (working.seguridad.role_matrix[role]) {
     return alert(`El rol "${role}" ya existe.`);
@@ -1028,7 +1037,8 @@ async function eliminarRol(role) {
 function syncRoleFilterSelect() {
   const filterSel = document.getElementById('sec_filter_role_select');
   if (!filterSel) return;
-  const roles = Object.keys((working.seguridad && working.seguridad.role_matrix) || {});
+  const isSA = !!(window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin());
+  const roles = Object.keys((working.seguridad && working.seguridad.role_matrix) || {}).filter(r => r !== 'SUPERADMIN' || isSA);
   const prev = filterSel.value;
   filterSel.innerHTML = `<option value="">-- Todos los perfiles (${roles.length}) --</option>` +
     roles.map(r => `<option value="${escAttr(r)}" ${r === prev ? 'selected' : ''}>${escHtml(r)}</option>`).join('');
@@ -1045,7 +1055,11 @@ function limpiarFiltroRoles() {
 
 function renderRoleMatrix() {
   const matrix = working.seguridad.role_matrix || {};
-  const roles = Object.keys(matrix);
+  const isSA = !!(window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin());
+  const allKeys = Object.keys(matrix).filter(r => r !== 'SUPERADMIN' || isSA);
+  const roles = isSA && allKeys.includes('SUPERADMIN')
+    ? ['SUPERADMIN', ...allKeys.filter(r => r !== 'SUPERADMIN')]
+    : allKeys;
   const filterSel = document.getElementById('sec_filter_role_select');
   if (filterSel && filterSel.options.length <= 1 && roles.length > 0) {
     syncRoleFilterSelect();
@@ -1066,23 +1080,26 @@ function renderRoleMatrix() {
     countEl.textContent = `Mostrando ${filteredRoles.length} de ${roles.length} perfiles`;
   }
 
-  const isSA = !!(window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin());
   const head = `<thead><tr><th>Rol</th>${MODULES_LIST.map(m => `<th style="text-align:center;font-size:0.7rem;">${m.label}</th>`).join('')}<th style="text-align:center;">Acción</th></tr></thead>`;
   const body = filteredRoles.length === 0
     ? `<tbody><tr><td colspan="${MODULES_LIST.length + 2}" style="text-align:center;padding:16px;color:var(--muted);">No se encontraron perfiles que coincidan con el filtro.</td></tr></tbody>`
     : `<tbody>${filteredRoles.map(role => {
-    const isFixed = role === 'ADMIN' || role === 'SUPERADMIN';
-    const rowEditable = isEditable && (role !== 'SUPERADMIN' || isSA);
-    const actHtml = isFixed
-      ? `<span style="font-size:0.72rem;color:var(--muted);white-space:nowrap;"><i class="fas fa-lock"></i> Fijo</span>`
+    const isSuperRow = role === 'SUPERADMIN';
+    const isAdminRow = role === 'ADMIN';
+    const isFixed = isAdminRow || isSuperRow;
+    const rowEditable = isEditable && !isSuperRow && (!isAdminRow || isSA);
+    const actHtml = isSuperRow
+      ? `<span style="font-size:0.72rem;color:#f59e0b;font-weight:800;white-space:nowrap;"><i class="fas fa-crown"></i> Intocable</span>`
+      : isAdminRow
+      ? `<span style="font-size:0.72rem;color:var(--muted);white-space:nowrap;"><i class="fas fa-lock"></i> ${isSA ? 'Fijo' : 'Solo SUPERADMIN'}</span>`
       : (isEditable
           ? `<button type="button" class="btn" style="padding:4px 8px;font-size:0.75rem;color:var(--danger);border-color:var(--danger);" onclick="eliminarRol('${role}')" title="Eliminar rol"><i class="fas fa-trash-alt"></i></button>`
           : '-');
     return `
     <tr>
-      <td><b>${role}</b></td>
+      <td><b>${isSuperRow ? '<i class="fas fa-crown" style="color:#f59e0b;margin-right:4px;"></i>' : ''}${role}</b></td>
       ${MODULES_LIST.map(m => {
-        const perm = (matrix[role] && matrix[role][m.id]) || { view: false, edit: false };
+        const perm = isSuperRow ? { view: true, edit: true } : ((matrix[role] && matrix[role][m.id]) || { view: false, edit: false });
         return `<td style="text-align:center;white-space:nowrap;">
           <label title="Ver"><input type="checkbox" ${perm.view ? 'checked' : ''} onchange="setRolePerm('${role}','${m.id}','view',this.checked)" ${rowEditable ? '' : 'disabled'}> V</label>
           &nbsp;
@@ -1096,6 +1113,10 @@ function renderRoleMatrix() {
 }
 
 function setRolePerm(role, mod, prop, checked) {
+  const isSA = !!(window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin());
+  const roleUpper = String(role || '').toUpperCase();
+  if (roleUpper === 'SUPERADMIN') return;
+  if (roleUpper === 'ADMIN' && !isSA) return;
   if (!working.seguridad.role_matrix[role]) working.seguridad.role_matrix[role] = {};
   if (!working.seguridad.role_matrix[role][mod]) working.seguridad.role_matrix[role][mod] = { view: false, edit: false };
   working.seguridad.role_matrix[role][mod][prop] = checked;
@@ -1217,10 +1238,33 @@ function saveRh() {
 }
 
 function saveSeguridad() {
-  const highRoles = document.getElementById('sec_high_roles').value.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+  const isSA = !!(window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin());
+  let highRoles = Array.isArray(working.seguridad.high_rank_roles)
+    ? working.seguridad.high_rank_roles.map(s => String(s || '').trim().toUpperCase()).filter(Boolean)
+    : ['SUPERADMIN', 'ADMIN', 'GERENCIA'];
+  if (isSA) {
+    const parsed = document.getElementById('sec_high_roles').value.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+    highRoles = parsed.length ? parsed : ['SUPERADMIN', 'ADMIN', 'GERENCIA'];
+  }
+  if (!highRoles.includes('SUPERADMIN')) highRoles.unshift('SUPERADMIN');
+  highRoles = Array.from(new Set(highRoles));
+
+  const nextMatrix = Object.assign({}, working.seguridad.role_matrix || {});
+  const saFull = {};
+  MODULES_LIST.forEach(m => { saFull[m.id] = { view: true, edit: true }; });
+  nextMatrix.SUPERADMIN = saFull;
+  if (!isSA) {
+    const savedMatrix = (window.KraemSettings && KraemSettings.get('seguridad', 'role_matrix')) || {};
+    if (savedMatrix.ADMIN) {
+      nextMatrix.ADMIN = JSON.parse(JSON.stringify(savedMatrix.ADMIN));
+    }
+  }
+  working.seguridad.high_rank_roles = highRoles;
+  working.seguridad.role_matrix = nextMatrix;
+
   return persistCategory('seguridad', {
-    high_rank_roles: highRoles.length ? highRoles : ['ADMIN', 'SUPERADMIN', 'GERENCIA'],
-    role_matrix: working.seguridad.role_matrix
+    high_rank_roles: highRoles,
+    role_matrix: nextMatrix
   });
 }
 
@@ -1489,8 +1533,8 @@ async function loadAreasForUsers() {
 }
 
 async function crearNuevoUsuario() {
-  if (!window.KraemAuth || !KraemAuth.isStrictAdmin()) {
-    return alert('Solo ADMIN o SUPERADMIN puede dar de alta nuevos usuarios.');
+  if (!window.KraemAuth || !KraemAuth.isSuperAdmin()) {
+    return alert('Acceso denegado: únicamente SUPERADMIN puede dar de alta nuevos usuarios.');
   }
   const empleadoId = document.getElementById('new_empleado_id').value || null;
   const fullName = document.getElementById('new_full_name').value.trim();
@@ -1555,8 +1599,9 @@ function toggleRowPass(uid, btn) {
 function openPassModal(uid, label) {
   if (!window.KraemAuth || !KraemAuth.isStrictAdmin()) return alert('Solo ADMIN o SUPERADMIN puede cambiar contraseñas.');
   const target = cachedUsers.find(u => String(u.user_id) === String(uid));
-  if (target && String(target.role || '').toUpperCase() === 'SUPERADMIN' && !KraemAuth.isSuperAdmin()) {
-    return alert('Únicamente SUPERADMIN puede cambiar la contraseña de un SUPERADMIN.');
+  const targetRole = target ? String(target.role || '').toUpperCase() : '';
+  if ((targetRole === 'SUPERADMIN' || targetRole === 'ADMIN') && !KraemAuth.isSuperAdmin()) {
+    return alert('Únicamente SUPERADMIN puede cambiar la contraseña de cuentas ADMIN o SUPERADMIN.');
   }
   resetTargetUid = uid;
   document.getElementById('passModalUser').textContent = `Usuario: ${label}`;
@@ -1606,8 +1651,8 @@ function onChangeUserEmp(uid) {
 }
 
 async function eliminarUsuario(uid, label) {
-  if (!window.KraemAuth || !KraemAuth.isStrictAdmin()) {
-    return alert('Solo ADMIN o SUPERADMIN puede eliminar cuentas.');
+  if (!window.KraemAuth || !KraemAuth.isSuperAdmin()) {
+    return alert('Acceso denegado: únicamente SUPERADMIN puede eliminar cuentas.');
   }
   if (KraemAuth.user && KraemAuth.user.id === uid) {
     return alert('No puedes eliminar tu propia cuenta activa.');
@@ -1657,7 +1702,11 @@ function renderUsersTable() {
   const fPuesto = document.getElementById('f_user_puesto')?.value || '';
   const fRole = document.getElementById('f_user_role')?.value || '';
 
-  const enriched = cachedUsers.map(u => {
+  const visibleUsers = isSA
+    ? cachedUsers
+    : cachedUsers.filter(u => String(u.role || '').toUpperCase() !== 'SUPERADMIN');
+
+  const enriched = visibleUsers.map(u => {
     const uname = u.username || (u.email || '').split('@')[0];
     const linkedEmp = u.empleado_id ? catalogEmpleados.find(e => String(e.id) === String(u.empleado_id)) : null;
     const effName = linkedEmp ? (linkedEmp.nombre_completo || u.full_name || '') : (u.full_name || '');
@@ -1683,7 +1732,7 @@ function renderUsersTable() {
     return true;
   });
 
-  if (countEl) countEl.textContent = `${filtered.length} de ${cachedUsers.length} usuarios`;
+  if (countEl) countEl.textContent = `${filtered.length} de ${visibleUsers.length} usuarios`;
 
   if (!filtered.length) {
     tbody.innerHTML = `<tr><td colspan="${colSpan}" style="text-align:center;color:var(--muted);">No hay usuarios que coincidan con los filtros seleccionados.</td></tr>`;
@@ -1696,7 +1745,9 @@ function renderUsersTable() {
     const isSelf = myUid && String(myUid) === String(u.user_id);
     const uRoleUpper = String(u.role || '').toUpperCase();
     const isTargetSA = uRoleUpper === 'SUPERADMIN';
-    const rowEditable = isEditable && (!isTargetSA || isSA);
+    const isTargetAdmin = uRoleUpper === 'ADMIN';
+    const isProtectedTarget = isTargetSA || isTargetAdmin;
+    const rowEditable = isEditable && (isSA || !isProtectedTarget);
     const empOptions = '<option value="">-- Manual --</option>' + catalogEmpleados.map(e =>
       `<option value="${e.id}" ${String(u.empleado_id || '') === String(e.id) ? 'selected' : ''}>${e.nombre_completo}${e.estatus !== 'ACTIVO' ? ' (' + e.estatus + ')' : ''}</option>`
     ).join('');
@@ -1729,14 +1780,16 @@ function renderUsersTable() {
       <td>
         <select id="u_role_${u.user_id}" style="padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);" ${rowEditable ? '' : 'disabled'}>
           ${(() => {
-            const assignable = roles.filter(r => r !== 'SUPERADMIN' || isSA || uRoleUpper === 'SUPERADMIN');
+            const assignable = isSA
+              ? roles
+              : roles.filter(r => r !== 'SUPERADMIN' && r !== 'ADMIN');
             const rowRoles = (uRoleUpper && !assignable.includes(uRoleUpper)) ? [uRoleUpper, ...assignable] : assignable;
             return rowRoles.map(r => `<option value="${r}" ${uRoleUpper === r ? 'selected' : ''}>${r}</option>`).join('');
           })()}
         </select>
       </td>
       ${strictAdmin ? `<td style="white-space:nowrap;">
-        ${(!isTargetSA || isSA) ? `
+        ${(isSA || !isProtectedTarget) ? `
           <code id="pwd_txt_${u.user_id}" data-real="${String(realPwd).replace(/"/g, '&quot;')}" data-shown="0">••••••••</code>
           <button type="button" class="btn" style="padding:3px 7px;font-size:0.75rem;" onclick="toggleRowPass('${u.user_id}', this)" title="Ver / Ocultar"><i class="fas fa-eye"></i></button>
           <button type="button" class="btn" style="padding:3px 7px;font-size:0.75rem;color:var(--warning);" onclick="openPassModal('${u.user_id}', '${String(u.email).replace(/'/g, '')}')" title="Cambiar Contraseña"><i class="fas fa-key"></i></button>
@@ -1745,7 +1798,7 @@ function renderUsersTable() {
       <td><input type="checkbox" id="u_act_${u.user_id}" ${u.active !== false ? 'checked' : ''} ${rowEditable ? '' : 'disabled'}></td>
       <td style="white-space:nowrap;">
         ${rowEditable ? `<button type="button" class="btn btn-primary" style="padding:5px 9px;font-size:0.78rem;" onclick="saveUserRole('${u.user_id}')" title="Guardar cambios"><i class="fas fa-save"></i></button>` : '<i class="fas fa-lock" style="color:var(--muted)"></i>'}
-        ${(strictAdmin && !isSelf && !isTargetSA) ? `<button type="button" class="btn" style="padding:5px 9px;font-size:0.78rem;color:var(--danger);border-color:var(--danger);" onclick="eliminarUsuario('${u.user_id}', '${String(effName || u.email).replace(/'/g, '')}')" title="Eliminar Cuenta"><i class="fas fa-trash-alt"></i></button>` : ''}
+        ${(isSA && !isSelf && !isTargetSA) ? `<button type="button" class="btn" style="padding:5px 9px;font-size:0.78rem;color:var(--danger);border-color:var(--danger);" onclick="eliminarUsuario('${u.user_id}', '${String(effName || u.email).replace(/'/g, '')}')" title="Eliminar Cuenta (Solo SUPERADMIN)"><i class="fas fa-trash-alt"></i></button>` : ''}
       </td>
     </tr>`;
   }).join('');
@@ -1792,8 +1845,9 @@ async function saveUserRole(uid) {
   if (!isEditable) return;
   const isSA = !!(window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin());
   const currentUser = cachedUsers.find(u => String(u.user_id) === String(uid));
-  if (currentUser && String(currentUser.role || '').toUpperCase() === 'SUPERADMIN' && !isSA) {
-    return alert('Únicamente SUPERADMIN puede modificar una cuenta SUPERADMIN.');
+  const curRoleUpper = currentUser ? String(currentUser.role || '').toUpperCase() : '';
+  if ((curRoleUpper === 'SUPERADMIN' || curRoleUpper === 'ADMIN') && !isSA) {
+    return alert('Únicamente SUPERADMIN puede modificar cuentas ADMIN o SUPERADMIN.');
   }
   const empleado_id = document.getElementById('u_emp_' + uid).value || null;
   const full_name = document.getElementById('u_name_' + uid).value.trim();
@@ -1802,8 +1856,9 @@ async function saveUserRole(uid) {
   const plantVal = document.getElementById('u_plant_' + uid)?.value || '';
   const plant_id = plantVal ? parseInt(plantVal, 10) : null;
   const role = document.getElementById('u_role_' + uid).value;
-  if (String(role).toUpperCase() === 'SUPERADMIN' && !isSA) {
-    return alert('Únicamente SUPERADMIN puede asignar el rol SUPERADMIN.');
+  const nextRoleUpper = String(role || '').toUpperCase();
+  if ((nextRoleUpper === 'SUPERADMIN' || nextRoleUpper === 'ADMIN') && !isSA) {
+    return alert('Únicamente SUPERADMIN puede asignar el rol ADMIN o SUPERADMIN.');
   }
   const active = document.getElementById('u_act_' + uid).checked;
   const { error } = await client.from('user_profiles').update({
@@ -1888,14 +1943,20 @@ function initPage() {
   loadWorkingFromSettings();
   populateForm();
   updateSyncStatus();
-  if (window.KraemAuth && KraemAuth.isStrictAdmin()) {
-    const boxNew = document.getElementById('boxNewUser');
-    if (boxNew) boxNew.style.display = 'block';
-  }
+  const isSA = !!(window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin());
+  const boxNew = document.getElementById('boxNewUser');
+  if (boxNew) boxNew.style.display = isSA ? 'block' : 'none';
   const btnApex = document.getElementById('btnApexClientesAdmin');
-  if (btnApex) {
-    const isSA = !!(window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin());
-    btnApex.style.display = isSA ? 'inline-flex' : 'none';
+  if (btnApex) btnApex.style.display = isSA ? 'inline-flex' : 'none';
+  const usersHelp = document.getElementById('usersHelp');
+  if (usersHelp) {
+    if (isSA) {
+      usersHelp.innerHTML = 'Modo <b>SUPERADMIN</b>: Puedes crear, editar, restablecer contraseñas y eliminar cuentas. Tu propia cuenta y perfil SUPERADMIN están protegidos contra otros administradores.';
+    } else if (window.KraemAuth && KraemAuth.isStrictAdmin()) {
+      usersHelp.innerHTML = 'Modo <b>ADMIN</b>: Puedes editar área, planta, rol operativo y activar/desactivar usuarios operativos (y ver/cambiar sus contraseñas). No puedes crear ni eliminar cuentas, ni modificar cuentas o roles <b>ADMIN</b> / <b>SUPERADMIN</b>.';
+    } else {
+      usersHelp.innerHTML = 'Consulta de perfiles registrados. Únicamente SUPERADMIN puede crear o eliminar cuentas.';
+    }
   }
   loadAreasForUsers().then(cargarUsuarios);
 }

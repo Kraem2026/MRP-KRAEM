@@ -1761,7 +1761,7 @@
         <div class="user-name" id="sideUserTxt">ADMINISTRADOR</div>
         <div class="user-role" id="sideRoleTxt">SISTEMA GO·ON</div>
       </div>
-      <a href="configuracion_sistema.html" class="btn-top" id="sideBtnSettings" title="Configuración" style="padding:5px 8px;">
+      <a href="configuracion_sistema.html" class="btn-top" id="sideBtnSettings" title="Configuración" style="padding:5px 8px;display:none;">
         <i class="fas fa-sliders-h"></i>
       </a>
     </div>
@@ -1803,7 +1803,7 @@
       </div>
 
       <div class="topbar-right">
-        <div class="plant-pill-top" id="topbarPlantPill" title="Sede activa: Clic para ver Catálogo de Plantas" onclick="openModuleInShell('catalogo_plantas.html')">
+        <div class="plant-pill-top" id="topbarPlantPill" title="Sede operativa activa" onclick="onClickTopbarPlantPill()">
           <i class="fas fa-industry" style="font-size:0.68rem; flex-shrink:0;"></i>
           <span id="topbarPlantTxt">Planta Monterrey</span>
         </div>
@@ -2612,12 +2612,22 @@
             <i class="fas fa-chevron-down chevron-icon"></i>
           </div>
           <div class="tiles-group">
-            <a href="catalogo_plantas.html" class="tile">
+            <a href="catalogo_plantas.html" class="tile superadmin-only">
               <div class="tile-left">
                 <div class="tile-icon" style="background:rgba(59,130,246,0.18); color:#60a5fa;"><i class="fas fa-industry"></i></div>
                 <div>
                   <div class="tile-name">Catálogo de Plantas & Sedes</div>
-                  <div class="tile-sub">Monterrey, Saltillo y centros operativos</div>
+                  <div class="tile-sub">Monterrey, Saltillo y centros operativos (Solo SUPERADMIN)</div>
+                </div>
+              </div>
+              <i class="fas fa-chevron-right tile-right"></i>
+            </a>
+            <a href="apex_clientes_admin.html" class="tile superadmin-only">
+              <div class="tile-left">
+                <div class="tile-icon" style="background:rgba(245,158,11,0.18); color:#f59e0b;"><i class="fas fa-crown"></i></div>
+                <div>
+                  <div class="tile-name">Clientes GO·ON (SaaS)</div>
+                  <div class="tile-sub">Contratos, módulos liberados y cobranza privada (Solo SUPERADMIN)</div>
                 </div>
               </div>
               <i class="fas fa-chevron-right tile-right"></i>
@@ -3183,7 +3193,14 @@ function cerrarSoonModal() {
   document.getElementById('soonModal').style.display = 'none';
 }
 
+function onClickTopbarPlantPill() {
+  if (window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin()) {
+    openModuleInShell('catalogo_plantas.html');
+  }
+}
+
 function inicializarDashboard() {
+  const isSA = !!(window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin());
   const modulo = document.getElementById('modulo-privado');
   if (modulo && KraemAuth.hasModuleAccess && KraemAuth.hasModuleAccess('calidad')) {
     modulo.classList.remove('hidden');
@@ -3199,9 +3216,41 @@ function inicializarDashboard() {
     if (document.getElementById('sideRoleTxt')) document.getElementById('sideRoleTxt').textContent = roleClean;
   }
 
+  const canCfg = !!(window.KraemAuth && typeof KraemAuth.hasModuleAccess === 'function' && KraemAuth.hasModuleAccess('configuracion'));
   const btnSet = document.getElementById('btnSettings');
-  if (btnSet && KraemAuth.isHighRank && KraemAuth.isHighRank()) {
-    btnSet.style.display = 'inline-flex';
+  if (btnSet) btnSet.style.display = canCfg ? 'inline-flex' : 'none';
+  const sideBtnSet = document.getElementById('sideBtnSettings');
+  if (sideBtnSet) sideBtnSet.style.display = canCfg ? 'inline-flex' : 'none';
+
+  const plantPill = document.getElementById('topbarPlantPill');
+  if (plantPill) {
+    plantPill.style.cursor = isSA ? 'pointer' : 'default';
+    plantPill.title = isSA ? 'Sede activa: Clic para abrir Catálogo de Plantas (Solo SUPERADMIN)' : 'Sede operativa activa';
+  }
+
+  if (window.KraemAuth && typeof KraemAuth.hasModuleAccess === 'function' && KraemAuth.MODULE_BY_PAGE) {
+    document.querySelectorAll('.tile[href], #cmdResultsList .cmd-item[href]').forEach(el => {
+      const href = (el.getAttribute('href') || '').split('#')[0].split('?')[0].split('/').pop().toLowerCase();
+      const mod = KraemAuth.MODULE_BY_PAGE[href];
+      if ((el.classList.contains('superadmin-only') && !isSA) || (mod && !KraemAuth.hasModuleAccess(mod))) {
+        el.dataset.permHidden = '1';
+        el.style.display = 'none';
+      } else {
+        delete el.dataset.permHidden;
+        el.style.display = '';
+      }
+    });
+
+    document.querySelectorAll('.dept-card').forEach(card => {
+      const tiles = Array.from(card.querySelectorAll('.tile[href]'));
+      if (!tiles.length) return;
+      const visibleCount = tiles.filter(t => t.style.display !== 'none' && !(t.classList.contains('superadmin-only') && !isSA)).length;
+      card.style.display = visibleCount > 0 ? '' : 'none';
+      if (card.id === 'sec-gobernanza') {
+        const gobBadge = document.querySelector('.sidebar-link[onclick*="sec-gobernanza"] .link-badge');
+        if (gobBadge) gobBadge.textContent = String(visibleCount);
+      }
+    });
   }
 
   setDashboardLang(KraemI18n.getLang());
@@ -3235,8 +3284,13 @@ function toggleCmdPalette() {
 
 function filterCmdItems(q) {
   q = (q || '').toLowerCase().trim();
+  const isSA = !!(window.KraemAuth && typeof KraemAuth.isSuperAdmin === 'function' && KraemAuth.isSuperAdmin());
   const items = document.querySelectorAll('#cmdResultsList .cmd-item');
   items.forEach(el => {
+    if (el.dataset.permHidden === '1' || (el.classList.contains('superadmin-only') && !isSA)) {
+      el.style.display = 'none';
+      return;
+    }
     const text = el.textContent.toLowerCase();
     el.style.display = text.includes(q) ? 'flex' : 'none';
   });
@@ -3699,10 +3753,15 @@ window.addEventListener('keydown', (e) => {
       </div>
       <div class="cmd-results" id="cmdResultsList">
         <div class="cmd-group-title">ACCESO RÁPIDO A MÓDULOS</div>
-        <a href="catalogo_plantas.html" class="cmd-item">
+        <a href="catalogo_plantas.html" class="cmd-item superadmin-only">
           <i class="fas fa-industry text-blue"></i>
           <span class="cmd-name">Catálogo de Plantas & Sedes</span>
-          <span class="cmd-path">5.1 Gobernanza & Multi-Planta</span>
+          <span class="cmd-path">5.1 Gobernanza · Solo SUPERADMIN</span>
+        </a>
+        <a href="apex_clientes_admin.html" class="cmd-item superadmin-only">
+          <i class="fas fa-crown" style="color:#f59e0b;"></i>
+          <span class="cmd-name">Clientes GO·ON (SaaS)</span>
+          <span class="cmd-path">5.1 Gobernanza · Solo SUPERADMIN</span>
         </a>
         <a href="planeacion_mrp_forecast.html" class="cmd-item">
           <i class="fas fa-chart-line text-blue"></i>

@@ -85,6 +85,7 @@
       'catalogo_areas_generales.html': { parent: 'dashboard.html', title: 'Macro-Áreas de Planta', group: '5.1 Gobernanza' },
       'admin_areas.html': { parent: 'dashboard.html', title: 'Subáreas Operativas', group: '5.1 Gobernanza' },
       'configuracion_sistema.html': { parent: 'dashboard.html', title: 'Configuración del Sistema', group: '5.1 Gobernanza' },
+      'apex_clientes_admin.html': { parent: 'configuracion_sistema.html', title: 'Clientes GO·ON & Cobranza', group: '5.1 Gobernanza' },
       'dashboard.html': { parent: null, title: 'Dashboard Operativo', group: 'General' }
     },
 
