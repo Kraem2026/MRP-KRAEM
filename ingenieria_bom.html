@@ -170,13 +170,14 @@
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
             <div>
                 <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Consumo / Pieza (U/S)</label>
-                <input type="number" step="0.000001" min="0" id="bl_usage" value="1">
+                <input type="number" step="0.000001" min="0" id="bl_usage" value="1" oninput="actualizarPreviewConvBom()">
             </div>
             <div>
-                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Unidad</label>
-                <input type="text" id="bl_unit" value="PZA" placeholder="KG / EA / PZA">
+                <label style="font-size:12px; font-weight:700; display:block; margin-bottom:4px;">Unidad de Medida (BOM)</label>
+                <select id="bl_unit" onchange="actualizarPreviewConvBom()"></select>
             </div>
         </div>
+        <div id="bl_conv_preview" style="display:none; font-size:11.5px; padding:8px 10px; border-radius:8px; background:var(--bg); border:1px solid var(--border); margin:4px 0 12px 0;"></div>
 
         <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:12px;">
             <button type="button" class="btn" onclick="cerrarModalBomLine()">Cancelar</button>
@@ -446,13 +447,16 @@
             const childType = (child.product_type || 'COMPONENTE').toUpperCase();
             const usage = Number(item._effective_usage ?? item.usage_qty ?? item.quantity ?? 0);
             const indent = item._depth > 1 ? `padding-left:${(item._depth - 1) * 18}px;` : '';
+            const stockUom = window.KraemUom ? KraemUom.getPartUom(child) : (child.unit_of_measure || (childType === 'RESINA' ? 'KG' : 'PZA'));
+            const bomUom = window.KraemUom ? KraemUom.normalize(item.unit || stockUom) : (item.unit || stockUom);
+            const conv = window.KraemUom ? KraemUom.convert(usage, bomUom, stockUom) : { value: usage, converted: false, compatible: true, from: bomUom, to: stockUom };
 
             let cycTxt = '-';
             let cavTxt = '-';
             let pwTxt = '-';
             let rwTxt = '-';
             let totTxt = '-';
-            let usageTxt = String(usage);
+            let usageTxt = `${usage} ${escHtml(bomUom)}`;
             let reqWmsText = '';
 
             if (childType === 'RESINA') {
@@ -468,17 +472,20 @@
                 pwTxt = netGr > 0 ? netGr.toFixed(1) : '0.0';
                 rwTxt = runnerGr > 0 ? runnerGr.toFixed(1) : '0.0';
                 totTxt = totGr > 0 ? totGr.toFixed(1) : '0.0';
-                usageTxt = `${usage.toFixed(4)} KG`;
 
-                const totalKgNeeded = batchQty * usage;
-                reqWmsText = totalKgNeeded > 0
-                    ? `<strong>${totalKgNeeded.toFixed(2)} KG</strong>`
-                    : `<span style="color:var(--warning);font-weight:600">0.00 KG (Sin peso)</span>`;
+                const rawUsageStr = bomUom === 'G' ? Number(usage.toFixed(2)) : Number(usage.toFixed(4));
+                usageTxt = `${rawUsageStr} ${escHtml(bomUom)}` +
+                    (conv.converted ? `<br><small style="color:#2563eb;font-weight:700;">(= ${Number(conv.value.toFixed(5))} ${escHtml(stockUom)})</small>` : '');
+
+                const totalStockNeeded = batchQty * conv.value;
+                reqWmsText = totalStockNeeded > 0
+                    ? `<strong>${totalStockNeeded.toFixed(2)} ${escHtml(stockUom)}</strong>`
+                    : `<span style="color:var(--warning);font-weight:600">0.00 ${escHtml(stockUom)} (Sin peso)</span>`;
             } else if (childType === 'COMPONENTE') {
-                const uom = escHtml(item.unit || child.unit_of_measure || 'EA');
-                usageTxt = `${usage} ${uom}`;
-                const totalNeeded = (usage * batchQty).toFixed(2).replace(/\.00$/, '');
-                reqWmsText = `<strong>${totalNeeded} ${uom}</strong>`;
+                usageTxt = `${usage} ${escHtml(bomUom)}` +
+                    (conv.converted ? `<br><small style="color:#2563eb;font-weight:700;">(= ${Number(conv.value.toFixed(4))} ${escHtml(stockUom)})</small>` : '');
+                const totalNeeded = (conv.value * batchQty).toFixed(3).replace(/\.?0+$/, '');
+                reqWmsText = `<strong>${totalNeeded} ${escHtml(stockUom)}</strong>`;
             } else {
                 const pGr = parseFloat(child.part_weight_gr ?? 0);
                 const rGr = parseFloat(child.runner_weight_gr ?? 0);
@@ -487,9 +494,12 @@
                 pwTxt = pGr.toFixed(1);
                 rwTxt = rGr.toFixed(1);
                 totTxt = (pGr + rGr).toFixed(1);
-                const uom = escHtml(item.unit || child.unit_of_measure || 'PZA');
-                usageTxt = `${usage} ${uom}`;
-                reqWmsText = `<strong>${Math.ceil(usage * batchQty)} ${uom}</strong>`;
+                usageTxt = `${usage} ${escHtml(bomUom)}` +
+                    (conv.converted ? `<br><small style="color:#2563eb;font-weight:700;">(= ${Number(conv.value.toFixed(4))} ${escHtml(stockUom)})</small>` : '');
+                const totQty = window.KraemUom && !KraemUom.isDecimal(stockUom)
+                    ? Math.ceil(conv.value * batchQty)
+                    : (conv.value * batchQty).toFixed(2);
+                reqWmsText = `<strong>${totQty} ${escHtml(stockUom)}</strong>`;
             }
 
             const actionsHtml = canEditIng ? `
@@ -531,6 +541,48 @@
         return partsListCache.find(p => String(p.part_number || '').trim().toUpperCase() === clean) || null;
     }
 
+    function setBomUnitSelect(val) {
+        const unitEl = document.getElementById('bl_unit');
+        if (!unitEl) return;
+        unitEl.innerHTML = window.KraemUom
+            ? KraemUom.optionsHtml(val || 'PZA')
+            : ['PZA','KG','G','T','LB','M','CM','MM','L','ML','CAJ','ROL','JGO','EA']
+                .map(u => `<option value="${u}" ${u === String(val || 'PZA').toUpperCase() ? 'selected' : ''}>${u}</option>`).join('');
+    }
+
+    function actualizarPreviewConvBom() {
+        const prevBox = document.getElementById('bl_conv_preview');
+        const childId = document.getElementById('bl_child_id').value;
+        const unitEl = document.getElementById('bl_unit');
+        const usageEl = document.getElementById('bl_usage');
+        if (!prevBox) return;
+
+        const child = childId ? partsByIdCache[childId] : null;
+        if (!child || !window.KraemUom) {
+            prevBox.style.display = 'none';
+            return;
+        }
+        const stockUom = KraemUom.getPartUom(child);
+        const bomUom = KraemUom.normalize(unitEl.value || stockUom);
+        const qty = Number(usageEl.value || 0);
+        const conv = KraemUom.convert(qty, bomUom, stockUom);
+
+        prevBox.style.display = 'block';
+        if (!conv.compatible) {
+            prevBox.style.borderColor = '#dc2626';
+            prevBox.style.color = '#dc2626';
+            prevBox.innerHTML = `<i class="fas fa-triangle-exclamation"></i> Unidad incompatible: el BOM está en <b>${escHtml(bomUom)}</b> y el inventario de este N° Parte se controla en <b>${escHtml(stockUom)}</b>.`;
+        } else if (conv.converted) {
+            prevBox.style.borderColor = '#2563eb';
+            prevBox.style.color = '#1d4ed8';
+            prevBox.innerHTML = `<i class="fas fa-exchange-alt"></i> Conversión automática: <b>${qty} ${escHtml(bomUom)}</b> equivalen a <b>${KraemUom.formatQty(conv.value, stockUom, 6)}</b> en almacén/MRP.`;
+        } else {
+            prevBox.style.borderColor = 'var(--border)';
+            prevBox.style.color = 'var(--secondary)';
+            prevBox.innerHTML = `<i class="fas fa-check-circle" style="color:#16a34a"></i> Coincide con la unidad base de almacén (<b>${escHtml(stockUom)}</b>), consumo directo sin conversión.`;
+        }
+    }
+
     function abrirModalBomLine(bomRowId) {
         if (!selectedPTId) return;
         editBomLineId = bomRowId ? Number(bomRowId) : null;
@@ -539,18 +591,18 @@
         const childHidden = document.getElementById('bl_child_id');
         const infoEl = document.getElementById('bl_part_info');
         const usageEl = document.getElementById('bl_usage');
-        const unitEl = document.getElementById('bl_unit');
 
         if (editBomLineId) {
             const row = allBomData.find(x => Number(x.id) === editBomLineId);
             if (!row || !row.child) return;
+            const stockUom = window.KraemUom ? KraemUom.getPartUom(row.child) : (row.child.unit_of_measure || 'PZA');
             titleEl.innerText = 'Editar Elemento del BOM';
             partInput.value = row.child.part_number || '';
             partInput.disabled = true;
             childHidden.value = row.child.id;
-            infoEl.innerText = `${row.child.part_name || ''} · ${row.child.product_type || ''}`;
+            infoEl.innerText = `${row.child.part_name || ''} · ${row.child.product_type || ''} · Stock en ${stockUom}`;
             usageEl.value = row._local_usage ?? row.usage_qty ?? row.quantity ?? 1;
-            unitEl.value = row.unit || row.child.unit_of_measure || 'PZA';
+            setBomUnitSelect(row.unit || stockUom);
         } else {
             titleEl.innerText = 'Agregar Componente / Resina al BOM';
             partInput.value = '';
@@ -558,8 +610,9 @@
             childHidden.value = '';
             infoEl.innerText = 'Seleccione un elemento del catálogo (sin auto-referencias)';
             usageEl.value = '1';
-            unitEl.value = 'PZA';
+            setBomUnitSelect('PZA');
         }
+        actualizarPreviewConvBom();
         document.getElementById('modalBomLine').style.display = 'flex';
     }
 
@@ -573,34 +626,36 @@
         const childHidden = document.getElementById('bl_child_id');
         const infoEl = document.getElementById('bl_part_info');
         const usageEl = document.getElementById('bl_usage');
-        const unitEl = document.getElementById('bl_unit');
 
         const found = resolveCandidate(partInput.value);
         if (!found) {
             childHidden.value = '';
             infoEl.innerText = 'Escriba un número de parte válido del catálogo';
+            actualizarPreviewConvBom();
             return;
         }
         if (Number(found.id) === Number(selectedPTId)) {
             childHidden.value = '';
             infoEl.innerText = 'Bloqueado: no puede referenciar el mismo número de parte padre';
+            actualizarPreviewConvBom();
             return;
         }
 
         childHidden.value = found.id;
         const fType = (found.product_type || 'COMPONENTE').toUpperCase();
-        infoEl.innerText = `${found.part_name || ''} · ${fType}`;
+        const stockUom = window.KraemUom ? KraemUom.getPartUom(found) : (found.unit_of_measure || (fType === 'RESINA' ? 'KG' : 'PZA'));
+        infoEl.innerText = `${found.part_name || ''} · ${fType} · Stock en ${stockUom}`;
+        setBomUnitSelect(stockUom);
 
         if (fType === 'RESINA') {
-            unitEl.value = 'KG';
             const pGr = parseFloat(selectedPTObj?.part_weight_gr || 0);
             const rGr = parseFloat(selectedPTObj?.runner_weight_gr || 0);
             const calcKg = (pGr + rGr) / 1000;
             usageEl.value = calcKg > 0 ? Number(calcKg.toFixed(6)) : 0;
         } else {
-            unitEl.value = found.unit_of_measure || (fType === 'SUB-ENSAMBLE' ? 'PZA' : 'EA');
             if (!usageEl.value || Number(usageEl.value) === 0) usageEl.value = '1';
         }
+        actualizarPreviewConvBom();
     }
 
     async function guardarLineaBom() {
@@ -621,11 +676,27 @@
 
         const rawU = document.getElementById('bl_usage').value;
         const usageQty = (rawU !== '' && !Number.isNaN(Number(rawU))) ? Number(rawU) : 1;
-        const unit = (document.getElementById('bl_unit').value || resolved?.unit_of_measure || 'PZA').trim().toUpperCase();
+        const stockUom = window.KraemUom ? KraemUom.getPartUom(resolved) : (resolved?.unit_of_measure || 'PZA');
+        const unit = window.KraemUom
+            ? KraemUom.normalize(document.getElementById('bl_unit').value || stockUom)
+            : (document.getElementById('bl_unit').value || stockUom).trim().toUpperCase();
+
+        if (window.KraemUom) {
+            const convChk = KraemUom.convert(usageQty, unit, stockUom);
+            if (!convChk.compatible) {
+                if (!confirm(`⚠️ La unidad del BOM (${unit}) no es convertible a la unidad de inventario del material (${stockUom}).\n\n¿Deseas guardar de todas formas?`)) {
+                    return;
+                }
+            }
+        }
+
         const childType = (resolved?.product_type || '').toUpperCase();
         const isRes = childType === 'RESINA';
         const pGr = parseFloat(selectedPTObj?.part_weight_gr || 0);
         const rGr = parseFloat(selectedPTObj?.runner_weight_gr || 0);
+        const convToKg = (isRes && window.KraemUom && KraemUom.UNITS[unit]?.dim === 'MASS')
+            ? KraemUom.convert(usageQty, unit, 'KG').value
+            : ((pGr + rGr) / 1000);
 
         const payload = {
             usage_qty: usageQty,
@@ -633,9 +704,9 @@
             unit,
             bom_level: isRes ? ((selectedPTObj?.product_type || '').toUpperCase() === 'SUB-ENSAMBLE' ? 2 : 1) : 1,
             material_grade: isRes ? resolved.part_number : null,
-            net_weight_kg: isRes ? Number((pGr / 1000).toFixed(6)) : Number((Number(resolved?.part_weight_gr || 0) / 1000).toFixed(6)),
+            net_weight_kg: isRes ? Number((pGr > 0 ? pGr / 1000 : convToKg).toFixed(6)) : Number((Number(resolved?.part_weight_gr || 0) / 1000).toFixed(6)),
             gate_weight_kg: isRes ? Number((rGr / 1000).toFixed(6)) : Number((Number(resolved?.runner_weight_gr || 0) / 1000).toFixed(6)),
-            total_weight_kg: isRes ? Number(((pGr + rGr) / 1000).toFixed(6)) : Number(((Number(resolved?.part_weight_gr || 0) + Number(resolved?.runner_weight_gr || 0)) / 1000).toFixed(6)),
+            total_weight_kg: isRes ? Number(((pGr + rGr) > 0 ? (pGr + rGr) / 1000 : convToKg).toFixed(6)) : Number(((Number(resolved?.part_weight_gr || 0) + Number(resolved?.runner_weight_gr || 0)) / 1000).toFixed(6)),
             is_active: true
         };
 
@@ -751,7 +822,8 @@
                         ? (parseFloat(row["PESO_COLADA_GR"]) || 0)
                         : ((parseFloat(row["PESO_COLADA_KG"]) || 0) * 1000);
 
-                    const unit = row["UNIDAD_MEDIDA"] ? row["UNIDAD_MEDIDA"].toString().trim().toUpperCase() : 'EA';
+                    const rawUnitVal = row["UNIDAD_MEDIDA"] ? row["UNIDAD_MEDIDA"].toString().trim().toUpperCase() : 'PZA';
+                    const unit = window.KraemUom ? KraemUom.normalize(rawUnitVal) : rawUnitVal;
                     const rawUsage = parseFloat(row["USO_POR_PIEZA"]);
                     const usageQty = !Number.isNaN(rawUsage) ? rawUsage : 1;
 
@@ -816,8 +888,14 @@
                     if (!childId || Number(childId) === Number(currentParentId)) continue;
 
                     const lineUsage = isChildResin
-                        ? ((weightGr + runnerGr) > 0 && usageQty === 1 ? Number(((weightGr + runnerGr) / 1000).toFixed(6)) : usageQty)
+                        ? ((weightGr + runnerGr) > 0 && usageQty === 1 ? Number((unit === 'G' ? (weightGr + runnerGr) : (weightGr + runnerGr) / 1000).toFixed(6)) : usageQty)
                         : usageQty;
+                    const bomLineUnit = isChildResin
+                        ? ((unit === 'G' || unit === 'KG' || unit === 'T' || unit === 'LB' || unit === 'MG') ? unit : 'KG')
+                        : (activeType === 'SUB-ENSAMBLE' ? 'PZA' : unit);
+                    const totalKgCalc = (weightGr + runnerGr) > 0
+                        ? (weightGr + runnerGr) / 1000
+                        : (isChildResin && window.KraemUom ? KraemUom.convert(lineUsage, bomLineUnit, 'KG').value : 0);
 
                     affectedParents.add(currentParentId);
                     bomMap.set(`${currentParentId}::${childId}`, {
@@ -828,11 +906,11 @@
                         bom_level: bomLevel,
                         client: clientName,
                         car_model: project,
-                        unit: isChildResin ? 'KG' : (activeType === 'SUB-ENSAMBLE' ? 'PZA' : unit),
+                        unit: bomLineUnit,
                         material_grade: isChildResin ? activeChildPN : (validChildGrade || null),
-                        net_weight_kg: Number((weightGr / 1000).toFixed(6)),
+                        net_weight_kg: Number((weightGr > 0 ? weightGr / 1000 : totalKgCalc).toFixed(6)),
                         gate_weight_kg: Number((runnerGr / 1000).toFixed(6)),
-                        total_weight_kg: Number(((weightGr + runnerGr) / 1000).toFixed(6)),
+                        total_weight_kg: Number(totalKgCalc.toFixed(6)),
                         supplier_name: clientName,
                         is_active: true
                     });

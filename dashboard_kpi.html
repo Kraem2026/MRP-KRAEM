@@ -436,17 +436,20 @@ function renderPlan(data) {
   document.getElementById('plWoLate').textContent = data.openCount;
 
   const tbody = document.getElementById('tbodyPlan');
-  tbody.innerHTML = data.rows.length ? data.rows.map(r => `
+  tbody.innerHTML = data.rows.length ? data.rows.map(r => {
+    const u = r.uom || 'PZA';
+    return `
     <tr>
       <td><b>${r.wo}</b><div style="font-size:11px;color:var(--muted)">${r.date}</div></td>
       <td><b>${r.part}</b></td>
       <td>${r.machine}</td>
-      <td>${r.plan.toLocaleString()}</td>
-      <td>${r.real.toLocaleString()}</td>
+      <td>${r.plan.toLocaleString()} <small style="color:var(--muted);font-family:monospace;">${u}</small></td>
+      <td>${r.real.toLocaleString()} <small style="color:var(--muted);font-family:monospace;">${u}</small></td>
       <td><b>${r.pct.toFixed(1)}%</b></td>
       <td><span class="badge ${r.badge}">${r.status}</span></td>
     </tr>
-  `).join('') : `<tr><td colspan="7" style="text-align:center;color:var(--muted);">No hay órdenes registradas en el período seleccionado.</td></tr>`;
+  `;
+  }).join('') : `<tr><td colspan="7" style="text-align:center;color:var(--muted);">No hay órdenes registradas en el período seleccionado.</td></tr>`;
 
   destroyChart('planBar');
   charts.planBar = new Chart(document.getElementById('chartPlanBar'), {
@@ -481,18 +484,22 @@ function renderIra(data) {
   document.getElementById('iraTot').textContent = data.total;
 
   const tbody = document.getElementById('tbodyIra');
-  tbody.innerHTML = data.rows.length ? data.rows.map(r => `
+  tbody.innerHTML = data.rows.length ? data.rows.map(r => {
+    const u = r.uom || 'PZA';
+    const diffDisp = r.diff === 0 ? '0' : (r.diff > 0 ? '+' + r.diff : String(r.diff));
+    return `
     <tr>
       <td>${r.fecha}</td>
       <td><b>${r.part}</b></td>
       <td>${r.loc}</td>
       <td>${r.lot}</td>
-      <td>${r.sis}</td>
-      <td><b>${r.fis}</b></td>
-      <td style="font-weight:800;color:${r.diff === 0 ? 'var(--success)' : 'var(--danger)'}">${r.diff > 0 ? '+' + r.diff : r.diff}</td>
+      <td>${r.sis} <small style="color:var(--muted);font-family:monospace;">${u}</small></td>
+      <td><b>${r.fis}</b> <small style="color:var(--muted);font-family:monospace;">${u}</small></td>
+      <td style="font-weight:800;color:${r.diff === 0 ? 'var(--success)' : 'var(--danger)'}">${diffDisp} <small style="font-family:monospace;">${u}</small></td>
       <td><span class="badge ${r.exacto ? 'b-ok' : 'b-bad'}">${r.exacto ? '100% EXACTO' : 'AJUSTADO'}</span></td>
     </tr>
-  `).join('') : `<tr><td colspan="8" style="text-align:center;color:var(--muted);">Aún no hay conteos cíclicos registrados.</td></tr>`;
+  `;
+  }).join('') : `<tr><td colspan="8" style="text-align:center;color:var(--muted);">Aún no hay conteos cíclicos registrados.</td></tr>`;
 
   destroyChart('iraTrend');
   charts.iraTrend = new Chart(document.getElementById('chartIraTrend'), {
@@ -644,7 +651,7 @@ async function cargarTodo() {
     client.from('inspeccion_produccion').select('maquina, cant_inspeccionada, cant_defectuosa, fecha').gte('fecha', startDate).lte('fecha', endDate).order('id', { ascending: false }).limit(1000),
     client.from('production_plan').select('id, part_id, machine_id, planned_qty, plan_date, status').gte('plan_date', startDate).lte('plan_date', endDate).order('plan_date', { ascending: false }).limit(300),
     client.from('production_orders').select('id, folio, part_id, machine_id, quantity_planned, quantity_produced, status, created_at').neq('status', 'CANCELADA').gte('created_at', startIso).lte('created_at', endIso).order('id', { ascending: false }).limit(300),
-    window.fetchAllRows ? window.fetchAllRows('parts', { select: 'id, part_number', orderBy: 'id' }) : client.from('parts').select('id, part_number'),
+    window.fetchAllRows ? window.fetchAllRows('parts', { select: 'id, part_number, product_type, unit_of_measure, uom', orderBy: 'id' }) : client.from('parts').select('id, part_number, product_type, unit_of_measure, uom'),
     client.from('v_history_master').select('*').or('comment.ilike.%[AUDIT_IRA:%,comment.ilike.%Audit: Sis%').gte('created_at', startIso).lte('created_at', endIso).order('created_at', { ascending: false }).limit(500)
   ]);
 
@@ -698,15 +705,23 @@ async function cargarTodo() {
 
   // Cumplimiento real
   const partsMap = {};
-  (Array.isArray(rParts) ? rParts : (rParts.data || [])).forEach(p => { partsMap[p.id] = p.part_number; });
+  const partsUomMap = {};
+  (Array.isArray(rParts) ? rParts : (rParts.data || [])).forEach(p => {
+    partsMap[p.id] = p.part_number;
+    const u = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
+    partsUomMap[p.id] = u;
+    if (p.part_number) partsUomMap[String(p.part_number).trim().toUpperCase()] = u;
+  });
   const machMap = {};
   machs.forEach(m => { machMap[m.id] = m.machine_code; });
 
   const planRows = (rPlan.data || []).map(p => {
     const done = ['completed', 'done', 'COMPLETADA', 'CERRADA'].includes(String(p.status));
     const qty = Number(p.planned_qty) || 0;
+    const pn = partsMap[p.part_id] || `#${p.part_id}`;
     return {
-      wo: `PLAN-${p.id}`, date: p.plan_date || '-', part: partsMap[p.part_id] || `#${p.part_id}`,
+      wo: `PLAN-${p.id}`, date: p.plan_date || '-', part: pn,
+      uom: partsUomMap[p.part_id] || partsUomMap[String(pn).toUpperCase()] || 'PZA',
       machine: machMap[p.machine_id] || '-', plan: qty,
       real: done ? qty : 0, pct: done ? 100 : 0,
       badge: done ? 'b-ok' : 'b-info', status: p.status || 'planned', done
@@ -717,8 +732,10 @@ async function cargarTodo() {
     const qty = Number(o.quantity_planned) || 0;
     const realQty = Number(o.quantity_produced || 0) || (done ? qty : 0);
     const pct = qty > 0 ? Math.min(100, (realQty / qty) * 100) : (done ? 100 : 0);
+    const pn = partsMap[o.part_id] || `#${o.part_id}`;
     return {
-      wo: o.folio || `WO-${o.id}`, date: (o.created_at || '').slice(0, 10) || '-', part: partsMap[o.part_id] || `#${o.part_id}`,
+      wo: o.folio || `WO-${o.id}`, date: (o.created_at || '').slice(0, 10) || '-', part: pn,
+      uom: partsUomMap[o.part_id] || partsUomMap[String(pn).toUpperCase()] || 'PZA',
       machine: machMap[o.machine_id] || '-', plan: qty,
       real: realQty, pct,
       badge: done ? 'b-ok' : (realQty > 0 ? 'b-info' : 'b-warn'), status: o.status || 'PROGRAMADA', done
@@ -742,7 +759,7 @@ async function cargarTodo() {
   const iraList = rIra.data || [];
   let exactos = 0;
   const iraParsed = iraList.map(r => {
-    let sis = '-', fis = '-', diff = Number(r.quantity) || 0, loc = r.to_location || r.from_location || '-';
+    let sis = '-', fis = '-', diff = Number(r.quantity) || 0, loc = r.to_location || r.from_location || '-', uomTag = '';
     let exacto = Math.abs(diff) <= cfgIraTol;
     const nota = r.comment || '';
     if (nota.includes('[AUDIT_IRA:')) {
@@ -756,14 +773,17 @@ async function cargarTodo() {
           if (k === 'DIF') diff = Number(v) || 0;
           if (k === 'EXACTO') exacto = (v === '1');
           if (k === 'LOC' && v) loc = v;
+          if (k === 'UOM' && v) uomTag = v;
         });
         if (cfgIraTol > 0 && Math.abs(diff) <= cfgIraTol) exacto = true;
       }
     }
     if (exacto) exactos++;
+    const np = r.part_number || '-';
+    const rowUom = uomTag || partsUomMap[String(np).trim().toUpperCase()] || 'PZA';
     return {
       fecha: r.created_at ? new Date(r.created_at).toLocaleDateString() : '-',
-      part: r.part_number || '-', loc, lot: r.lot_number || 'S/L', sis, fis, diff, exacto
+      part: np, uom: rowUom, loc, lot: r.lot_number || 'S/L', sis, fis, diff, exacto
     };
   });
   const totalIra = iraParsed.length;

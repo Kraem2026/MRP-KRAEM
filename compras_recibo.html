@@ -481,9 +481,9 @@ async function init(){
   // 2. Cargar catálogo de partes para mapeo part_id y tipos
   try {
     if (window.fetchAllRows) {
-      partsCatalog = await window.fetchAllRows('parts', { select: 'id, part_number, part_name, product_type, uom', orderBy: 'part_number' });
+      partsCatalog = await window.fetchAllRows('parts', { select: 'id, part_number, part_name, product_type, unit_of_measure, uom', orderBy: 'part_number' });
     } else if (client) {
-      const res = await client.from('parts').select('id, part_number, part_name, product_type, uom').order('part_number');
+      const res = await client.from('parts').select('id, part_number, part_name, product_type, unit_of_measure, uom').order('part_number');
       if (res.data) partsCatalog = res.data;
     }
   } catch(e) {
@@ -552,7 +552,7 @@ async function init(){
               part_id: d.part_id,
               part_number: d.part_number,
               part_name: pm?.part_name || '',
-              uom: pm?.uom || 'PZA',
+              uom: window.KraemUom ? KraemUom.getPartUom(pm || { part_number: d.part_number }) : (pm?.unit_of_measure || pm?.uom || 'PZA'),
               cantidad: Number(d.cantidad_recibida || 0),
               lote: d.lote_proveedor || '',
               location_id: d.location_id,
@@ -615,16 +615,23 @@ function cargarDetalleOC(){
   tbody.innerHTML = selectedOC.items.map((it, idx) => {
     const yaRecibido = Number(it.cantidad_recibida || 0);
     const pendiente = Math.max(0, it.cantidad - yaRecibido);
+    const pm = partsCatalog.find(p => (it.part_id && Number(p.id) === Number(it.part_id)) || String(p.part_number || '').toUpperCase() === String(it.part_number || '').toUpperCase());
+    const stockUom = window.KraemUom ? KraemUom.getPartUom(pm || { part_number: it.part_number, unit_of_measure: it.uom }) : (pm?.unit_of_measure || it.uom || 'PZA');
+    const poUom = window.KraemUom ? KraemUom.normalize(it.uom || stockUom) : (it.uom || stockUom);
+    const willConv = window.KraemUom && poUom !== stockUom && KraemUom.convert(1, poUom, stockUom).converted;
     return `
       <tr>
         <td><strong>${esc(it.part_number)}</strong></td>
         <td>${esc(it.part_name)}</td>
-        <td><span class="badge b-info">${esc(it.uom)}</span></td>
+        <td>
+          <span class="badge b-info">${esc(poUom)}</span>
+          ${willConv ? `<div style="font-size:10px;color:#059669;font-weight:700;margin-top:2px;">→ WMS en ${esc(stockUom)}</div>` : ''}
+        </td>
         <td>${it.cantidad.toLocaleString()}</td>
         <td>${yaRecibido.toLocaleString()}</td>
         <td><strong style="color:var(--danger)">${pendiente.toLocaleString()}</strong></td>
         <td style="background:rgba(22,163,74,0.06)">
-          <input type="number" id="rx_qty_${idx}" value="${pendiente}" max="${pendiente}" min="1" style="width:110px;font-weight:700">
+          <input type="number" id="rx_qty_${idx}" value="${pendiente}" max="${pendiente}" min="0" step="any" style="width:110px;font-weight:700">
         </td>
         <td style="background:rgba(22,163,74,0.06)">
           <input type="text" id="rx_lote_${idx}" placeholder="Ej. LOTE-${new Date().toISOString().slice(2,10).replace(/-/g,'')}" style="width:140px;font-weight:700;text-transform:uppercase">
@@ -728,7 +735,7 @@ async function confirmarRecepcion(){
         // 1. Buscar o dar de alta la parte en 'parts'
         let matchedPart = partsCatalog.find(cp => cp.part_number.toUpperCase() === p.part_number.toUpperCase());
         if (!matchedPart) {
-          const { data: dbP } = await client.from('parts').select('id, part_number, part_name, product_type').ilike('part_number', p.part_number).limit(1);
+          const { data: dbP } = await client.from('parts').select('id, part_number, part_name, product_type, unit_of_measure, uom').ilike('part_number', p.part_number).limit(1);
           if (dbP && dbP.length > 0) {
             matchedPart = dbP[0];
           } else {
@@ -737,7 +744,8 @@ async function confirmarRecepcion(){
               part_number: p.part_number,
               part_name: p.part_name || 'Material Industrial Comprado',
               product_type: isResina ? 'RESINA' : 'COMPONENTE',
-              uom: p.uom || 'PZA',
+              unit_of_measure: window.KraemUom ? KraemUom.normalize(p.uom || 'PZA') : (p.uom || 'PZA'),
+              uom: window.KraemUom ? KraemUom.normalize(p.uom || 'PZA') : (p.uom || 'PZA'),
               obsolete: false
             };
             const { data: insPart, error: insErr } = await client.from('parts').insert([newPartData]).select().single();
@@ -751,15 +759,22 @@ async function confirmarRecepcion(){
         const targetPartId = matchedPart?.id || p.part_id || null;
         p.resolved_part_id = targetPartId;
 
-        // 2. Insertar movimiento de ENTRADA en 'inventory_movements'
+        // 2. Insertar movimiento de ENTRADA en 'inventory_movements' (convirtiendo a la UoM base en WMS si difiere de la OC)
+        const poUom = window.KraemUom ? KraemUom.normalize(p.uom || 'PZA') : (p.uom || 'PZA');
+        const stockUom = window.KraemUom ? KraemUom.getPartUom(matchedPart || { part_number: p.part_number, unit_of_measure: poUom }) : poUom;
+        const conv = window.KraemUom ? KraemUom.convert(p.cantidad, poUom, stockUom) : { qty: p.cantidad, converted: false };
+        const wmsQty = conv.converted ? Number(conv.qty.toFixed(4)) : p.cantidad;
+        const uomMov = conv.converted ? stockUom : poUom;
+        const convTag = conv.converted ? ` [Conv OC: ${p.cantidad} ${poUom} → ${wmsQty} ${stockUom}]` : '';
         const movPayload = {
           part_id: targetPartId,
-          quantity: p.cantidad,
+          uom: uomMov,
+          quantity: wmsQty,
           movement_type: 'ENTRADA',
           to_location_id: p.location_id,
           lot_number: p.lote,
           area: 'ALMACEN',
-          comment: `[RECIBO_OC: ${selectedOC.folio}] [FACTURA: ${factura}] Proveedor: ${selectedOC.proveedor_nombre} · Recibió: ${recibio}`,
+          comment: `[RECIBO_OC: ${selectedOC.folio}] [FACTURA: ${factura}] Proveedor: ${selectedOC.proveedor_nombre} · Recibió: ${recibio}${convTag}`,
           status_stock: 'DISPONIBLE',
           orden_produccion_folio: selectedOC.folio,
           cliente_destino: selectedOC.proveedor_nombre,
@@ -767,7 +782,12 @@ async function confirmarRecepcion(){
           created_at: new Date().toISOString()
         };
 
-        const { error: movError } = await client.from('inventory_movements').insert([movPayload]);
+        let { error: movError } = await client.from('inventory_movements').insert([movPayload]);
+        if (movError && (movError.code === '42703' || movError.code === 'PGRST204' || String(movError.message || '').includes('uom'))) {
+          const { uom, ...fallbackPayload } = movPayload;
+          const retryRes = await client.from('inventory_movements').insert([fallbackPayload]);
+          movError = retryRes.error;
+        }
         if (!movError) {
           p.item_ref.cantidad_recibida = p.nueva_recibida;
           syncedPartidas.push(p);

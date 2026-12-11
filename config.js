@@ -3549,3 +3549,130 @@ window.KraemSettings = (function () {
         }
     };
 })();
+
+// ============================================================================
+// 5. MOTOR CENTRAL DE UNIDADES DE MEDIDA (UoM) Y CONVERSIÓN AUTOMÁTICA
+// ============================================================================
+window.KraemUom = (function () {
+    const UNITS = {
+        // Masa (base: KG)
+        KG:  { code: 'KG',  label: 'Kilogramo (KG)',   dim: 'MASS',   toBase: 1,          decimal: true },
+        G:   { code: 'G',   label: 'Gramo (G)',        dim: 'MASS',   toBase: 0.001,      decimal: true },
+        MG:  { code: 'MG',  label: 'Miligramo (MG)',   dim: 'MASS',   toBase: 0.000001,   decimal: true },
+        T:   { code: 'T',   label: 'Tonelada (T)',     dim: 'MASS',   toBase: 1000,       decimal: true },
+        LB:  { code: 'LB',  label: 'Libra (LB)',       dim: 'MASS',   toBase: 0.45359237, decimal: true },
+        // Conteo (base: PZA)
+        PZA: { code: 'PZA', label: 'Pieza (PZA)',      dim: 'COUNT',  toBase: 1,          decimal: false },
+        EA:  { code: 'EA',  label: 'Unidad (EA)',      dim: 'COUNT',  toBase: 1,          decimal: false },
+        CAJ: { code: 'CAJ', label: 'Caja (CAJ)',       dim: 'COUNT',  toBase: 1,          decimal: false },
+        JGO: { code: 'JGO', label: 'Juego (JGO)',      dim: 'COUNT',  toBase: 1,          decimal: false },
+        // Longitud (base: M)
+        M:   { code: 'M',   label: 'Metro (M)',        dim: 'LENGTH', toBase: 1,          decimal: true },
+        CM:  { code: 'CM',  label: 'Centímetro (CM)',  dim: 'LENGTH', toBase: 0.01,       decimal: true },
+        MM:  { code: 'MM',  label: 'Milímetro (MM)',   dim: 'LENGTH', toBase: 0.001,      decimal: true },
+        ROL: { code: 'ROL', label: 'Rollo (ROL)',      dim: 'LENGTH', toBase: 1,          decimal: false },
+        // Volumen (base: L)
+        L:   { code: 'L',   label: 'Litro (L)',        dim: 'VOLUME', toBase: 1,          decimal: true },
+        ML:  { code: 'ML',  label: 'Mililitro (ML)',   dim: 'VOLUME', toBase: 0.001,      decimal: true }
+    };
+
+    const ALIASES = {
+        GR: 'G', GRS: 'G', GRAMO: 'G', GRAMOS: 'G', GRAM: 'G', GRAMS: 'G',
+        KGS: 'KG', KILO: 'KG', KILOS: 'KG', KILOGRAMO: 'KG', KILOGRAMOS: 'KG',
+        MGS: 'MG', MILIGRAMO: 'MG', MILIGRAMOS: 'MG',
+        TON: 'T', TONS: 'T', TONELADA: 'T', TONELADAS: 'T', MT: 'T',
+        LBS: 'LB', LIBRA: 'LB', LIBRAS: 'LB',
+        PZS: 'PZA', PZ: 'PZA', PCS: 'PZA', PC: 'PZA', PIEZA: 'PZA', PIEZAS: 'PZA', PIECE: 'PZA', PIECES: 'PZA',
+        EACH: 'EA', UNIDAD: 'EA', UND: 'EA', UDS: 'EA',
+        CAJA: 'CAJ', CAJAS: 'CAJ', BOX: 'CAJ',
+        JUEGO: 'JGO', JUEGOS: 'JGO', SET: 'JGO',
+        MTS: 'M', METRO: 'M', METROS: 'M', METER: 'M', METERS: 'M',
+        CMS: 'CM', CENTIMETRO: 'CM', CENTIMETROS: 'CM',
+        MMS: 'MM', MILIMETRO: 'MM', MILIMETROS: 'MM',
+        ROLLO: 'ROL', ROLLOS: 'ROL', ROLL: 'ROL',
+        LT: 'L', LTS: 'L', LITRO: 'L', LITROS: 'L', LITER: 'L', LITERS: 'L',
+        MLS: 'ML', MILILITRO: 'ML', MILILITROS: 'ML'
+    };
+
+    const DEFAULT_ORDER = ['PZA', 'KG', 'G', 'T', 'LB', 'M', 'CM', 'MM', 'L', 'ML', 'CAJ', 'ROL', 'JGO', 'EA'];
+
+    function normalize(raw, fallback = 'PZA') {
+        const clean = String(raw || '').trim().toUpperCase().replace(/\./g, '');
+        if (!clean) return fallback;
+        if (UNITS[clean]) return clean;
+        if (ALIASES[clean]) return ALIASES[clean];
+        return clean;
+    }
+
+    function getPartUom(partObj) {
+        if (!partObj) return 'PZA';
+        const pt = String(partObj.product_type || partObj.part_type || '').trim().toUpperCase();
+        const uomCol = normalize(partObj.uom, '');
+        const uomFull = normalize(partObj.unit_of_measure, '');
+        if (pt === 'RESINA') {
+            if (uomFull && UNITS[uomFull]?.dim === 'MASS') return uomFull;
+            if (uomCol && UNITS[uomCol]?.dim === 'MASS') return uomCol;
+            return 'KG';
+        }
+        return uomFull || uomCol || 'PZA';
+    }
+
+    function isDecimal(uom) {
+        const u = normalize(uom, 'PZA');
+        return UNITS[u] ? !!UNITS[u].decimal : false;
+    }
+
+    function convert(qty, fromUom, toUom) {
+        const num = Number(qty);
+        const safeQty = Number.isFinite(num) ? num : 0;
+        const from = normalize(fromUom, 'PZA');
+        const to = normalize(toUom, from);
+
+        if (from === to) {
+            return { value: safeQty, converted: false, compatible: true, from, to, factor: 1 };
+        }
+        const uFrom = UNITS[from];
+        const uTo = UNITS[to];
+        if (!uFrom || !uTo) {
+            return { value: safeQty, converted: false, compatible: false, from, to, factor: 1 };
+        }
+        if ((from === 'EA' && to === 'PZA') || (from === 'PZA' && to === 'EA')) {
+            return { value: safeQty, converted: false, compatible: true, from, to, factor: 1 };
+        }
+        if (uFrom.dim !== uTo.dim) {
+            return { value: safeQty, converted: false, compatible: false, from, to, factor: 1 };
+        }
+        if (uFrom.dim === 'COUNT' || (from === 'ROL' && to !== 'ROL') || (to === 'ROL' && from !== 'ROL')) {
+            return { value: safeQty, converted: false, compatible: false, from, to, factor: 1 };
+        }
+        const factor = uFrom.toBase / uTo.toBase;
+        const val = Number((safeQty * factor).toPrecision(12));
+        return { value: val, converted: true, compatible: true, from, to, factor };
+    }
+
+    function formatQty(qty, uom, maxDecimals) {
+        const u = normalize(uom, 'PZA');
+        const num = Number(qty);
+        const safe = Number.isFinite(num) ? num : 0;
+        const dec = isDecimal(u);
+        const maxDec = maxDecimals !== undefined ? maxDecimals : (dec ? 4 : 0);
+        const formatted = safe.toLocaleString('es-MX', {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: maxDec
+        });
+        return `${formatted} ${u}`;
+    }
+
+    function optionsHtml(selected, opts) {
+        const sel = normalize(selected, 'PZA');
+        const list = (opts && Array.isArray(opts.order)) ? opts.order.slice() : DEFAULT_ORDER.slice();
+        if (sel && !list.includes(sel)) list.unshift(sel);
+        return list.map(code => {
+            const info = UNITS[code];
+            const lbl = info ? info.label : code;
+            return `<option value="${code}" ${code === sel ? 'selected' : ''}>${lbl}</option>`;
+        }).join('');
+    }
+
+    return { UNITS, DEFAULT_ORDER, normalize, getPartUom, isDecimal, convert, formatQty, optionsHtml };
+})();

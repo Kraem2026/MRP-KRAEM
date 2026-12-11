@@ -465,13 +465,16 @@ th { background:var(--bg); font-weight:800; color:var(--text-secondary); text-tr
     <!-- ===================================================================== -->
     <div id="divQtyInput" class="form-group">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
-        <label id="lQty" style="margin:0;">Cantidad de Piezas *</label>
+        <label id="lQty" style="margin:0;">Cantidad *</label>
         <label style="margin:0; text-transform:none; font-size:12px; cursor:pointer; display:flex; align-items:center; gap:5px;">
           <input type="checkbox" id="chkParcial" style="width:auto;" onchange="if(this.checked){qty.focus();qty.select();}">
           <span id="lblParcialSwitch" style="font-weight:700; color:var(--warning);">⚠️ ¿Es Parcial? (Caja/Carro incompleto)</span>
         </label>
       </div>
-      <input type="number" id="qty" placeholder="0" min="1">
+      <div class="input-with-btn">
+        <input type="number" id="qty" placeholder="0" min="1" step="1" style="flex:1;">
+        <span id="qtyUomBadge" style="display:inline-flex; align-items:center; justify-content:center; padding:0 14px; border-radius:10px; border:1px solid var(--border); background:rgba(37,99,235,0.08); color:var(--primary); font-weight:800; font-size:13px; min-width:64px;">PZA</span>
+      </div>
     </div>
 
     <!-- Campos preparados para Órdenes de Producción / Embarque y Comentario -->
@@ -685,7 +688,7 @@ const i18n = {
     phLocDest: "Busca o escanea hilera destino...",
     lContDest: "🛒 Contenedor / Carrito DESTINO (opcional)",
     phContDest: "Busca o escanea carrito destino...",
-    lQty: "Cantidad de Piezas *",
+    lQty: "Cantidad *",
     lblParcialSwitch: "⚠️ ¿Es Parcial? (Caja/Carro incompleto)",
     lOrdenFolio: "Folio Orden (OP / Embarque)",
     phOrdenFolio: "Opcional (Ej: OP-104)",
@@ -770,7 +773,7 @@ const i18n = {
     phLocDest: "도착 열(Hilera) 검색 또는 스캔...",
     lContDest: "🛒 도착 대차 / 컨테이너 (선택 사항)",
     phContDest: "도착 대차 검색 또는 스캔...",
-    lQty: "수량 (Piezas) *",
+    lQty: "수량 *",
     lblParcialSwitch: "⚠️ 잔량/부분 포장입니까? (박스/대차 미완성)",
     lOrdenFolio: "작업/출하 지시 번호 (OP)",
     phOrdenFolio: "선택 사항 (예: OP-104)",
@@ -931,8 +934,8 @@ async function cargarCatalogos() {
   }
   
   const rawParts = window.fetchAllRows 
-    ? await window.fetchAllRows('parts', { client: _client, select: 'id, part_number, std_pack, is_archived_duplicate', orderBy: 'part_number' })
-    : ((await _client.from('parts').select('id, part_number, std_pack, is_archived_duplicate')).data || []);
+    ? await window.fetchAllRows('parts', { client: _client, select: 'id, part_number, part_name, product_type, unit_of_measure, uom, std_pack, is_archived_duplicate', orderBy: 'part_number' })
+    : ((await _client.from('parts').select('id, part_number, part_name, product_type, unit_of_measure, uom, std_pack, is_archived_duplicate')).data || []);
   if(rawParts) parts = rawParts.filter(p => !p.is_archived_duplicate);
   
   const {data:l} = await _client.from('locations').select('id, location_code, area_id, type, qr_code, status_operativo, motivo_estado');
@@ -980,13 +983,16 @@ async function cargarAlertasWipPendienteWms() {
       return;
     }
     banner.style.display = 'block';
-    listEl.innerHTML = data.map((row, i) => `
+    listEl.innerHTML = data.map((row, i) => {
+      const u = getPartUomById(row.part_id);
+      return `
       <button type="button" class="wip-alert-pill" onclick="abrirRetiroWipPendiente(${i})" title="Clic para retirar este remanente y dejar la prensa en 0">
         <span>📍 ${row.wip_location}</span>
         <span style="color:var(--primary)">${row.part_number || ('ID ' + row.part_id)}</span>
-        <span style="background:rgba(239,68,68,0.16); color:var(--danger); padding:1px 6px; border-radius:999px;">${Number(row.quantity).toLocaleString()} pzs</span>
+        <span style="background:rgba(239,68,68,0.16); color:var(--danger); padding:1px 6px; border-radius:999px;">${Number(row.quantity).toLocaleString()} ${u}</span>
       </button>
-    `).join('');
+    `;
+    }).join('');
     window._wmsWipPendientes = data;
   } catch (e) {
     console.warn('cargarAlertasWipPendienteWms:', e);
@@ -1402,10 +1408,40 @@ function aplicarReglaLoteAutomatico() {
   }
 }
 
+function getPartObjById(partIdOpt) {
+  const pid = partIdOpt !== undefined && partIdOpt !== null ? partIdOpt : selPartId;
+  if (!pid) return null;
+  return parts.find(p => Number(p.id) === Number(pid)) || null;
+}
+
+function getPartUomById(partIdOpt) {
+  const p = getPartObjById(partIdOpt);
+  if (window.KraemUom) return KraemUom.getPartUom(p);
+  if (!p) return 'PZA';
+  const pt = String(p.product_type || '').toUpperCase();
+  return (p.unit_of_measure || p.uom || (pt === 'RESINA' ? 'KG' : 'PZA')).toUpperCase();
+}
+
+function actualizarUomEnFormulario(partIdOpt) {
+  const uom = getPartUomById(partIdOpt);
+  const dec = window.KraemUom ? KraemUom.isDecimal(uom) : ['KG','G','MG','T','LB','M','CM','MM','L','ML'].includes(uom);
+  const badge = document.getElementById('qtyUomBadge');
+  if (badge) badge.textContent = uom;
+  const lbl = document.getElementById('lQty');
+  if (lbl) lbl.textContent = `Cantidad (${uom}) *`;
+  if (qty) {
+    qty.step = dec ? '0.001' : '1';
+    qty.min = dec ? '0.001' : '1';
+    qty.placeholder = dec ? '0.000' : '0';
+  }
+}
+
 async function alSeleccionarParte(parte) {
   selPartId = parte.id;
   partSearch.value = parte.part_number;
   partResults.style.display = 'none';
+  const partUom = getPartUomById(parte.id);
+  actualizarUomEnFormulario(parte.id);
 
   const empaqueMatches = empaquesPartes.filter(r => r.active !== false && (Number(r.part_id) === Number(parte.id) || r.part_number === parte.part_number));
   const rel = empaqueMatches.find(r => r.es_empaque_primario) || empaqueMatches[0];
@@ -1416,7 +1452,7 @@ async function alSeleccionarParte(parte) {
     document.getElementById('stdPackText').innerText = rel
       ? (rel.es_empaque_primario ? `Empaque Estándar Oficial` : `Empaque Estándar Alternativo`)
       : `Empaque Estándar (Catálogo Partes)`;
-    document.getElementById('stdPackQty').innerText = `${stdPackVal} pzs / empaque`;
+    document.getElementById('stdPackQty').innerText = `${stdPackVal} ${partUom} / empaque`;
     if (mode === 'ENTRADA' && !document.getElementById('chkParcial').checked) {
       qty.value = stdPackVal;
     }
@@ -1550,7 +1586,7 @@ async function buscarLoteAutomaticoFIFO() {
         </div>
       </div>
       <div style="text-align:right;">
-        <div style="font-size:16px; font-weight:900; color:var(--primary);">${item.quantity} pzs</div>
+        <div style="font-size:16px; font-weight:900; color:var(--primary);">${Number(item.quantity).toLocaleString()} ${getPartUomById(item.part_id || selPartId)}</div>
         <div style="font-size:10px; color:var(--text-secondary);">${bloqueadoParaSalida && mode === 'SALIDA' ? '🚫 Bloqueado Salida' : 'Toca para elegir'}</div>
       </div>
     `;
@@ -1605,10 +1641,11 @@ partSearch.oninput = () => {
   const v = partSearch.value.toUpperCase();
   partResults.innerHTML = '';
   if (!v) { partResults.style.display = 'none'; return; }
-  const m = parts.filter(p => p.part_number.includes(v)).slice(0, 10);
+  const m = parts.filter(p => p.part_number.includes(v) || (p.part_name && p.part_name.toUpperCase().includes(v))).slice(0, 12);
   m.forEach(p => { 
     const d = document.createElement('div'); 
-    d.innerHTML = `<b>${p.part_number}</b>`; 
+    const u = getPartUomById(p.id);
+    d.innerHTML = `<b>${p.part_number}</b> <small style="color:var(--text-secondary);">· ${p.part_name || ''} [${u}]</small>`; 
     d.onclick = () => alSeleccionarParte(p); 
     partResults.appendChild(d); 
   });
@@ -1743,7 +1780,8 @@ async function abrirModalStock() {
     const bloq = (mode === 'SALIDA' && (st === 'CALIDAD' || st === 'RETRABAJO' || st === 'SCRAP'));
     const stTag = st === 'CALIDAD' ? ' <b style="color:#f59e0b">[CUARENTENA]</b>' : (st === 'RETRABAJO' ? ' <b style="color:#f97316">[RETRABAJO]</b>' : (st === 'SCRAP' ? ' <b style="color:#ef4444">[SCRAP]</b>' : (st === 'ASIGNADO' ? ' <b style="color:#3b82f6">[ASIGNADO]</b>' : '')));
     const contLabel = i.container_code ? `🛒 ${i.container_code}` : `📦 Suelto`;
-    d.innerHTML = `📍 <b>${i.location}</b> [${contLabel}] (${i.area})${stTag}<br>Parte: <b>${i.part_number || ''}</b> - Lote: <b>${i.lot_number || 'S/L'}</b> - <b style="color:var(--success)">${i.quantity} pzas</b>`;
+    const u = getPartUomById(i.part_id || selPartId);
+    d.innerHTML = `📍 <b>${i.location}</b> [${contLabel}] (${i.area})${stTag}<br>Parte: <b>${i.part_number || ''}</b> - Lote: <b>${i.lot_number || 'S/L'}</b> - <b style="color:var(--success)">${Number(i.quantity).toLocaleString()} ${u}</b>`;
 
     d.onclick = () => {
       if (bloq) {
@@ -1870,8 +1908,11 @@ async function procesarGuardado() {
   if (mode === 'TRANSFERENCIA' && transferMode === 'PULL_MES') {
     if (!selPullMesRun) return alert("❌ Selecciona la prensa activa de MES de la cual estás recogiendo piezas.");
     if (!selPullMesRun.part_id) return alert("❌ Esta corrida MES no tiene un Número de Parte asociado.");
-    const qPull = parseInt(qty.value, 10);
-    if (!qPull || qPull <= 0) return alert("❌ Ingresa una cantidad válida de piezas a retirar de la prensa.");
+    const pullUom = getPartUomById(selPullMesRun.part_id);
+    const pullDec = window.KraemUom ? KraemUom.isDecimal(pullUom) : ['KG','G','MG','T','LB','M','CM','MM','L','ML'].includes(pullUom);
+    const rawPull = parseFloat(qty.value);
+    const qPull = Number.isFinite(rawPull) ? (pullDec ? Math.round(rawPull * 10000) / 10000 : parseInt(qty.value, 10)) : 0;
+    if (!qPull || qPull <= 0) return alert("❌ Ingresa una cantidad válida a retirar de la prensa.");
     if (!selDestId) return alert("❌ Selecciona la Ubicación Fija de DESTINO (y Carrito opcional; déjalo vacío si va en Caja de Cartón / Suelto).");
 
     const destLocObj = locations.find(l => Number(l.id) === Number(selDestId));
@@ -1953,8 +1994,14 @@ async function procesarGuardado() {
     return;
   }
 
-  const q = parseInt(qty.value, 10);
-  if (!selPartId || !q || q <= 0) return alert("Completa los campos obligatorios (Número de parte y cantidad válida).");
+  const partUom = getPartUomById(selPartId);
+  const allowDec = window.KraemUom ? KraemUom.isDecimal(partUom) : ['KG','G','MG','T','LB','M','CM','MM','L','ML'].includes(partUom);
+  const rawQ = parseFloat(qty.value);
+  if (!selPartId || !Number.isFinite(rawQ) || rawQ <= 0) return alert("Completa los campos obligatorios (Número de parte y cantidad válida).");
+  if (!allowDec && !Number.isInteger(rawQ)) {
+    return alert(`La unidad de este material (${partUom}) requiere cantidad entera (sin decimales).`);
+  }
+  const q = allowDec ? Math.round(rawQ * 10000) / 10000 : Math.round(rawQ);
 
   const isNeg = (mode === 'AJUSTE' && ajusteTipo.value === 'NEG');
   // ENTRADA (inyección / compra) NO requiere origen. Solo SALIDA, REUBICAR y AJUSTE negativo lo necesitan.
@@ -2009,7 +2056,7 @@ async function procesarGuardado() {
       .filter(f => String(f.lot_number || '') === String(loteFormateado || ''))
       .reduce((s, f) => s + Number(f.quantity || 0), 0);
     if (q > disponible) {
-      return alert(`❌ STOCK INSUFICIENTE\n\nSolo hay ${disponible} pzs de este lote en la ubicación/contenedor de origen y quieres mover ${q} pzs.\n\nVerifica la cantidad, el carrito y el lote (toca el campo de origen para elegir del stock).`);
+      return alert(`❌ STOCK INSUFICIENTE\n\nSolo hay ${disponible} ${partUom} de este lote en la ubicación/contenedor de origen y quieres mover ${q} ${partUom}.\n\nVerifica la cantidad, el carrito y el lote (toca el campo de origen para elegir del stock).`);
     }
   }
 
@@ -2274,6 +2321,7 @@ function mostrarModalDuplicado(info) {
       esEntrada ? 'POSIBLE ENTRADA DUPLICADA' : 'POSIBLE SALIDA DUPLICADA'
     }`;
 
+    const dupUom = getPartUomById(selPartId);
     if (info.tipo === 'ENTRADA_STOCK_CARRO') {
       boxEl.innerHTML = `
         <div style="margin-bottom:6px; font-weight:800; color:#b45309;">
@@ -2281,7 +2329,7 @@ function mostrarModalDuplicado(info) {
         </div>
         <div>📦 N° de Parte: <b>${info.partCode}</b></div>
         <div>🛒 Ubicación Móvil: <b>${info.contCode}</b> • 📍 Destino nuevo: <b>${info.locCode || '-'}</b></div>
-        <div>📊 Existencia actual en carrito: <b style="color:var(--primary);">${info.stockActualCarrito} pzs</b> • Nueva entrada: <b>+${info.nuevaQty} pzs</b></div>
+        <div>📊 Existencia actual en carrito: <b style="color:var(--primary);">${info.stockActualCarrito} ${dupUom}</b> • Nueva entrada: <b>+${info.nuevaQty} ${dupUom}</b></div>
       `;
     } else {
       const p = info.prev;
@@ -2303,13 +2351,13 @@ function mostrarModalDuplicado(info) {
         <div>🔖 Folio previo: <b>#${p.id}</b> • 👤 Operador: <b>${oper}</b></div>
         <div>📦 N° de Parte: <b>${info.partCode}</b></div>
         <div>📍 Ubicación Fija: <b>${prevLoc}</b> (${p.area || '-'}) • 🛒 Ubicación Móvil: <b>${prevCont || '- (Suelto)'}</b></div>
-        <div>🔢 Cantidad previa: <b>${prevQty} pzs</b> ${
+        <div>🔢 Cantidad previa: <b>${prevQty} ${dupUom}</b> ${
           mismaCant
             ? '<span style="background:#fee2e2; color:#b91c1c; padding:1px 6px; border-radius:4px; font-size:11px; font-weight:800;">MISMA CANTIDAD</span>'
-            : `• Nueva: <b>${info.nuevaQty} pzs</b>`
+            : `• Nueva: <b>${info.nuevaQty} ${dupUom}</b>`
         }</div>
         ${esEntrada && info.stockActualCarrito > 0
-          ? `<div style="margin-top:4px;">📊 Stock actual en carrito <b>${info.contCode}</b>: <b style="color:var(--primary);">${info.stockActualCarrito} pzs</b></div>`
+          ? `<div style="margin-top:4px;">📊 Stock actual en carrito <b>${info.contCode}</b>: <b style="color:var(--primary);">${info.stockActualCarrito} ${dupUom}</b></div>`
           : ''}
         ${info.extraCount > 0
           ? `<div style="margin-top:4px; font-size:11px; color:var(--text-secondary);">+ ${info.extraCount} movimiento(s) similar(es) adicional(es) en el mismo periodo.</div>`
@@ -2369,6 +2417,23 @@ async function propagarEstatusTransferencia(userId, movs) {
   }
 }
 
+async function insertInventoryMovementsSafe(rows) {
+  let { error } = await _client.from('inventory_movements').insert(rows);
+  if (error && (error.code === '42703' || error.code === 'PGRST204' || String(error.message || '').includes('uom'))) {
+    const cleanRows = rows.map(({ uom, ...rest }) => rest);
+    const retry = await _client.from('inventory_movements').insert(cleanRows);
+    error = retry.error;
+  }
+  if (error && (error.code === '22P02' || String(error.message || '').includes('invalid input syntax for type integer'))) {
+    return {
+      error: {
+        message: 'La columna quantity en Supabase todavía es integer y no acepta decimales. Ejecuta wms_uom_estandar_erp.sql en Supabase -> SQL Editor para habilitar decimales (KG/M/L).'
+      }
+    };
+  }
+  return { error };
+}
+
 async function guardarMovimientoMasivo(userId, comm, registrosStock, tipoMasivo, ordenFolio) {
   const rows = [];
   const areaDestText = (areaDestSelect.options[areaDestSelect.selectedIndex] || {}).text || '';
@@ -2380,8 +2445,10 @@ async function guardarMovimientoMasivo(userId, comm, registrosStock, tipoMasivo,
     const groupId = `TR-${Date.now()}-${idx}`;
     // Si no se eligió carrito destino, cada pieza conserva el carrito en el que ya viajaba
     const containerDestId = selDestContId || item.container_id || null;
+    const itemUom = getPartUomById(item.part_id);
     const base = {
       part_id: item.part_id,
+      uom: itemUom,
       comment: `${etiqueta} ${comm}`,
       user_id: userId,
       lot_number: item.lot_number || null,
@@ -2420,7 +2487,7 @@ async function guardarMovimientoMasivo(userId, comm, registrosStock, tipoMasivo,
     });
   });
 
-  const { error } = await _client.from('inventory_movements').insert(rows);
+  const { error } = await insertInventoryMovementsSafe(rows);
   if (error) {
     alert(mensajeErrorMovimiento(error));
   } else {
@@ -2440,6 +2507,7 @@ async function guardarMovimiento(userId, q, comm, loteEspecifico, ordenFolio) {
   const containerDestId = selDestContId || null;
   const esParcial = document.getElementById('chkParcial').checked;
   const lotValue = loteEspecifico ? loteEspecifico : null;
+  const partUom = getPartUomById(selPartId);
 
   // En ENTRADA no hay origen; la procedencia (opcional) solo queda como nota de trazabilidad
   let commFinal = comm;
@@ -2450,6 +2518,7 @@ async function guardarMovimiento(userId, q, comm, loteEspecifico, ordenFolio) {
 
   const base = {
     part_id: selPartId,
+    uom: partUom,
     area: usaDest ? areaDestText : areaOrigText,
     area_id: usaDest ? areaDestId : areaOrigId,
     comment: commFinal,
@@ -2474,7 +2543,7 @@ async function guardarMovimiento(userId, q, comm, loteEspecifico, ordenFolio) {
     rows.push({ ...base, transfer_group_id: groupId, area: areaDestText, area_id: areaDestId, quantity: q, to_location_id: selDestId, to_container_id: containerDestId, movement_type: 'TRANSFERENCIA' });
   }
 
-  const { error } = await _client.from('inventory_movements').insert(rows);
+  const { error } = await insertInventoryMovementsSafe(rows);
   if (error) { alert(mensajeErrorMovimiento(error)); return; }
 
   if (mode === 'TRANSFERENCIA') {
@@ -2570,7 +2639,7 @@ async function cargarMovimientosRecientes() {
         <td><b>${m.area || '-'}</b></td>
         <td>${locFijaCell}</td>
         <td>${locMovilCell}</td>
-        <td style="text-align:right; font-weight:800;">${m.quantity}</td>
+        <td style="text-align:right; font-weight:800;">${Number(m.quantity).toLocaleString()} <small style="color:var(--text-secondary);">${(() => { const po = parts.find(px => px.part_number === m.part_number); return po ? getPartUomById(po.id) : 'PZA'; })()}</small></td>
         <td>${m.lot_number || '-'}</td>
         <td style="font-weight:700; color:var(--primary);">👤 ${(m.user_email || 'OPERADOR').split('@')[0]}</td>
         <td style="text-align:center;">${botonAccion}</td>
@@ -2581,12 +2650,14 @@ async function cargarMovimientosRecientes() {
 
 function abrirModalReversa(id, part, qty, tipo, contenedor) {
   selectedMovementToReverse = id;
+  const po = parts.find(px => px.part_number === part);
+  const uomTxt = po ? getPartUomById(po.id) : 'PZA';
   const notaTransf = (tipo === 'TRANSFERENCIA')
     ? `<br><span style="color:var(--purple); font-weight:800;">🔗 Nota: Al ser TRANSFERENCIA, el sistema reversará automáticamente ambos lados (Origen A y Destino B) para que no se descuadre.</span>`
     : '';
   document.getElementById('resumenReversaText').innerHTML = `
     <b>Movimiento a Reversar: Folio #${id}</b><br>
-    Pieza: <b>${part}</b> • Cantidad: <b>${qty} pzs</b> • Tipo: <b>${tipo}</b><br>
+    Pieza: <b>${part}</b> • Cantidad: <b>${qty} ${uomTxt}</b> • Tipo: <b>${tipo}</b><br>
     Ubicación/Carro: <b>${contenedor}</b>${notaTransf}
   `;
   document.getElementById('revMotivoSelect').value = '';

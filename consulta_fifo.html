@@ -687,13 +687,29 @@ function renderPillEstatus(stInfo) {
 // =========================================================================
 // CARGA DE CATÁLOGOS
 // =========================================================================
+function getPartUom(itemOrNp) {
+  let pObj = null;
+  if (itemOrNp && typeof itemOrNp === 'object') {
+    pObj = (itemOrNp.part_id && parts.find(p => Number(p.id) === Number(itemOrNp.part_id)))
+        || (itemOrNp.part_number && parts.find(p => String(p.part_number || '').toUpperCase() === String(itemOrNp.part_number || '').toUpperCase()))
+        || itemOrNp;
+  } else if (itemOrNp) {
+    const k = String(itemOrNp).toUpperCase();
+    pObj = parts.find(p => String(p.part_number || '').toUpperCase() === k);
+  }
+  return window.KraemUom ? KraemUom.getPartUom(pObj || {}) : (pObj?.unit_of_measure || pObj?.uom || 'PZA');
+}
+function fmtFifoQty(qty, uom) {
+  return window.KraemUom ? KraemUom.formatQty(qty, uom) : Number(qty || 0).toLocaleString();
+}
+
 async function cargarCatalogos() {
   setLang(currentLang);
   await cargarMapaEstatus();
 
   const pParts = window.fetchAllRows 
-    ? await window.fetchAllRows('parts', { client: _client, select: 'id, part_number, description', orderBy: 'part_number' })
-    : ((await _client.from('parts').select('id, part_number, description')).data || []);
+    ? await window.fetchAllRows('parts', { client: _client, select: 'id, part_number, description, product_type, unit_of_measure, uom', orderBy: 'part_number' })
+    : ((await _client.from('parts').select('id, part_number, description, product_type, unit_of_measure, uom')).data || []);
   if(pParts) parts = pParts;
 
   const {data: c} = await _client.from('locations').select('id, location_code, type').or('type.eq.Móvil,type.eq.Contenedor');
@@ -819,11 +835,12 @@ async function buscarEstrategiaFIFO(partId, partNumber, partDesc) {
     const st = obtenerInfoEstatusItem(r).status;
     return acc + ((st === 'CALIDAD' || st === 'RETRABAJO' || st === 'SCRAP') ? 0 : (Number(r.quantity) || 0));
   }, 0);
+  const partUom = getPartUom({ part_id: partId, part_number: partNumber });
 
   divResultados.innerHTML = `
     <div class="results-header">
       <div>
-        <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:800;">Ruta FIFO Sugerida (${inventario.length} lotes • <span style="color:var(--success);">Hábil Embarque: ${totalHabil.toLocaleString()} pzas</span> • Físico Total: ${totalFisico.toLocaleString()} pzas):</span>
+        <span style="font-size:11px; text-transform:uppercase; color:var(--text-secondary); font-weight:800;">Ruta FIFO Sugerida (${inventario.length} lotes • <span style="color:var(--success);">Hábil Embarque: ${fmtFifoQty(totalHabil, partUom)} ${partUom}</span> • Físico Total: ${fmtFifoQty(totalFisico, partUom)} ${partUom}):</span>
       </div>
       <button class="btn-excel" onclick="descargarExcel()"><i class="fas fa-file-excel"></i> Descargar Excel</button>
     </div>
@@ -834,6 +851,7 @@ async function buscarEstrategiaFIFO(partId, partNumber, partDesc) {
   inventario.forEach((item) => {
     item.part_number = partNumber;
     item.part_name = descripcionFinal;
+    item._uom = partUom;
     const stInfo = obtenerInfoEstatusItem(item);
     const esBloqueado = (stInfo.status === 'CALIDAD' || stInfo.status === 'RETRABAJO' || stInfo.status === 'SCRAP');
 
@@ -862,7 +880,7 @@ async function buscarEstrategiaFIFO(partId, partNumber, partDesc) {
           <div style="font-size:12px; color:var(--text-secondary);">${descripcionFinal} • 🏭 Área: <b>${item.area || 'N/A'}</b></div>
         </div>
         <div style="text-align:right;">
-          <div style="font-size:22px; font-weight:900; color:var(--success);">${item.quantity.toLocaleString()} <span style="font-size:12px;">pzas</span></div>
+          <div style="font-size:22px; font-weight:900; color:var(--success);">${fmtFifoQty(item.quantity, partUom)} <span style="font-size:12px;">${partUom}</span></div>
         </div>
       </div>
 
@@ -924,6 +942,8 @@ async function buscarContenidoUbicacion(locationCode) {
   `;
 
   inventario.forEach((item) => {
+    const itemUom = getPartUom(item);
+    item._uom = itemUom;
     const stInfo = obtenerInfoEstatusItem(item);
     const itemEncoded = encodeURIComponent(JSON.stringify(item));
     const card = document.createElement('div');
@@ -938,7 +958,7 @@ async function buscarContenidoUbicacion(locationCode) {
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <div style="font-size:12px; color:var(--text-secondary);">${item.part_name || 'Sin descripción disponible'}</div>
-        <div style="font-size:20px; font-weight:900; color:var(--success);">${item.quantity.toLocaleString()} pzas</div>
+        <div style="font-size:20px; font-weight:900; color:var(--success);">${fmtFifoQty(item.quantity, itemUom)} <span style="font-size:12px;">${itemUom}</span></div>
       </div>
       <div class="info-grid">
         <div class="info-block"><span class="info-label">🛒 Contenedor / Carro</span><span class="info-value" style="color:#d97706;">${item.container_code || 'N/A (Suelto)'}</span></div>
@@ -987,6 +1007,8 @@ async function buscarContenidoCarrito(containerId, containerCode) {
   `;
 
   inventario.forEach((item) => {
+    const itemUom = getPartUom(item);
+    item._uom = itemUom;
     const stInfo = obtenerInfoEstatusItem(item);
     const itemEncoded = encodeURIComponent(JSON.stringify(item));
     const card = document.createElement('div');
@@ -1001,7 +1023,7 @@ async function buscarContenidoCarrito(containerId, containerCode) {
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <div style="font-size:12px; color:var(--text-secondary);">${item.part_name || 'Sin descripción disponible'}</div>
-        <div style="font-size:20px; font-weight:900; color:var(--success);">${item.quantity.toLocaleString()} pzas</div>
+        <div style="font-size:20px; font-weight:900; color:var(--success);">${fmtFifoQty(item.quantity, itemUom)} <span style="font-size:12px;">${itemUom}</span></div>
       </div>
       <div class="info-grid">
         <div class="info-block"><span class="info-label">📍 Estacionado en Ubicación</span><span class="info-value loc-link" onclick="irAUbicacion('${item.location || ''}')">${item.location || 'En Movimiento'}</span></div>
@@ -1041,7 +1063,7 @@ function irAUbicacion(locCode) {
 // =========================================================================
 async function cargarInventarioTorre() {
   const tbody = document.getElementById('tbodyTorre');
-  tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:25px;"><i class="fas fa-spinner fa-spin"></i> Cargando inventario...</td></tr>`;
+  tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:25px;"><i class="fas fa-spinner fa-spin"></i> Cargando inventario...</td></tr>`;
 
   await cargarMapaEstatus();
   const resLotes = window.fetchAllRows
@@ -1061,6 +1083,7 @@ async function cargarInventarioTorre() {
     const stInfo = obtenerInfoEstatusItem(r);
     return {
       ...r,
+      _uom: getPartUom(r),
       project: r.project || mapaProyecto[r.part_number] || '-',
       status_stock: stInfo.status || 'DISPONIBLE',
       oe: stInfo.oe || '',
@@ -1157,16 +1180,18 @@ function renderizarTablaTorre() {
         <th>Lote</th>
         <th>Estatus / Embarque</th>
         <th style="text-align:right;">Cantidad</th>
+        <th>UoM</th>
         <th style="text-align:center;">Control</th>
       </tr>
     `;
     if (!filtrados.length) {
-      tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:25px; color:var(--text-secondary);">Sin registros con los filtros actuales.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:25px; color:var(--text-secondary);">Sin registros con los filtros actuales.</td></tr>`;
       return;
     }
     tbody.innerHTML = filtrados.map(r => {
       const itemEncoded = encodeURIComponent(JSON.stringify(r));
       const stInfo = { status: r.status_stock, oe: r.oe, cli: r.cli, motivo: r.motivo };
+      const uom = r._uom || getPartUom(r);
       return `
         <tr>
           <td><b style="color:var(--primary); cursor:pointer;" onclick="irAParte('${r.part_number}')">${r.part_number}</b></td>
@@ -1181,7 +1206,8 @@ function renderizarTablaTorre() {
             ${r.oe ? `<div style="font-size:11px; color:var(--primary); font-weight:800; margin-top:2px;">🚚 ${r.oe} ${r.cli ? '('+r.cli+')' : ''}</div>` : ''}
             ${r.motivo ? `<div style="font-size:10px; color:var(--text-secondary); font-style:italic;">"${r.motivo}"</div>` : ''}
           </td>
-          <td style="text-align:right;"><span class="qty-pill">${Number(r.quantity).toLocaleString()}</span></td>
+          <td style="text-align:right;"><span class="qty-pill">${fmtFifoQty(r.quantity, uom)}</span></td>
+          <td><span class="tag-project" style="font-family:monospace;">${uom}</span></td>
           <td style="text-align:center;">
             <button class="btn-status-card" onclick="abrirModalEstatus('${itemEncoded}')"><i class="fas fa-shield-alt"></i> Estatus</button>
           </td>
@@ -1195,6 +1221,7 @@ function renderizarTablaTorre() {
         <th>Descripción</th>
         <th>Proyecto</th>
         <th>Área</th>
+        <th>UoM</th>
         <th style="text-align:right;">🟢 Hábil</th>
         <th style="text-align:right;">🟡 Cuarentena</th>
         <th style="text-align:right;">🟠 Retrabajo</th>
@@ -1207,7 +1234,7 @@ function renderizarTablaTorre() {
     filtrados.forEach(r => {
       const k = `${r.part_number}||${r.area || 'N/A'}`;
       if (!mapCons[k]) {
-        mapCons[k] = { part_number: r.part_number, part_name: r.part_name || '', project: r.project || '-', area: r.area || 'N/A', disp: 0, cal: 0, ret: 0, asig: 0, scrap: 0, total: 0 };
+        mapCons[k] = { part_number: r.part_number, part_name: r.part_name || '', project: r.project || '-', area: r.area || 'N/A', uom: r._uom || getPartUom(r), disp: 0, cal: 0, ret: 0, asig: 0, scrap: 0, total: 0 };
       }
       const q = Number(r.quantity) || 0;
       mapCons[k].total += q;
@@ -1219,7 +1246,7 @@ function renderizarTablaTorre() {
     });
     const listCons = Object.values(mapCons);
     if (!listCons.length) {
-      tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:25px; color:var(--text-secondary);">Sin resultados consolidados.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:25px; color:var(--text-secondary);">Sin resultados consolidados.</td></tr>`;
       return;
     }
     tbody.innerHTML = listCons.map(c => `
@@ -1228,12 +1255,13 @@ function renderizarTablaTorre() {
         <td style="color:var(--text-secondary); font-size:11px;">${c.part_name}</td>
         <td><span class="tag-project">${c.project}</span></td>
         <td><b>${c.area}</b></td>
-        <td style="text-align:right; color:var(--success); font-weight:800;">${c.disp.toLocaleString()}</td>
-        <td style="text-align:right; color:var(--warning); font-weight:800;">${c.cal.toLocaleString()}</td>
-        <td style="text-align:right; color:var(--orange); font-weight:800;">${c.ret.toLocaleString()}</td>
-        <td style="text-align:right; color:var(--primary); font-weight:800;">${c.asig.toLocaleString()}</td>
-        <td style="text-align:right; color:var(--danger); font-weight:800;">${c.scrap.toLocaleString()}</td>
-        <td style="text-align:right; font-weight:900; font-size:13px;">${c.total.toLocaleString()}</td>
+        <td><span class="tag-project" style="font-family:monospace;">${c.uom}</span></td>
+        <td style="text-align:right; color:var(--success); font-weight:800;">${fmtFifoQty(c.disp, c.uom)}</td>
+        <td style="text-align:right; color:var(--warning); font-weight:800;">${fmtFifoQty(c.cal, c.uom)}</td>
+        <td style="text-align:right; color:var(--orange); font-weight:800;">${fmtFifoQty(c.ret, c.uom)}</td>
+        <td style="text-align:right; color:var(--primary); font-weight:800;">${fmtFifoQty(c.asig, c.uom)}</td>
+        <td style="text-align:right; color:var(--danger); font-weight:800;">${fmtFifoQty(c.scrap, c.uom)}</td>
+        <td style="text-align:right; font-weight:900; font-size:13px;">${fmtFifoQty(c.total, c.uom)} ${c.uom}</td>
       </tr>
     `).join('');
   }
@@ -1262,9 +1290,10 @@ function abrirModalEstatus(itemEncoded) {
   }
   itemSeleccionadoModal = item;
   const stInfo = obtenerInfoEstatusItem(item);
+  const modalUom = item._uom || getPartUom(item);
 
   document.getElementById('mdlInfoMaterial').innerHTML = `
-    <div>📦 <b>Parte:</b> ${item.part_number} — <b>${item.quantity} pzas</b></div>
+    <div>📦 <b>Parte:</b> ${item.part_number} — <b>${fmtFifoQty(item.quantity, modalUom)} ${modalUom}</b></div>
     <div>📍 <b>Ubicación:</b> ${item.location || 'N/A'} | 🛒 <b>Carrito:</b> ${item.container_code || 'Suelto'}</div>
     <div>🔢 <b>Lote:</b> ${item.lot_number || 'S/L'} | 🏭 <b>Área:</b> ${item.area || 'N/A'}</div>
   `;
@@ -1306,6 +1335,7 @@ async function guardarEstatusInventario() {
 
   const payload = {
     part_id: partId,
+    uom: itemSeleccionadoModal._uom || getPartUom(itemSeleccionadoModal),
     area: itemSeleccionadoModal.area || 'ALMACEN PT',
     quantity: 0,
     from_location_id: itemSeleccionadoModal.location_id || null,
@@ -1320,7 +1350,12 @@ async function guardarEstatusInventario() {
     created_at: new Date().toISOString()
   };
 
-  const { error } = await _client.from('inventory_movements').insert([payload]);
+  let { error } = await _client.from('inventory_movements').insert([payload]);
+  if (error && (error.code === '42703' || error.code === 'PGRST204' || String(error.message || '').includes('uom'))) {
+    const { uom, ...fallback } = payload;
+    const retry = await _client.from('inventory_movements').insert([fallback]);
+    error = retry.error;
+  }
   if (error) {
     alert("❌ Error al guardar estatus: " + error.message);
     return;
@@ -1350,7 +1385,7 @@ function descargarExcel() {
     ["DOCUMENTO CONTROLADO:", "KR-SYS-WMS-0001", "REVISIÓN:", "REV 01", "FECHA EMISIÓN:", fechaEmision],
     ["TÍTULO DEL REPORTE:", `REPORTE DE RUTA FIFO Y TRAZABILIDAD (${modoConsulta}: ${ultimoCriterioBuscado})`],
     [],
-    ["Orden/Prioridad", "Número de Parte", "Descripción", "Área", "Ubicación Fija", "Contenedor / Carrito", "Número de Lote", "Estatus", "Orden Embarque", "Cantidad (Pzas)"]
+    ["Orden/Prioridad", "Número de Parte", "Descripción", "Área", "Ubicación Fija", "Contenedor / Carrito", "Número de Lote", "Estatus", "Orden Embarque", "Cantidad", "UoM"]
   ];
   ultimoInventarioBuscado.forEach((item, index) => {
     const stInfo = obtenerInfoEstatusItem(item);
@@ -1364,7 +1399,8 @@ function descargarExcel() {
       item.lot_number || 'Sin Lote',
       stInfo.status || 'DISPONIBLE',
       stInfo.oe || '',
-      item.quantity
+      item.quantity,
+      item._uom || getPartUom(item)
     ]);
   });
   rows.push([]);
@@ -1384,7 +1420,7 @@ function exportarTorreExcel() {
     ["DOCUMENTO CONTROLADO:", "KR-SYS-WMS-0002", "REVISIÓN:", "REV 01", "FECHA EMISIÓN:", fechaEmision],
     ["TÍTULO DEL REPORTE:", "REPORTE MAESTRO DE INVENTARIO Y TORRE DE CONTROL DE ESTATUS (DISPONIBLE / CUARENTENA / RETRABAJO / EMBARQUE)"],
     [],
-    ["N° Parte", "Descripción", "Proyecto", "Área", "Ubicación", "Contenedor / Carro", "Lote", "Estatus", "Orden Embarque", "Cliente", "Nota", "Cantidad"]
+    ["N° Parte", "Descripción", "Proyecto", "Área", "Ubicación", "Contenedor / Carro", "Lote", "Estatus", "Orden Embarque", "Cliente", "Nota", "Cantidad", "UoM"]
   ];
   filtrados.forEach(r => {
     rows.push([
@@ -1399,7 +1435,8 @@ function exportarTorreExcel() {
       r.oe || '',
       r.cli || '',
       r.motivo || '',
-      r.quantity
+      r.quantity,
+      r._uom || getPartUom(r)
     ]);
   });
   rows.push([]);
@@ -1481,7 +1518,7 @@ function abrirEscaner() {
         try {
           const { data: dbParts } = await _client
             .from('parts')
-            .select('id, part_number, description, part_name, product_type')
+            .select('id, part_number, description, part_name, product_type, unit_of_measure, uom')
             .ilike('part_number', codigoABuscar)
             .limit(1);
 

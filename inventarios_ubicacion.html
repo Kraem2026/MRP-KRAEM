@@ -5,8 +5,8 @@
     <title>Inventario por Ubicación</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="config.js"></script>
-  <script src="kraem_nav.js"></script>
+    <script src="config.js"></script>
+    <script src="kraem_nav.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <style>
         :root { 
@@ -32,7 +32,7 @@
         .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
         .filter-group { display: flex; flex-direction: column; }
         .filter-group label { font-size: 11px; font-weight: 800; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 5px; }
-        input { padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); width: 100%; box-sizing: border-box; }
+        input, select { padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); width: 100%; box-sizing: border-box; }
 
         .table-container { background: var(--card); border-radius: 12px; overflow-x: auto; border: 1px solid var(--border); }
         table { width: 100%; border-collapse: collapse; min-width: 1100px; }
@@ -67,6 +67,20 @@
         <div class="filter-group"><label id="lArea">Área</label><input type="text" id="fArea" placeholder="Filtrar área..." oninput="applyFilters()"></div>
         <div class="filter-group"><label id="lLoc">Ubicación</label><input type="text" id="fLoc" placeholder="Filtrar ubicación..." oninput="applyFilters()"></div>
         <div class="filter-group"><label id="lCont">Contenedor / Carro</label><input type="text" id="fCont" placeholder="Filtrar carro..." oninput="applyFilters()"></div>
+        <div class="filter-group">
+            <label id="lUom">UoM</label>
+            <select id="fUom" onchange="applyFilters()">
+                <option value="">Todas</option>
+                <option value="PZA">PZA</option>
+                <option value="KG">KG</option>
+                <option value="G">G</option>
+                <option value="EA">EA</option>
+                <option value="M">M</option>
+                <option value="L">L</option>
+                <option value="CAJA">CAJA</option>
+                <option value="ROLLO">ROLLO</option>
+            </select>
+        </div>
     </div>
 </div>
 
@@ -80,6 +94,7 @@
                 <th id="thArea">Área</th>
                 <th id="thLoc">Ubicación</th>
                 <th id="thCont">Contenedor / Carro</th>
+                <th id="thUom">UoM</th>
                 <th id="thCant">Cantidad</th>
             </tr>
         </thead>
@@ -92,23 +107,42 @@
 
 let dataAll = [];
 const i18n = {
-    es: { title: "Inventario por Ubicación", thParte: "N° Parte", thDesc: "Descripción", thProj: "Proyecto", thArea: "Área", thLoc: "Ubicación", thCont: "Contenedor / Carro", thCant: "Cantidad", lPart: "N° Parte", lDesc: "Descripción", lProj: "Proyecto", lArea: "Área", lLoc: "Ubicación", lCont: "Contenedor / Carro" },
-    ko: { title: "위치별 재고 현황", thParte: "부품 번호", thDesc: "설명", thProj: "프로젝트", thArea: "구역", thLoc: "위치", thCont: "운반 수레 / 대차", thCant: "수량", lPart: "부품 번호", lDesc: "설명", lProj: "프로젝트", lArea: "구역", lLoc: "위치", lCont: "운반 수레 / 대차" }
+    es: { title: "Inventario por Ubicación", thParte: "N° Parte", thDesc: "Descripción", thProj: "Proyecto", thArea: "Área", thLoc: "Ubicación", thCont: "Contenedor / Carro", thUom: "UoM", thCant: "Cantidad", lPart: "N° Parte", lDesc: "Descripción", lProj: "Proyecto", lArea: "Área", lLoc: "Ubicación", lCont: "Contenedor / Carro", lUom: "UoM" },
+    ko: { title: "위치별 재고 현황", thParte: "부품 번호", thDesc: "설명", thProj: "프로젝트", thArea: "구역", thLoc: "위치", thCont: "운반 수레 / 대차", thUom: "단위", thCant: "수량", lPart: "부품 번호", lDesc: "설명", lProj: "프로젝트", lArea: "구역", lLoc: "위치", lCont: "운반 수레 / 대차", lUom: "단위" }
 };
 
 async function loadData() {
-    const { data, error } = await client.from('v_inventory_by_location_proyectos').select('*');
-    if (error) {
-        console.error(error);
+    const [invRes, partsData] = await Promise.all([
+        client.from('v_inventory_by_location_proyectos').select('*'),
+        window.fetchAllRows
+            ? window.fetchAllRows('parts', { select: 'id, part_number, product_type, unit_of_measure, uom', orderBy: 'id' }).catch(() => [])
+            : client.from('parts').select('id, part_number, product_type, unit_of_measure, uom').then(r => r.data || [], () => [])
+    ]);
+    if (invRes.error) {
+        console.error(invRes.error);
         return;
     }
-    dataAll = data || [];
+    const pById = {};
+    const pByNp = {};
+    (Array.isArray(partsData) ? partsData : []).forEach(p => {
+        if (p.id) pById[p.id] = p;
+        const np = String(p.part_number || '').trim().toUpperCase();
+        if (np && !pByNp[np]) pByNp[np] = p;
+    });
+    dataAll = (invRes.data || []).map(r => {
+        const pm = pById[r.part_id] || pByNp[String(r.part_number || '').trim().toUpperCase()] || r;
+        const uom = window.KraemUom ? KraemUom.getPartUom(pm) : (pm.unit_of_measure || pm.uom || 'PZA');
+        return { ...r, _uom: uom };
+    });
     render(dataAll);
 }
 
 function render(list) {
     const body = document.getElementById('inventarioBody');
-    body.innerHTML = list.map(r => `
+    body.innerHTML = list.map(r => {
+        const uom = r._uom || 'PZA';
+        const qtyFmt = window.KraemUom ? KraemUom.formatQty(r.quantity, uom) : r.quantity;
+        return `
         <tr>
             <td><b>${r.part_number}</b></td>
             <td style="color:var(--text-secondary)">${r.part_name || ''}</td>
@@ -116,52 +150,44 @@ function render(list) {
             <td>${r.area || ''}</td>
             <td style="color:#3498db; font-weight:bold;">📍 ${r.location}</td>
             <td>${r.container_code ? `<span class="cart-badge"><i class="fas fa-shopping-cart"></i> ${r.container_code}</span>` : '<span style="color:var(--text-secondary); font-style:italic;">📦 Suelto (Sin carro)</span>'}</td>
-            <td><span class="qty-badge">${r.quantity}</span></td>
+            <td><span class="tag-project" style="font-family:monospace;">${uom}</span></td>
+            <td><span class="qty-badge">${qtyFmt} ${uom}</span></td>
         </tr>
-    `).join('');
+    `;
+    }).join('');
 }
 
-function applyFilters() {
+function getFilteredRows() {
     const p = document.getElementById('fPart').value.toLowerCase();
     const d = document.getElementById('fDesc').value.toLowerCase();
     const pr = document.getElementById('fProj').value.toLowerCase();
     const a = document.getElementById('fArea').value.toLowerCase();
     const l = document.getElementById('fLoc').value.toLowerCase();
     const c = document.getElementById('fCont').value.toLowerCase();
+    const u = (document.getElementById('fUom')?.value || '').toUpperCase();
 
-    const filtered = dataAll.filter(r => 
+    return dataAll.filter(r => 
         (r.part_number?.toLowerCase().includes(p)) &&
         (r.part_name?.toLowerCase().includes(d)) &&
         (r.project?.toLowerCase().includes(pr)) &&
         (r.area?.toLowerCase().includes(a)) &&
         (r.location?.toLowerCase().includes(l)) &&
-        ((r.container_code || 'suelto').toLowerCase().includes(c))
+        ((r.container_code || 'suelto').toLowerCase().includes(c)) &&
+        (!u || String(r._uom || 'PZA').toUpperCase() === u)
     );
-    render(filtered);
+}
+
+function applyFilters() {
+    render(getFilteredRows());
 }
 
 function exportExcel() {
     if (!dataAll.length) return;
-    
-    const p = document.getElementById('fPart').value.toLowerCase();
-    const d = document.getElementById('fDesc').value.toLowerCase();
-    const pr = document.getElementById('fProj').value.toLowerCase();
-    const a = document.getElementById('fArea').value.toLowerCase();
-    const l = document.getElementById('fLoc').value.toLowerCase();
-    const c = document.getElementById('fCont').value.toLowerCase();
+    const filtered = getFilteredRows();
 
-    const filtered = dataAll.filter(r => 
-        (r.part_number?.toLowerCase().includes(p)) &&
-        (r.part_name?.toLowerCase().includes(d)) &&
-        (r.project?.toLowerCase().includes(pr)) &&
-        (r.area?.toLowerCase().includes(a)) &&
-        (r.location?.toLowerCase().includes(l)) &&
-        ((r.container_code || 'suelto').toLowerCase().includes(c))
-    );
-
-    let csvContent = "\uFEFFN° Parte,Descripción,Proyecto,Área,Ubicación,Contenedor / Carro,Cantidad\n";
+    let csvContent = "\uFEFFN° Parte,Descripción,Proyecto,Área,Ubicación,Contenedor / Carro,UoM,Cantidad\n";
     filtered.forEach(r => {
-        csvContent += `"${r.part_number}","${r.part_name || ''}","${r.project || ''}","${r.area || ''}","${r.location}","${r.container_code || 'Suelto'}",${r.quantity}\n`;
+        csvContent += `"${r.part_number}","${r.part_name || ''}","${r.project || ''}","${r.area || ''}","${r.location}","${r.container_code || 'Suelto'}","${r._uom || 'PZA'}",${r.quantity}\n`;
     });
 
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -179,8 +205,8 @@ function toggleTheme() {
 }
 
 function setLang(lang) {
-  if (window.KraemI18n) { window.KraemI18n.setLang(lang); } else { localStorage.setItem('lang', lang); localStorage.setItem('kraem_lang', lang); }
-    const t = i18n[lang];
+    if (window.KraemI18n) { window.KraemI18n.setLang(lang); } else { localStorage.setItem('lang', lang); localStorage.setItem('kraem_lang', lang); }
+    const t = i18n[lang] || i18n.es;
     document.getElementById('txtTitle').innerText = t.title;
     document.getElementById('thParte').innerText = t.thParte;
     document.getElementById('thDesc').innerText = t.thDesc;
@@ -188,6 +214,7 @@ function setLang(lang) {
     document.getElementById('thArea').innerText = t.thArea;
     document.getElementById('thLoc').innerText = t.thLoc;
     document.getElementById('thCont').innerText = t.thCont;
+    if (document.getElementById('thUom')) document.getElementById('thUom').innerText = t.thUom;
     document.getElementById('thCant').innerText = t.thCant;
     document.getElementById('lPart').innerText = t.lPart;
     document.getElementById('lDesc').innerText = t.lDesc;
@@ -195,6 +222,7 @@ function setLang(lang) {
     document.getElementById('lArea').innerText = t.lArea;
     document.getElementById('lLoc').innerText = t.lLoc;
     document.getElementById('lCont').innerText = t.lCont;
+    if (document.getElementById('lUom')) document.getElementById('lUom').innerText = t.lUom;
 }
 
 loadData();

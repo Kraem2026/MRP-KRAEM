@@ -2,336 +2,1071 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<title>Inventario General WMS - KRAEM ERP</title>
+<title>Gestión de Stock WMS (Fiori / MMBE) - KRAEM ERP</title>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
 <script src="kraem_nav.js"></script>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 <style>
-    :root { 
-        --dark: #2c3e50; --primary: #007bff; --success: #198754; 
-        --bg: #f4f6f8; --card: #ffffff; --text: #333; --border: #ddd; --label: #666;
-    }
-    
-    [data-theme="dark"] {
-        --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --border: #334155; --label: #cbd5e1;
-        --dark: #020617;
-    }
+  :root {
+    --bg: #f5f6f7;
+    --surface: #ffffff;
+    --surface-2: #f8fafc;
+    --text: #0f172a;
+    --muted: #64748b;
+    --border: #d9e0e6;
+    --sap-blue: #0070f2;
+    --sap-blue-hover: #005dc9;
+    --sap-blue-bg: rgba(0, 112, 242, 0.08);
+    --emerald: #059669;
+    --emerald-bg: rgba(16, 185, 129, 0.11);
+    --amber: #d97706;
+    --amber-bg: rgba(245, 158, 11, 0.12);
+    --rose: #e11d48;
+    --rose-bg: rgba(244, 63, 94, 0.11);
+    --purple: #7c3aed;
+    --purple-bg: rgba(124, 58, 237, 0.11);
+  }
+  [data-theme="dark"] {
+    --bg: #090d16;
+    --surface: #111827;
+    --surface-2: #0f172a;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --border: #1e293b;
+    --sap-blue: #3b82f6;
+    --sap-blue-hover: #2563eb;
+    --sap-blue-bg: rgba(59, 130, 246, 0.14);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+  }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .num { font-variant-numeric: tabular-nums; text-align: right; }
 
-    body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: var(--bg); margin:0; padding:15px; padding-bottom: 70px; color: var(--text); transition: 0.3s; }
-    
-    header { display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; }
-    .back-btn { background:#6c757d; color:white; border:none; padding:10px 15px; border-radius:5px; cursor:pointer; font-weight:bold; }
+  /* SAP Fiori Shell Bar */
+  .shell-bar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 9px 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .shell-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .shell-logo {
+    width: 30px; height: 30px; border-radius: 7px;
+    background: var(--sap-blue); color: #fff;
+    display: flex; align-items: center; justify-content: center; font-size: 13px;
+  }
+  .shell-title h1 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; display: flex; align-items: center; gap: 7px; }
+  .shell-title small { display: block; font-size: 11px; color: var(--muted); }
+  .shell-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 
-    .controls { display: flex; gap: 8px; align-items: center; }
-    .lang-btn { width: 28px; height: 28px; border-radius: 50%; cursor: pointer; border: 1px solid var(--border); overflow: hidden; padding: 0; }
-    .lang-btn img { width: 100%; height: 100%; object-fit: cover; }
-    .theme-btn { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 8px; border-radius: 5px; cursor: pointer; }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 6px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    text-decoration: none;
+    transition: background .12s, border-color .12s;
+  }
+  .btn:hover { background: var(--surface-2); border-color: var(--sap-blue); }
+  .btn-primary { background: var(--sap-blue); border-color: var(--sap-blue); color: #fff; }
+  .btn-primary:hover { background: var(--sap-blue-hover); border-color: var(--sap-blue-hover); color: #fff; }
+  .btn-success { background: var(--emerald); border-color: var(--emerald); color: #fff; }
+  .btn-success:hover { filter: brightness(1.06); color: #fff; }
+  .btn-sm { padding: 4px 8px; font-size: 11.5px; }
 
-    .filter-panel { background: var(--card); padding: 15px; border-radius: 8px; margin-bottom: 15px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); border: 1px solid var(--border); }
-    .filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; }
-    .filter-group { display: flex; flex-direction: column; }
-    .filter-group label { font-size: 11px; font-weight: bold; color: var(--label); margin-bottom: 4px; text-transform: uppercase; }
-    input, select { padding: 8px; border: 1px solid var(--border); border-radius: 4px; font-size: 13.5px; background: var(--bg); color: var(--text); }
-    input:focus, select:focus { outline: none; border-color: var(--primary); }
-    .exclude-input { border-left: 4px solid #dc3545; }
+  .view-switch {
+    display: inline-flex;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .view-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    padding: 5px 11px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .view-btn.active {
+    background: var(--surface);
+    color: var(--sap-blue);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+  }
 
-    .table-container { background: var(--card); border-radius: 8px; overflow-x: auto; box-shadow: 0 2px 10px rgba(0,0,0,0.05); border: 1px solid var(--border); }
-    table { width: 100%; border-collapse: collapse; min-width: 950px; }
-    th { background: var(--dark); color: white; padding: 11px 12px; text-align: left; font-size: 12.5px; position: sticky; top: 0; }
-    td { padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 13.5px; }
-    
-    .qty-cell { font-weight: bold; color: var(--primary); text-align: right; font-size: 14.5px; }
-    .area-badge { background: #e9ecef; color: #495057; padding: 3px 8px; border-radius: 4px; font-size: 11.5px; font-weight: 600; }
-    [data-theme="dark"] .area-badge { background: #334155; color: #f8fafc; }
-    .tag-project { background: #e0f2f1; color: #00796b; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: bold; }
+  .lang-btn { width: 26px; height: 26px; border-radius: 50%; cursor: pointer; border: 1px solid var(--border); overflow: hidden; padding: 0; background: transparent; }
+  .lang-btn img { width: 100%; height: 100%; object-fit: cover; }
 
-    .badge-tipo { padding: 3px 7px; border-radius: 4px; font-size: 10.5px; font-weight: 800; display: inline-block; }
-    .badge-pt { background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; }
-    .badge-resina { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
-    .badge-comp { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
-    .badge-empaque { background: #f3e8ff; color: #7e22ce; border: 1px solid #e9d5ff; }
+  .main { max-width: 1620px; margin: 0 auto; padding: 12px 16px 36px; }
 
-    .badge-ref { padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; gap: 3px; }
-    .badge-ref-oc { background: rgba(37,99,235,0.08); color: #2563eb; border: 1px solid rgba(37,99,235,0.25); }
-    .badge-ref-op { background: rgba(22,163,74,0.08); color: #16a34a; border: 1px solid rgba(22,163,74,0.25); }
+  /* SAP Fiori Filter Bar */
+  .filter-bar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 11px 14px;
+    margin-bottom: 10px;
+  }
+  .filter-grid {
+    display: grid;
+    grid-template-columns: minmax(190px, 1.5fr) repeat(5, minmax(125px, 1fr)) minmax(120px, 0.9fr) auto;
+    gap: 8px;
+    align-items: end;
+  }
+  @media (max-width: 1200px) {
+    .filter-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  }
+  .fg { display: flex; flex-direction: column; gap: 3px; }
+  .fg label { font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+  .fg input, .fg select {
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    border-radius: 5px;
+    padding: 6px 9px;
+    font-size: 12.5px;
+    width: 100%;
+  }
+  .fg input:focus, .fg select:focus { outline: none; border-color: var(--sap-blue); }
+  .exclude-input { border-left: 3px solid var(--rose) !important; }
 
-    .footer-total {
-        position: fixed; bottom: 0; left: 0; width: 100%; background: var(--dark);
-        color: white; padding: 12px 25px; display: flex; justify-content: space-between;
-        align-items: center; box-sizing: border-box; z-index: 1000;
-    }
-    .total-num { font-size: 18px; color: #ffc107; font-weight: bold; }
+  /* Compact KPI Strip (Unit-Aware, No Mixed Totals) */
+  .kpi-bar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 14px;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .kpi-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    font-size: 12px;
+    cursor: default;
+  }
+  .kpi-item.clickable { cursor: pointer; }
+  .kpi-item.clickable:hover { background: var(--surface-2); border-color: var(--border); }
+  .kpi-item.active-chip { background: var(--sap-blue-bg); border-color: rgba(0, 112, 242, 0.35); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .kpi-sep { width: 1px; height: 20px; background: var(--border); }
+
+  /* Table Card */
+  .table-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .table-toolbar {
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    background: var(--surface);
+  }
+  .table-title { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .grid-scroll { overflow: auto; max-height: calc(100vh - 255px); }
+  table { width: 100%; border-collapse: collapse; min-width: 1020px; }
+  thead th {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    padding: 8px 11px;
+    text-align: left;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  tbody td {
+    padding: 7px 11px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12.5px;
+    vertical-align: middle;
+  }
+  tbody tr { cursor: pointer; transition: background .1s; }
+  tbody tr:hover td { background: var(--surface-2); }
+  tbody tr.selected td { background: var(--sap-blue-bg); }
+
+  /* Chips */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .chip-pt { background: var(--sap-blue-bg); color: var(--sap-blue); border-color: rgba(0,112,242,0.22); }
+  .chip-res { background: var(--emerald-bg); color: var(--emerald); border-color: rgba(16,185,129,0.25); }
+  .chip-comp { background: var(--amber-bg); color: var(--amber); border-color: rgba(245,158,11,0.25); }
+  .chip-emp { background: var(--purple-bg); color: var(--purple); border-color: rgba(124,58,237,0.25); }
+  .chip-uom { background: var(--surface-2); color: var(--text); border-color: var(--border); font-family: ui-monospace, monospace; }
+  .chip-ok { background: var(--emerald-bg); color: var(--emerald); }
+  .chip-warn { background: var(--amber-bg); color: var(--amber); }
+  .chip-bad { background: var(--rose-bg); color: var(--rose); }
+  .chip-muted { background: var(--surface-2); color: var(--muted); border-color: var(--border); }
+
+  .qty-link {
+    font-weight: 700;
+    color: var(--sap-blue);
+    font-size: 13px;
+  }
+
+  /* MMBE Tree Styles */
+  .tree-row-l0 td { background: var(--surface-2); font-weight: 700; }
+  .tree-row-l1 td { font-weight: 600; }
+  .tree-row-l2 td { color: var(--text); }
+  .tree-row-l3 td { color: var(--muted); font-size: 12px; }
+  .tree-toggle {
+    width: 20px; height: 20px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    border-radius: 4px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 10px;
+    cursor: pointer;
+    margin-right: 6px;
+    flex-shrink: 0;
+  }
+
+  /* Slide-Over Inspector Drawer */
+  .drawer-backdrop {
+    position: fixed; inset: 0; background: rgba(2, 6, 23, 0.42);
+    display: none; z-index: 80;
+  }
+  .drawer {
+    position: fixed; top: 0; right: -470px; bottom: 0; width: 100%; max-width: 450px;
+    background: var(--surface); border-left: 1px solid var(--border);
+    z-index: 90; display: flex; flex-direction: column;
+    transition: right .18s ease;
+  }
+  .drawer.open { right: 0; }
+  .drawer-head {
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+  }
+  .drawer-body { flex: 1; overflow-y: auto; padding: 14px 16px; }
+  .drawer-foot {
+    padding: 11px 16px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
+    display: flex; gap: 8px; flex-wrap: wrap;
+  }
+  .spec-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px;
+  }
+  .spec-box {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+  }
+  .spec-box small { display: block; font-size: 10px; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  .spec-box strong { font-size: 13px; display: block; margin-top: 2px; }
+  .mini-tbl { width: 100%; border-collapse: collapse; min-width: 0; }
+  .mini-tbl th, .mini-tbl td { padding: 6px 8px; border-bottom: 1px solid var(--border); font-size: 11.5px; }
+  .mini-tbl th { position: static; background: var(--surface-2); }
 </style>
 </head>
 <body data-theme="light">
 
-<header>
-    <button class="back-btn" onclick="KraemNav.back('wms_operaciones.html')">⬅ <span id="txtMenu">Volver</span></button>
-    <h2 id="txtTitle" style="margin:0;">📦 Inventario General WMS (PT, Resinas y Componentes)</h2>
-    <div class="controls">
-        <button onclick="exportCSV()" style="background:var(--success); color:white; border:none; padding:8px 12px; border-radius:5px; cursor:pointer; font-weight:bold;">📥 Excel</button>
-        <button class="lang-btn" onclick="setLang('es')"><img src="https://flagcdn.com/w80/mx.png"></button>
-        <button class="lang-btn" onclick="setLang('ko')"><img src="https://flagcdn.com/w80/kr.png"></button>
-        <button class="theme-btn" onclick="toggleTheme()"><i id="themeIcon" class="fas fa-moon"></i></button>
+<header class="shell-bar">
+  <div class="shell-left">
+    <button type="button" class="btn btn-back" onclick="KraemNav.back('wms_operaciones.html')"><i class="fas fa-arrow-left"></i> <span id="txtMenu">Volver</span></button>
+    <div class="shell-logo"><i class="fas fa-cubes-stacked"></i></div>
+    <div class="shell-title">
+      <h1><span id="txtTitle">Gestión de Stock WMS (Fiori / MMBE)</span> <span class="chip chip-pt">by GO·ON</span></h1>
+      <small id="txtSub">Consulta de inventarios por Planta, Área, Ubicación, Lote y Unidad de Medida (UoM)</small>
     </div>
+  </div>
+  <div class="shell-actions">
+    <div class="view-switch" role="group" aria-label="Modo de vista">
+      <button type="button" class="view-btn active" id="btnViewTable" onclick="setViewMode('table')"><i class="fas fa-table-list"></i> <span id="lblViewTable">Tabla Fiori</span></button>
+      <button type="button" class="view-btn" id="btnViewTree" onclick="setViewMode('tree')"><i class="fas fa-sitemap"></i> <span id="lblViewTree">Árbol MMBE</span></button>
+    </div>
+    <a href="wms_operaciones.html" class="btn btn-primary"><i class="fas fa-right-left"></i> <span id="lblGoWms">Operar WMS</span></a>
+    <button type="button" class="btn" onclick="load()"><i class="fas fa-rotate"></i></button>
+    <button type="button" class="btn btn-success" onclick="exportCSV()"><i class="fas fa-file-excel"></i> Excel</button>
+    <button type="button" class="lang-btn" onclick="setLang('es')" title="Español"><img src="https://flagcdn.com/w80/mx.png" alt="ES"></button>
+    <button type="button" class="lang-btn" onclick="setLang('ko')" title="한국어"><img src="https://flagcdn.com/w80/kr.png" alt="KO"></button>
+    <button type="button" class="lang-btn" onclick="setLang('en')" title="English"><img src="https://flagcdn.com/w80/us.png" alt="EN"></button>
+    <button type="button" class="btn" onclick="toggleTheme()" title="Tema"><i id="themeIcon" class="fas fa-moon"></i></button>
+  </div>
 </header>
 
-<div class="filter-panel">
+<main class="main">
+  <!-- SAP Fiori Filter Bar -->
+  <section class="filter-bar">
     <div class="filter-grid">
-        <div class="filter-group"><label id="lSearch">🔍 Buscar Parte / Desc.</label><input type="text" id="fSearch" placeholder="..."></div>
-        <div class="filter-group">
-            <label id="lTipo">🏷️ Tipo Material</label>
-            <select id="fTipo">
-                <option value="">TODOS (PT, Resinas, Comp.)</option>
-                <option value="PT">PT (Producto Terminado)</option>
-                <option value="RESINA">RESINA (Materia Prima)</option>
-                <option value="COMPONENTE">COMPONENTE / Inserto</option>
-                <option value="EMPAQUE">EMPAQUE</option>
-            </select>
-        </div>
-        <div class="filter-group">
-            <label id="lOrigen">📄 Origen / Referencia</label>
-            <select id="fOrigen">
-                <option value="">TODOS LOS ORÍGENES</option>
-                <option value="COMPRADO">COMPRADO (OC / Factura)</option>
-                <option value="PRODUCIDO">PRODUCIDO (OP / Planta)</option>
-            </select>
-        </div>
-        <div class="filter-group"><label id="lProj">📁 Proyecto</label><input type="text" id="fProj" placeholder="..."></div>
-        <div class="filter-group"><label id="lArea">📍 Filtrar Área / Ubic.</label><input type="text" id="fArea" placeholder="..."></div>
-        <div class="filter-group"><label id="lExclude">🚫 EXCLUIR</label><input type="text" id="fExclude" class="exclude-input" placeholder="..."></div>
+      <div class="fg">
+        <label id="lSearch">Material / Descripción / Lote</label>
+        <input type="text" id="fSearch" placeholder="N° Parte, resina, lote...">
+      </div>
+      <div class="fg">
+        <label id="lTipo">Tipo Material</label>
+        <select id="fTipo">
+          <option value="">Todos</option>
+          <option value="PT">PT (Terminado)</option>
+          <option value="RESINA">RESINA (Materia Prima)</option>
+          <option value="SUB-ENSAMBLE">SUB-ENSAMBLE</option>
+          <option value="COMPONENTE">COMPONENTE</option>
+          <option value="EMPAQUE">EMPAQUE</option>
+        </select>
+      </div>
+      <div class="fg">
+        <label id="lUom">Unidad (UoM)</label>
+        <select id="fUom">
+          <option value="">Todas</option>
+        </select>
+      </div>
+      <div class="fg">
+        <label id="lOrigen">Origen</label>
+        <select id="fOrigen">
+          <option value="">Todos</option>
+          <option value="COMPRADO">Comprado (OC)</option>
+          <option value="PRODUCIDO">Producido (OP)</option>
+        </select>
+      </div>
+      <div class="fg">
+        <label id="lProj">Proyecto</label>
+        <input type="text" id="fProj" placeholder="Proyecto...">
+      </div>
+      <div class="fg">
+        <label id="lArea">Área / Ubicación</label>
+        <input type="text" id="fArea" placeholder="Almacén, rack...">
+      </div>
+      <div class="fg">
+        <label id="lExclude">Excluir</label>
+        <input type="text" id="fExclude" class="exclude-input" placeholder="Ej. SCRAP...">
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button type="button" class="btn btn-primary" onclick="applyFilters()" id="btnGo">Ir</button>
+        <button type="button" class="btn" onclick="clearFilters()" title="Limpiar filtros"><i class="fas fa-eraser"></i></button>
+      </div>
     </div>
-</div>
+  </section>
 
-<div class="table-container">
-    <table>
+  <!-- SAP Fiori Unit-Separated KPI Bar -->
+  <section class="kpi-bar" id="kpiBar">
+    <span class="muted">Calculando resumen de existencias...</span>
+  </section>
+
+  <!-- Data Table / MMBE Tree -->
+  <section class="table-card">
+    <div class="table-toolbar">
+      <div class="table-title">
+        <span id="tblHeaderTitle">Resumen de Stock por Ubicación y Lote</span>
+        <span class="chip chip-muted mono" id="rowsCountChip">0 registros</span>
+      </div>
+      <div id="treeControls" style="display:none; gap:6px;">
+        <button type="button" class="btn btn-sm" onclick="expandAllTree(true)"><i class="fas fa-angles-down"></i> Expandir todo</button>
+        <button type="button" class="btn btn-sm" onclick="expandAllTree(false)"><i class="fas fa-angles-up"></i> Colapsar todo</button>
+      </div>
+    </div>
+
+    <div class="grid-scroll" id="tableViewWrap">
+      <table>
         <thead>
-            <tr>
-                <th id="thParte">N° Parte</th>
-                <th id="thDesc">Descripción</th>
-                <th id="thTipoMat">Tipo</th>
-                <th id="thRef">Origen / Ref.</th>
-                <th id="thProj">Proyecto</th>
-                <th id="thArea">Área / Ubicación</th>
-                <th id="thLote">Lote (FIFO)</th>
-                <th id="thCant" style="text-align:right">Stock Actual</th>
-            </tr>
+          <tr>
+            <th id="thParte">Material / Descripción</th>
+            <th id="thTipoMat">Tipo</th>
+            <th id="thRef">Origen</th>
+            <th id="thProj">Proyecto</th>
+            <th id="thArea">Área / Ubicación</th>
+            <th id="thLote">Lote (FIFO)</th>
+            <th id="thCant" class="num">Stock Actual</th>
+            <th id="thUom">UoM</th>
+            <th id="thAcc" style="text-align:right;">Acciones</th>
+          </tr>
         </thead>
         <tbody id="inventoryBody">
-            <tr><td colspan="8" style="text-align:center; padding:30px;">Cargando inventario general...</td></tr>
+          <tr><td colspan="9" style="text-align:center; padding:28px; color:var(--muted);">Cargando inventario general...</td></tr>
         </tbody>
-    </table>
-</div>
+      </table>
+    </div>
 
-<div class="footer-total">
-    <div id="txtFooterTotal" style="font-size: 13px; text-transform: uppercase;">Resumen de Existencias:</div>
-    <div class="total-num" id="totalValue">0 PZS</div>
-</div>
+    <div class="grid-scroll" id="treeViewWrap" style="display:none;">
+      <table>
+        <thead>
+          <tr>
+            <th>Estructura (Material → Área → Ubicación → Lote)</th>
+            <th>UoM</th>
+            <th class="num">Disponible</th>
+            <th class="num">Calidad / Cuarentena</th>
+            <th class="num">Scrap / Bloqueado</th>
+            <th class="num">Total Stock</th>
+          </tr>
+        </thead>
+        <tbody id="treeBody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<!-- Slide-Over Inspector Drawer -->
+<div class="drawer-backdrop" id="drawerBackdrop" onclick="closeInspector()"></div>
+<aside class="drawer" id="inspectorDrawer">
+  <div class="drawer-head">
+    <div>
+      <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;" id="drBadges"></div>
+      <h2 id="drTitle" class="mono" style="margin:6px 0 2px; font-size:15px;">---</h2>
+      <small id="drSub" style="color:var(--muted);">---</small>
+    </div>
+    <button type="button" class="btn btn-sm" onclick="closeInspector()"><i class="fas fa-times"></i></button>
+  </div>
+  <div class="drawer-body" id="drBody"></div>
+  <div class="drawer-foot" id="drFoot"></div>
+</aside>
 
 <script>
-// client provisto por config.js
-
 let allData = [];
+let lastFiltered = [];
 let partsMap = {};
+let viewMode = 'table';
+let activeStatusQuickFilter = '';
+let selectedRowKey = null;
+let expandedNodes = new Set();
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-
-const i18n = {
-    es: { menu: "Menú", title: "Inventario General WMS", search: "🔍 Buscar Parte / Desc.", tipo: "🏷️ Tipo Material", origen: "📄 Origen / Referencia", proj: "📁 Proyecto", area: "📍 Área / Ubicación", exclude: "🚫 EXCLUIR", thParte: "N° Parte", thDesc: "Descripción", thTipoMat: "Tipo", thRef: "Origen / Ref.", thProj: "Proyecto", thArea: "Área / Ubicación", thLote: "Lote (FIFO)", thCant: "Stock Actual", footer: "Resumen de Existencias:" },
-    ko: { menu: "메뉴", title: "통합 재고 관리", search: "🔍 부품/설명 검색", tipo: "🏷️ 자재 유형", origen: "📄 원천 / 구분", proj: "📁 프로젝트", area: "📍 구역 / 위치", exclude: "🚫 제외", thParte: "부품 번호", thDesc: "설명", thTipoMat: "유형", thRef: "원천 구분", thProj: "프로젝트", thArea: "구역 / 위치", thLote: "로트 (FIFO)", thCant: "현재고", footer: "총 재고 현황:" }
+const fmtNum = (val, uom) => {
+  const num = Number(val || 0);
+  const dec = window.KraemUom ? KraemUom.isDecimal(uom) : ['KG','G','MG','T','LB','M','CM','MM','L','ML'].includes(String(uom || '').toUpperCase());
+  return num.toLocaleString('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: dec ? 4 : 0 });
 };
 
-async function load() {
-    try {
-        // Cargar catálogo de partes para enriquecer tipos y UOM
-        if (window.fetchAllRows) {
-            const partsList = await window.fetchAllRows('parts', { select: 'id, part_number, part_name, product_type, uom, project', orderBy: 'part_number' });
-            (partsList || []).forEach(p => {
-                partsMap[p.part_number.toUpperCase()] = p;
-                if (p.id) partsMap[String(p.id)] = p;
-            });
-        }
-    } catch(e) {
-        console.warn("No se pudo pre-cargar partes:", e);
-    }
+const i18n = {
+  es: {
+    menu: 'Volver', title: 'Gestión de Stock WMS (Fiori / MMBE)',
+    sub: 'Consulta de inventarios por Planta, Área, Ubicación, Lote y Unidad de Medida (UoM)',
+    viewTable: 'Tabla Fiori', viewTree: 'Árbol MMBE', goWms: 'Operar WMS',
+    lSearch: 'Material / Descripción / Lote', lTipo: 'Tipo Material', lUom: 'Unidad (UoM)',
+    lOrigen: 'Origen', lProj: 'Proyecto', lArea: 'Área / Ubicación', lExclude: 'Excluir', btnGo: 'Ir',
+    thParte: 'Material / Descripción', thTipoMat: 'Tipo', thRef: 'Origen', thProj: 'Proyecto',
+    thArea: 'Área / Ubicación', thLote: 'Lote (FIFO)', thCant: 'Stock Actual', thUom: 'UoM', thAcc: 'Acciones'
+  },
+  ko: {
+    menu: '뒤로', title: 'WMS 통합 재고 조회 (Fiori / MMBE)',
+    sub: '공장, 구역, 로케이션, 로트 및 측정 단위(UoM)별 재고 현황',
+    viewTable: 'Fiori 테이블', viewTree: 'MMBE 트리', goWms: 'WMS 작업',
+    lSearch: '품번 / 품명 / 로트', lTipo: '자재 유형', lUom: '단위 (UoM)',
+    lOrigen: '원천', lProj: '프로젝트', lArea: '구역 / 위치', lExclude: '제외', btnGo: '조회',
+    thParte: '품번 / 품명', thTipoMat: '유형', thRef: '원천', thProj: '프로젝트',
+    thArea: '구역 / 위치', thLote: '로트 (FIFO)', thCant: '현재고', thUom: '단위', thAcc: '작업'
+  },
+  en: {
+    menu: 'Back', title: 'WMS Stock Overview (Fiori / MMBE)',
+    sub: 'Inventory inquiry by Plant, Area, Location, Batch & Unit of Measure (UoM)',
+    viewTable: 'Fiori Table', viewTree: 'MMBE Tree', goWms: 'WMS Ops',
+    lSearch: 'Material / Description / Batch', lTipo: 'Material Type', lUom: 'Unit (UoM)',
+    lOrigen: 'Source', lProj: 'Project', lArea: 'Area / Location', lExclude: 'Exclude', btnGo: 'Go',
+    thParte: 'Material / Description', thTipoMat: 'Type', thRef: 'Source', thProj: 'Project',
+    thArea: 'Area / Location', thLote: 'Batch (FIFO)', thCant: 'Current Stock', thUom: 'UoM', thAcc: 'Actions'
+  }
+};
 
-    const { data, error } = await client.from('v_inventory_by_location_proyectos').select('*');
-    if(error) return alert("Error al cargar inventario: " + error.message);
-
-    // Consolidar por N/P, lote y ubicación
-    const consolidated = (data || []).reduce((acc, curr) => {
-        const npKey = (curr.part_number || '').trim().toUpperCase();
-        const pInfo = partsMap[npKey] || partsMap[String(curr.part_id)] || {};
-        const pType = (pInfo.product_type || curr.product_type || (npKey.includes('RES') ? 'RESINA' : (npKey.includes('CMP') || npKey.includes('INS') ? 'COMPONENTE' : 'PT'))).toUpperCase();
-        const uom = pInfo.uom || (pType === 'RESINA' ? 'KG' : 'PZA');
-
-        const key = `${curr.part_number}-${curr.area}-${curr.location || ''}-${curr.lot_number || ''}`;
-        if (!acc[key]) {
-            acc[key] = { 
-                ...curr, 
-                product_type: pType,
-                uom: uom,
-                part_name: pInfo.part_name || curr.part_name || curr.descripcion || ''
-            };
-        } else {
-            acc[key].quantity += curr.quantity;
-        }
-        return acc;
-    }, {});
-
-    allData = Object.values(consolidated);
-    applyFilters();
+function classifyAreaStatus(area, loc) {
+  const txt = `${area || ''} ${loc || ''}`.toUpperCase();
+  if (txt.includes('SCRAP') || txt.includes('BLOQ')) return 'SCRAP';
+  if (txt.includes('CALIDAD') || txt.includes('CUARENTENA') || txt.includes('REWORK') || txt.includes('RETRABAJO')) return 'CALIDAD';
+  return 'DISPONIBLE';
 }
 
-function render(list) {
-    const body = document.getElementById('inventoryBody');
-    const totalDisp = document.getElementById('totalValue');
-    body.innerHTML = '';
-    let sumaPzs = 0;
-    let sumaKg = 0;
-
-    if (!list.length) {
-        body.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:30px; color:var(--label)">No se encontraron registros con los filtros seleccionados.</td></tr>';
-        totalDisp.textContent = "0 PZS";
-        return;
+async function load() {
+  try {
+    if (window.fetchAllRows) {
+      const partsList = await window.fetchAllRows('parts', {
+        select: 'id, part_number, part_name, product_type, unit_of_measure, uom, project, client, supplier, resin_grade, safety_stock, std_pack',
+        orderBy: 'part_number'
+      });
+      partsMap = {};
+      (partsList || []).forEach(p => {
+        if (p.part_number) partsMap[p.part_number.trim().toUpperCase()] = p;
+        if (p.id) partsMap[String(p.id)] = p;
+      });
     }
+  } catch (e) {
+    console.warn('No se pudo pre-cargar partes:', e);
+  }
 
-    list.forEach(r => {
-        const q = Number(r.quantity) || 0;
-        const uom = r.uom || 'PZA';
-        if (uom.toUpperCase() === 'KG') sumaKg += q;
-        else sumaPzs += q;
+  let data = [];
+  try {
+    if (window.fetchAllRows) {
+      data = await window.fetchAllRows('v_inventory_by_location_proyectos', { select: '*', orderBy: 'part_number' });
+    } else {
+      const res = await client.from('v_inventory_by_location_proyectos').select('*');
+      if (res.error) throw res.error;
+      data = res.data || [];
+    }
+  } catch (err) {
+    return alert('Error al cargar inventario: ' + err.message);
+  }
 
-        // Tipo badge
-        const t = (r.product_type || 'PT').toUpperCase();
-        let tipoBadge = `<span class="badge-tipo badge-pt">PT</span>`;
-        if (t === 'RESINA') tipoBadge = `<span class="badge-tipo badge-resina">RESINA</span>`;
-        else if (t === 'COMPONENTE' || t === 'SUB-ENSAMBLE') tipoBadge = `<span class="badge-tipo badge-comp">COMP</span>`;
-        else if (t === 'EMPAQUE') tipoBadge = `<span class="badge-tipo badge-empaque">EMPAQUE</span>`;
+  const consolidated = (data || []).reduce((acc, curr) => {
+    const npKey = (curr.part_number || '').trim().toUpperCase();
+    const pInfo = partsMap[npKey] || partsMap[String(curr.part_id)] || {};
+    const pType = (pInfo.product_type || curr.product_type || (npKey.includes('RES') ? 'RESINA' : (npKey.includes('CMP') || npKey.includes('INS') ? 'COMPONENTE' : 'PT'))).toUpperCase();
+    const uom = window.KraemUom
+      ? KraemUom.getPartUom({ ...pInfo, product_type: pType })
+      : (pInfo.unit_of_measure || pInfo.uom || (pType === 'RESINA' ? 'KG' : 'PZA')).toUpperCase();
 
-        // Origen / Referencia
-        const loteStr = String(r.lot_number || '').toUpperCase();
-        const isComprado = t === 'RESINA' || t === 'COMPONENTE' || t === 'EMPAQUE' || loteStr.includes('LOT-') || loteStr.includes('REC-') || loteStr.includes('OC-');
-        const refBadge = isComprado
-            ? `<span class="badge-ref badge-ref-oc"><i class="fas fa-truck"></i> Comprado</span>`
-            : `<span class="badge-ref badge-ref-op"><i class="fas fa-industry"></i> Producido</span>`;
+    const key = `${curr.part_number}::${curr.area || ''}::${curr.location || ''}::${curr.container_code || ''}::${curr.lot_number || ''}`;
+    if (!acc[key]) {
+      acc[key] = {
+        ...curr,
+        _rowKey: key,
+        product_type: pType,
+        uom,
+        part_name: pInfo.part_name || curr.part_name || '',
+        client: pInfo.client || '',
+        supplier: pInfo.supplier || '',
+        resin_grade: pInfo.resin_grade || '',
+        safety_stock: Number(pInfo.safety_stock || 0),
+        std_pack: Number(pInfo.std_pack || 0),
+        stock_status: classifyAreaStatus(curr.area, curr.location)
+      };
+    } else {
+      acc[key].quantity = Number(acc[key].quantity || 0) + Number(curr.quantity || 0);
+    }
+    return acc;
+  }, {});
 
-        const ubicDisplay = r.location 
-            ? `${esc(r.area || 'Almacén')} · <strong style="color:var(--primary)">${esc(r.location)}</strong>` 
-            : `${esc(r.area || 'Piso')}`;
+  allData = Object.values(consolidated);
+  populateUomFilter();
+  applyFilters();
+}
 
-        const tr = document.createElement('tr');
-        tr.innerHTML = `
-            <td><b>${esc(r.part_number)}</b></td>
-            <td style="color:var(--label); font-size:12px;">${esc(r.part_name || '')}</td>
-            <td>${tipoBadge}</td>
-            <td>${refBadge}</td>
-            <td><span class="tag-project">${esc(r.project || r.proyecto || 'General')}</span></td>
-            <td><span class="area-badge">${ubicDisplay}</span></td>
-            <td><code style="font-size:11.5px; font-weight:bold;">${esc(r.lot_number || 'S/L')}</code></td>
-            <td class="qty-cell">${q.toLocaleString()} <span style="font-size:11px; color:var(--label)">${esc(uom)}</span></td>
-        `;
-        body.appendChild(tr);
-    });
+function populateUomFilter() {
+  const sel = document.getElementById('fUom');
+  if (!sel) return;
+  const prev = sel.value;
+  const set = new Set(['PZA', 'KG', 'G', 'M', 'L', 'EA']);
+  allData.forEach(r => { if (r.uom) set.add(r.uom); });
+  const list = Array.from(set).sort();
+  sel.innerHTML = '<option value="">Todas</option>' + list.map(u => `<option value="${esc(u)}" ${u === prev ? 'selected' : ''}>${esc(u)}</option>`).join('');
+}
 
-    const totalesArr = [];
-    if (sumaPzs > 0) totalesArr.push(`${sumaPzs.toLocaleString()} PZS`);
-    if (sumaKg > 0) totalesArr.push(`${sumaKg.toLocaleString()} KG`);
-    totalDisp.textContent = totalesArr.join(' | ') || '0 PZS';
+function setViewMode(m) {
+  viewMode = m === 'tree' ? 'tree' : 'table';
+  document.getElementById('btnViewTable').classList.toggle('active', viewMode === 'table');
+  document.getElementById('btnViewTree').classList.toggle('active', viewMode === 'tree');
+  document.getElementById('tableViewWrap').style.display = viewMode === 'table' ? 'block' : 'none';
+  document.getElementById('treeViewWrap').style.display = viewMode === 'tree' ? 'block' : 'none';
+  document.getElementById('treeControls').style.display = viewMode === 'tree' ? 'inline-flex' : 'none';
+  renderCurrentView();
+}
+
+function toggleQuickStatus(st) {
+  activeStatusQuickFilter = activeStatusQuickFilter === st ? '' : st;
+  applyFilters();
+}
+
+function filterByUomChip(u) {
+  const sel = document.getElementById('fUom');
+  if (!sel) return;
+  sel.value = sel.value === u ? '' : u;
+  applyFilters();
+}
+
+function clearFilters() {
+  ['fSearch','fTipo','fUom','fOrigen','fProj','fArea','fExclude'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  activeStatusQuickFilter = '';
+  applyFilters();
+}
+
+function renderKPIs(list) {
+  const bar = document.getElementById('kpiBar');
+  if (!bar) return;
+
+  const byUom = {};
+  const skus = new Set();
+  const lots = new Set();
+  let calCount = 0;
+  let scrapCount = 0;
+
+  list.forEach(r => {
+    const q = Number(r.quantity) || 0;
+    const u = r.uom || 'PZA';
+    byUom[u] = (byUom[u] || 0) + q;
+    if (r.part_number) skus.add(r.part_number);
+    if (r.lot_number) lots.add(`${r.part_number}::${r.lot_number}`);
+    if (r.stock_status === 'CALIDAD') calCount++;
+    if (r.stock_status === 'SCRAP') scrapCount++;
+  });
+
+  const activeUomFilter = document.getElementById('fUom')?.value || '';
+  const uomEntries = Object.entries(byUom).sort((a, b) => b[1] - a[1]);
+
+  const uomHtml = uomEntries.length
+    ? uomEntries.map(([u, sum]) => `
+        <div class="kpi-item clickable ${activeUomFilter === u ? 'active-chip' : ''}" onclick="filterByUomChip('${esc(u)}')" title="Clic para filtrar por ${esc(u)}">
+          <span class="dot" style="background:${u === 'KG' || u === 'G' ? 'var(--emerald)' : 'var(--sap-blue)'}"></span>
+          <span>Stock <b>${esc(u)}</b>:</span>
+          <strong class="mono">${fmtNum(sum, u)} ${esc(u)}</strong>
+        </div>`).join('')
+    : `<div class="kpi-item"><span class="dot" style="background:var(--muted)"></span><span>Sin existencias</span></div>`;
+
+  bar.innerHTML = `
+    ${uomHtml}
+    <div class="kpi-sep"></div>
+    <div class="kpi-item"><i class="fas fa-boxes-stacked" style="color:var(--muted)"></i> <span>SKUs: <b class="mono">${skus.size}</b></span></div>
+    <div class="kpi-item"><i class="fas fa-barcode" style="color:var(--muted)"></i> <span>Lotes: <b class="mono">${lots.size}</b></span></div>
+    <div class="kpi-sep"></div>
+    <div class="kpi-item clickable ${activeStatusQuickFilter === 'CALIDAD' ? 'active-chip' : ''}" onclick="toggleQuickStatus('CALIDAD')" title="Filtrar Calidad / Cuarentena / Rework">
+      <span class="dot" style="background:var(--amber)"></span>
+      <span>Calidad / Cuarentena: <b class="mono">${calCount}</b></span>
+    </div>
+    <div class="kpi-item clickable ${activeStatusQuickFilter === 'SCRAP' ? 'active-chip' : ''}" onclick="toggleQuickStatus('SCRAP')" title="Filtrar Scrap / Bloqueado">
+      <span class="dot" style="background:var(--rose)"></span>
+      <span>Scrap / Bloqueado: <b class="mono">${scrapCount}</b></span>
+    </div>
+  `;
 }
 
 function applyFilters() {
-    const s = document.getElementById('fSearch').value.toLowerCase().trim();
-    const t = document.getElementById('fTipo').value.toUpperCase();
-    const orig = document.getElementById('fOrigen').value.toUpperCase();
-    const p = document.getElementById('fProj').value.toLowerCase().trim();
-    const a = document.getElementById('fArea').value.toLowerCase().trim();
-    const e = document.getElementById('fExclude').value.toLowerCase().trim();
+  const s = (document.getElementById('fSearch').value || '').toLowerCase().trim();
+  const t = (document.getElementById('fTipo').value || '').toUpperCase();
+  const uomF = (document.getElementById('fUom').value || '').toUpperCase();
+  const orig = (document.getElementById('fOrigen').value || '').toUpperCase();
+  const p = (document.getElementById('fProj').value || '').toLowerCase().trim();
+  const a = (document.getElementById('fArea').value || '').toLowerCase().trim();
+  const e = (document.getElementById('fExclude').value || '').toLowerCase().trim();
 
-    const filtered = allData.filter(r => {
-        const np = (r.part_number || '').toLowerCase();
-        const name = (r.part_name || '').toLowerCase();
-        const proj = (r.project || r.proyecto || '').toLowerCase();
-        const area = (r.area || '').toLowerCase();
-        const loc = (r.location || '').toLowerCase();
-        const lote = (r.lot_number || '').toLowerCase();
-        const rTipo = (r.product_type || 'PT').toUpperCase();
+  lastFiltered = allData.filter(r => {
+    const np = (r.part_number || '').toLowerCase();
+    const name = (r.part_name || '').toLowerCase();
+    const proj = (r.project || r.proyecto || '').toLowerCase();
+    const area = (r.area || '').toLowerCase();
+    const loc = (r.location || '').toLowerCase();
+    const cont = (r.container_code || '').toLowerCase();
+    const lote = (r.lot_number || '').toLowerCase();
+    const rTipo = (r.product_type || 'PT').toUpperCase();
+    const rUom = (r.uom || 'PZA').toUpperCase();
 
-        const mS = !s || np.includes(s) || name.includes(s) || lote.includes(s);
-        const mT = !t || rTipo === t;
+    const mS = !s || np.includes(s) || name.includes(s) || lote.includes(s);
+    const mT = !t || rTipo === t;
+    const mU = !uomF || rUom === uomF;
 
-        const isComprado = rTipo === 'RESINA' || rTipo === 'COMPONENTE' || rTipo === 'EMPAQUE' || lote.includes('lot-') || lote.includes('rec-') || lote.includes('oc-');
-        const mO = !orig || (orig === 'COMPRADO' ? isComprado : !isComprado);
+    const isComprado = rTipo === 'RESINA' || rTipo === 'COMPONENTE' || rTipo === 'EMPAQUE' || lote.includes('lot-') || lote.includes('rec-') || lote.includes('oc-');
+    const mO = !orig || (orig === 'COMPRADO' ? isComprado : !isComprado);
+    const mSt = !activeStatusQuickFilter || r.stock_status === activeStatusQuickFilter;
 
-        const mP = !p || proj.includes(p);
-        const mA = !a || area.includes(a) || loc.includes(a);
-        const isE = e && (np.includes(e) || area.includes(e) || proj.includes(e) || loc.includes(e));
-        
-        return mS && mT && mO && mP && mA && !isE;
-    });
-    render(filtered);
+    const mP = !p || proj.includes(p);
+    const mA = !a || area.includes(a) || loc.includes(a) || cont.includes(a);
+    const isE = e && (np.includes(e) || area.includes(e) || proj.includes(e) || loc.includes(e));
+
+    return mS && mT && mU && mO && mSt && mP && mA && !isE;
+  });
+
+  renderKPIs(lastFiltered);
+  renderCurrentView();
 }
 
-document.querySelectorAll('.filter-panel input, .filter-panel select').forEach(el => {
-    el.addEventListener('input', applyFilters);
-    el.addEventListener('change', applyFilters);
+function renderCurrentView() {
+  document.getElementById('rowsCountChip').textContent = `${lastFiltered.length} registros`;
+  if (viewMode === 'tree') renderTree(lastFiltered);
+  else renderTable(lastFiltered);
+}
+
+function tipoChipHtml(t) {
+  if (t === 'RESINA') return '<span class="chip chip-res">RESINA</span>';
+  if (t === 'COMPONENTE' || t === 'SUB-ENSAMBLE') return `<span class="chip chip-comp">${esc(t === 'SUB-ENSAMBLE' ? 'SUB-ENS' : 'COMP')}</span>`;
+  if (t === 'EMPAQUE') return '<span class="chip chip-emp">EMPAQUE</span>';
+  return '<span class="chip chip-pt">PT</span>';
+}
+
+function renderTable(list) {
+  const body = document.getElementById('inventoryBody');
+  if (!list.length) {
+    body.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:28px; color:var(--muted);">No se encontraron registros con los filtros actuales.</td></tr>';
+    return;
+  }
+
+  body.innerHTML = list.map((r, idx) => {
+    const q = Number(r.quantity) || 0;
+    const uom = r.uom || 'PZA';
+    const t = (r.product_type || 'PT').toUpperCase();
+    const loteStr = String(r.lot_number || '').toUpperCase();
+    const isComprado = t === 'RESINA' || t === 'COMPONENTE' || t === 'EMPAQUE' || loteStr.includes('LOT-') || loteStr.includes('REC-') || loteStr.includes('OC-');
+    const origChip = isComprado
+      ? '<span class="chip chip-muted"><i class="fas fa-truck"></i> Comprado</span>'
+      : '<span class="chip chip-ok"><i class="fas fa-industry"></i> Producido</span>';
+
+    const locDisplay = `${esc(r.area || 'Piso')}${r.location ? ` · <b style="color:var(--sap-blue)">${esc(r.location)}</b>` : ''}${r.container_code ? ` <span class="chip chip-muted">🛒 ${esc(r.container_code)}</span>` : ''}`;
+    const stDot = r.stock_status === 'SCRAP' ? 'var(--rose)' : (r.stock_status === 'CALIDAD' ? 'var(--amber)' : 'var(--emerald)');
+    const isSel = selectedRowKey === r._rowKey;
+
+    return `
+      <tr class="${isSel ? 'selected' : ''}" onclick="openInspectorByIndex(${idx})">
+        <td>
+          <div class="mono" style="font-weight:700;">${esc(r.part_number)}</div>
+          <div style="font-size:11px; color:var(--muted);">${esc(r.part_name || '-')}</div>
+        </td>
+        <td>${tipoChipHtml(t)}</td>
+        <td>${origChip}</td>
+        <td><span class="chip chip-muted">${esc(r.project || r.proyecto || 'General')}</span></td>
+        <td><span class="dot" style="background:${stDot}; display:inline-block; margin-right:5px;"></span>${locDisplay}</td>
+        <td class="mono" style="font-weight:600;">${esc(r.lot_number || 'S/L')}</td>
+        <td class="num"><span class="qty-link mono">${fmtNum(q, uom)}</span></td>
+        <td><span class="chip chip-uom">${esc(uom)}</span></td>
+        <td style="text-align:right; white-space:nowrap;" onclick="event.stopPropagation()">
+          <button type="button" class="btn btn-sm" onclick="openInspectorByIndex(${idx})" title="Inspeccionar detalle"><i class="fas fa-magnifying-glass"></i></button>
+          <a href="wms_operaciones.html?modo=TRANSFERENCIA" class="btn btn-sm btn-primary" title="Traspasar / Mover en WMS">Traspasar &rarr;</a>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function toggleTreeNode(nodeId) {
+  if (expandedNodes.has(nodeId)) expandedNodes.delete(nodeId);
+  else expandedNodes.add(nodeId);
+  renderTree(lastFiltered);
+}
+
+function expandAllTree(expand) {
+  expandedNodes.clear();
+  if (expand) {
+    lastFiltered.forEach(r => {
+      const mId = `M::${r.part_number}`;
+      const aId = `${mId}::${r.area || 'Sin Área'}`;
+      const lId = `${aId}::${r.location || 'Sin Ubicación'}`;
+      expandedNodes.add(mId);
+      expandedNodes.add(aId);
+      expandedNodes.add(lId);
+    });
+  }
+  renderTree(lastFiltered);
+}
+
+function renderTree(list) {
+  const tbody = document.getElementById('treeBody');
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:28px; color:var(--muted);">Sin datos para construir árbol MMBE.</td></tr>';
+    return;
+  }
+
+  const matMap = new Map();
+  list.forEach(r => {
+    const pn = r.part_number || 'SIN-NP';
+    if (!matMap.has(pn)) {
+      matMap.set(pn, { pn, name: r.part_name || '', uom: r.uom || 'PZA', disp: 0, cal: 0, scrap: 0, tot: 0, areas: new Map() });
+    }
+    const m = matMap.get(pn);
+    const q = Number(r.quantity) || 0;
+    const d = r.stock_status === 'DISPONIBLE' ? q : 0;
+    const c = r.stock_status === 'CALIDAD' ? q : 0;
+    const s = r.stock_status === 'SCRAP' ? q : 0;
+    m.disp += d; m.cal += c; m.scrap += s; m.tot += q;
+
+    const areaKey = r.area || 'Sin Área';
+    if (!m.areas.has(areaKey)) m.areas.set(areaKey, { area: areaKey, disp: 0, cal: 0, scrap: 0, tot: 0, locs: new Map() });
+    const a = m.areas.get(areaKey);
+    a.disp += d; a.cal += c; a.scrap += s; a.tot += q;
+
+    const locKey = r.location || 'Sin Ubicación';
+    if (!a.locs.has(locKey)) a.locs.set(locKey, { loc: locKey, disp: 0, cal: 0, scrap: 0, tot: 0, rows: [] });
+    const l = a.locs.get(locKey);
+    l.disp += d; l.cal += c; l.scrap += s; l.tot += q;
+    l.rows.push(r);
+  });
+
+  if (expandedNodes.size === 0 && matMap.size <= 15) {
+    matMap.forEach((_, pn) => expandedNodes.add(`M::${pn}`));
+  }
+
+  const rowsHtml = [];
+  matMap.forEach(m => {
+    const mId = `M::${m.pn}`;
+    const mOpen = expandedNodes.has(mId);
+    rowsHtml.push(`
+      <tr class="tree-row-l0" onclick="toggleTreeNode('${esc(mId)}')">
+        <td>
+          <span class="tree-toggle">${mOpen ? '▾' : '▸'}</span>
+          <span class="mono">${esc(m.pn)}</span>
+          <span style="font-weight:400; color:var(--muted); margin-left:6px;">${esc(m.name)}</span>
+        </td>
+        <td><span class="chip chip-uom">${esc(m.uom)}</span></td>
+        <td class="num mono">${fmtNum(m.disp, m.uom)}</td>
+        <td class="num mono" style="color:var(--amber)">${fmtNum(m.cal, m.uom)}</td>
+        <td class="num mono" style="color:var(--rose)">${fmtNum(m.scrap, m.uom)}</td>
+        <td class="num mono" style="color:var(--sap-blue)">${fmtNum(m.tot, m.uom)} ${esc(m.uom)}</td>
+      </tr>
+    `);
+    if (!mOpen) return;
+
+    m.areas.forEach(a => {
+      const aId = `${mId}::${a.area}`;
+      const aOpen = expandedNodes.has(aId);
+      rowsHtml.push(`
+        <tr class="tree-row-l1" onclick="toggleTreeNode('${esc(aId)}')">
+          <td style="padding-left:28px;">
+            <span class="tree-toggle">${aOpen ? '▾' : '▸'}</span>
+            <i class="fas fa-warehouse" style="color:var(--muted); margin-right:5px;"></i> ${esc(a.area)}
+          </td>
+          <td><span class="chip chip-uom">${esc(m.uom)}</span></td>
+          <td class="num mono">${fmtNum(a.disp, m.uom)}</td>
+          <td class="num mono">${fmtNum(a.cal, m.uom)}</td>
+          <td class="num mono">${fmtNum(a.scrap, m.uom)}</td>
+          <td class="num mono">${fmtNum(a.tot, m.uom)} ${esc(m.uom)}</td>
+        </tr>
+      `);
+      if (!aOpen) return;
+
+      a.locs.forEach(l => {
+        const lId = `${aId}::${l.loc}`;
+        const lOpen = expandedNodes.has(lId);
+        rowsHtml.push(`
+          <tr class="tree-row-l2" onclick="toggleTreeNode('${esc(lId)}')">
+            <td style="padding-left:52px;">
+              <span class="tree-toggle">${lOpen ? '▾' : '▸'}</span>
+              <i class="fas fa-location-dot" style="color:var(--sap-blue); margin-right:5px;"></i> ${esc(l.loc)}
+            </td>
+            <td><span class="chip chip-uom">${esc(m.uom)}</span></td>
+            <td class="num mono">${fmtNum(l.disp, m.uom)}</td>
+            <td class="num mono">${fmtNum(l.cal, m.uom)}</td>
+            <td class="num mono">${fmtNum(l.scrap, m.uom)}</td>
+            <td class="num mono">${fmtNum(l.tot, m.uom)} ${esc(m.uom)}</td>
+          </tr>
+        `);
+        if (!lOpen) return;
+
+        l.rows.forEach(r => {
+          const q = Number(r.quantity) || 0;
+          const idx = lastFiltered.indexOf(r);
+          rowsHtml.push(`
+            <tr class="tree-row-l3" onclick="openInspectorByIndex(${idx})">
+              <td style="padding-left:80px;">
+                <i class="fas fa-barcode" style="margin-right:5px;"></i>
+                Lote: <b class="mono">${esc(r.lot_number || 'S/L')}</b>
+                ${r.container_code ? ` · 🛒 ${esc(r.container_code)}` : ''}
+              </td>
+              <td><span class="chip chip-uom">${esc(m.uom)}</span></td>
+              <td class="num mono">${r.stock_status === 'DISPONIBLE' ? fmtNum(q, m.uom) : '0'}</td>
+              <td class="num mono">${r.stock_status === 'CALIDAD' ? fmtNum(q, m.uom) : '0'}</td>
+              <td class="num mono">${r.stock_status === 'SCRAP' ? fmtNum(q, m.uom) : '0'}</td>
+              <td class="num mono" style="color:var(--sap-blue)">${fmtNum(q, m.uom)} ${esc(m.uom)}</td>
+            </tr>
+          `);
+        });
+      });
+    });
+  });
+
+  tbody.innerHTML = rowsHtml.join('');
+}
+
+function openInspectorByIndex(idx) {
+  const row = lastFiltered[idx];
+  if (!row) return;
+  selectedRowKey = row._rowKey;
+  if (viewMode === 'table') renderTable(lastFiltered);
+
+  const samePartRows = allData.filter(x => x.part_number === row.part_number);
+  const totalPartQty = samePartRows.reduce((s, x) => s + Number(x.quantity || 0), 0);
+  const uom = row.uom || 'PZA';
+  const ss = Number(row.safety_stock || 0);
+  const belowSS = ss > 0 && totalPartQty < ss;
+
+  document.getElementById('drBadges').innerHTML = `
+    ${tipoChipHtml(row.product_type)}
+    <span class="chip chip-uom">UoM: ${esc(uom)}</span>
+    ${belowSS ? '<span class="chip chip-bad">Bajo Stock Seguridad</span>' : '<span class="chip chip-ok">Stock OK</span>'}
+  `;
+  document.getElementById('drTitle').textContent = row.part_number;
+  document.getElementById('drSub').textContent = row.part_name || 'Sin descripción';
+
+  const breakdownHtml = samePartRows.map(x => {
+    const q = Number(x.quantity || 0);
+    const pct = totalPartQty > 0 ? Math.round((q / totalPartQty) * 100) : 0;
+    return `
+      <tr>
+        <td>
+          <b>${esc(x.area || '-')}</b>
+          <div style="font-size:10.5px;color:var(--muted)">${esc(x.location || '-')}${x.container_code ? ' · 🛒 ' + esc(x.container_code) : ''}</div>
+        </td>
+        <td class="mono">${esc(x.lot_number || 'S/L')}</td>
+        <td class="num mono" style="font-weight:700;color:var(--sap-blue)">${fmtNum(q, uom)} ${esc(uom)}<div style="font-size:10px;color:var(--muted)">${pct}%</div></td>
+      </tr>
+    `;
+  }).join('');
+
+  document.getElementById('drBody').innerHTML = `
+    <div class="spec-grid">
+      <div class="spec-box">
+        <small>Stock Total Planta</small>
+        <strong class="mono" style="color:var(--sap-blue); font-size:15px;">${fmtNum(totalPartQty, uom)} ${esc(uom)}</strong>
+      </div>
+      <div class="spec-box">
+        <small>Stock Seguridad (MRP)</small>
+        <strong class="mono">${fmtNum(ss, uom)} ${esc(uom)}</strong>
+      </div>
+      <div class="spec-box">
+        <small>Proyecto</small>
+        <strong>${esc(row.project || 'General')}</strong>
+      </div>
+      <div class="spec-box">
+        <small>Std. Pack / Grado</small>
+        <strong>${row.std_pack ? `${row.std_pack} ${esc(uom)}` : (esc(row.resin_grade) || '-')}</strong>
+      </div>
+      <div class="spec-box">
+        <small>Cliente / Proveedor</small>
+        <strong>${esc(row.supplier || row.client || '-')}</strong>
+      </div>
+      <div class="spec-box">
+        <small>Fila Seleccionada</small>
+        <strong class="mono">${fmtNum(row.quantity, uom)} ${esc(uom)}</strong>
+      </div>
+    </div>
+
+    <h4 style="margin:6px 0 8px; font-size:11.5px; text-transform:uppercase; color:var(--muted);">Distribución por Ubicación y Lote (${samePartRows.length})</h4>
+    <table class="mini-tbl">
+      <thead><tr><th>Área / Ubicación</th><th>Lote</th><th class="num">Cantidad</th></tr></thead>
+      <tbody>${breakdownHtml}</tbody>
+    </table>
+  `;
+
+  const pid = row.part_id;
+  const isParentType = row.product_type === 'PT' || row.product_type === 'SUB-ENSAMBLE';
+  document.getElementById('drFoot').innerHTML = `
+    ${pid ? `<a href="part_ficha_tecnica.html?id=${pid}" class="btn btn-sm"><i class="fas fa-file-lines"></i> Ficha Técnica</a>` : ''}
+    ${(pid && isParentType) ? `<a href="ingenieria_bom.html?part_id=${pid}" class="btn btn-sm"><i class="fas fa-sitemap"></i> Ver BOM</a>` : ''}
+    <a href="wms_operaciones.html?modo=TRANSFERENCIA" class="btn btn-sm btn-primary" style="margin-left:auto;"><i class="fas fa-right-left"></i> Traspasar / Mover</a>
+  `;
+
+  document.getElementById('drawerBackdrop').style.display = 'block';
+  document.getElementById('inspectorDrawer').classList.add('open');
+}
+
+function closeInspector() {
+  document.getElementById('inspectorDrawer').classList.remove('open');
+  document.getElementById('drawerBackdrop').style.display = 'none';
+}
+
+document.querySelectorAll('.filter-bar input, .filter-bar select').forEach(el => {
+  el.addEventListener('input', applyFilters);
+  el.addEventListener('change', applyFilters);
 });
 
 function toggleTheme() {
-    const b = document.body;
-    const isD = b.getAttribute('data-theme') === 'dark';
-    b.setAttribute('data-theme', isD ? 'light' : 'dark');
-    document.getElementById('themeIcon').className = isD ? 'fas fa-moon' : 'fas fa-sun';
+  const b = document.body;
+  const next = b.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  b.setAttribute('data-theme', next);
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('theme', next);
+  document.getElementById('themeIcon').className = next === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
 }
 
 function setLang(lang) {
-  if (window.KraemI18n) { window.KraemI18n.setLang(lang); } else { localStorage.setItem('lang', lang); localStorage.setItem('kraem_lang', lang); }
-    const t = i18n[lang] || i18n.es;
-    document.getElementById('txtMenu').innerText = t.menu;
-    document.getElementById('txtTitle').innerText = t.title;
-    document.getElementById('lSearch').innerText = t.search;
-    document.getElementById('lTipo').innerText = t.tipo;
-    document.getElementById('lOrigen').innerText = t.origen;
-    document.getElementById('lProj').innerText = t.proj;
-    document.getElementById('lArea').innerText = t.area;
-    document.getElementById('lExclude').innerText = t.exclude;
-    document.getElementById('thParte').innerText = t.thParte;
-    document.getElementById('thDesc').innerText = t.thDesc;
-    document.getElementById('thTipoMat').innerText = t.thTipoMat;
-    document.getElementById('thRef').innerText = t.thRef;
-    document.getElementById('thProj').innerText = t.thProj;
-    document.getElementById('thArea').innerText = t.thArea;
-    document.getElementById('thLote').innerText = t.thLote;
-    document.getElementById('thCant').innerText = t.thCant;
-    document.getElementById('txtFooterTotal').innerText = t.footer;
+  if (window.KraemI18n) KraemI18n.setLang(lang);
+  else { localStorage.setItem('lang', lang); localStorage.setItem('kraem_lang', lang); }
+  const t = i18n[lang] || i18n.es;
+  document.getElementById('txtMenu').innerText = t.menu;
+  document.getElementById('txtTitle').innerText = t.title;
+  document.getElementById('txtSub').innerText = t.sub;
+  document.getElementById('lblViewTable').innerText = t.viewTable;
+  document.getElementById('lblViewTree').innerText = t.viewTree;
+  document.getElementById('lblGoWms').innerText = t.goWms;
+  document.getElementById('lSearch').innerText = t.lSearch;
+  document.getElementById('lTipo').innerText = t.lTipo;
+  document.getElementById('lUom').innerText = t.lUom;
+  document.getElementById('lOrigen').innerText = t.lOrigen;
+  document.getElementById('lProj').innerText = t.lProj;
+  document.getElementById('lArea').innerText = t.lArea;
+  document.getElementById('lExclude').innerText = t.lExclude;
+  document.getElementById('btnGo').innerText = t.btnGo;
+  document.getElementById('thParte').innerText = t.thParte;
+  document.getElementById('thTipoMat').innerText = t.thTipoMat;
+  document.getElementById('thRef').innerText = t.thRef;
+  document.getElementById('thProj').innerText = t.thProj;
+  document.getElementById('thArea').innerText = t.thArea;
+  document.getElementById('thLote').innerText = t.thLote;
+  document.getElementById('thCant').innerText = t.thCant;
+  document.getElementById('thUom').innerText = t.thUom;
+  document.getElementById('thAcc').innerText = t.thAcc;
 }
 
 function exportCSV() {
-    let csv = '\uFEFFN° Parte,Descripción,Tipo,Origen,Proyecto,Area,Lote,Cantidad,UOM\n';
-    allData.forEach(r => {
-        const t = (r.product_type || 'PT').toUpperCase();
-        const loteStr = String(r.lot_number || '').toUpperCase();
-        const isComprado = t === 'RESINA' || t === 'COMPONENTE' || t === 'EMPAQUE' || loteStr.includes('LOT-') || loteStr.includes('REC-') || loteStr.includes('OC-');
-        const origStr = isComprado ? 'COMPRADO' : 'PRODUCIDO';
-        csv += `"${r.part_number}","${(r.part_name || '').replace(/"/g, '""')}","${t}","${origStr}","${r.project || ''}","${r.area || ''} ${r.location || ''}","${r.lot_number || ''}",${r.quantity},"${r.uom || 'PZA'}"\n`;
-    });
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = `Inventario_General_${new Date().toISOString().split('T')[0]}.csv`;
-    link.click();
+  let csv = '\uFEFFN° Parte,Descripción,Tipo,Origen,Proyecto,Área,Ubicación,Contenedor,Lote,Cantidad,UoM\n';
+  lastFiltered.forEach(r => {
+    const t = (r.product_type || 'PT').toUpperCase();
+    const loteStr = String(r.lot_number || '').toUpperCase();
+    const isComprado = t === 'RESINA' || t === 'COMPONENTE' || t === 'EMPAQUE' || loteStr.includes('LOT-') || loteStr.includes('REC-') || loteStr.includes('OC-');
+    const origStr = isComprado ? 'COMPRADO' : 'PRODUCIDO';
+    csv += `"${r.part_number}","${(r.part_name || '').replace(/"/g, '""')}","${t}","${origStr}","${r.project || ''}","${r.area || ''}","${r.location || ''}","${r.container_code || ''}","${r.lot_number || ''}",${r.quantity},"${r.uom || 'PZA'}"\n`;
+  });
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `Inventario_WMS_${new Date().toISOString().split('T')[0]}.csv`;
+  link.click();
 }
 
-load();
-</script>
-<script>
 document.addEventListener('kraem:langchange', function(e) {
-  if (typeof setLang === 'function') {
-    try { setLang(e.detail.lang); } catch(err) {}
-  }
+  if (e && e.detail && e.detail.lang) setLang(e.detail.lang);
 });
+
+(function init() {
+  const th = localStorage.getItem('theme') || 'light';
+  document.body.setAttribute('data-theme', th);
+  document.documentElement.setAttribute('data-theme', th);
+  const ic = document.getElementById('themeIcon');
+  if (ic) ic.className = th === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
+  setLang((window.KraemI18n && KraemI18n.getLang()) || localStorage.getItem('lang') || 'es');
+  load();
+})();
 </script>
 </body>
 </html>

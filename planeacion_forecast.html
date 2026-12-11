@@ -85,7 +85,7 @@ th{font-size:11px;text-transform:uppercase;color:var(--muted);background:var(--t
     <div class="form-grid">
       <div>
         <label for="comPartInput">Número de Parte (PT / Sub-ensamble) *</label>
-        <input type="text" id="comPartInput" list="dlComParts" placeholder="Buscar N/P..." autocomplete="off">
+        <input type="text" id="comPartInput" list="dlComParts" placeholder="Buscar N/P..." autocomplete="off" oninput="syncComPartUom()" onchange="syncComPartUom()">
         <datalist id="dlComParts"></datalist>
       </div>
       <div>
@@ -100,7 +100,7 @@ th{font-size:11px;text-transform:uppercase;color:var(--muted);background:var(--t
         <input type="date" id="comDate">
       </div>
       <div>
-        <label for="comQty">Cantidad (PZA) *</label>
+        <label for="comQty">Cantidad (<span id="comQtyUom" style="font-family:monospace;color:var(--primary);">PZA</span>) *</label>
         <input type="number" id="comQty" min="1" value="1000">
       </div>
       <div>
@@ -130,12 +130,12 @@ th{font-size:11px;text-transform:uppercase;color:var(--muted);background:var(--t
     <table>
       <thead>
         <tr>
-          <th>N° Parte</th><th>Descripción</th><th>Cliente / Proyecto</th><th class="num">Stock WMS</th>
+          <th>N° Parte</th><th>Descripción</th><th>Cliente / Proyecto</th><th>UoM</th><th class="num">Stock WMS</th>
           <th class="num">WO Abiertas</th><th class="num">Firme Abierto</th><th class="num">Forecast</th>
           <th class="num">Consumo 30d</th><th class="num">Días Cobertura</th><th>Estado</th>
         </tr>
       </thead>
-      <tbody id="body"><tr><td colspan="10" style="text-align:center;color:var(--muted);padding:24px">Cargando cobertura...</td></tr></tbody>
+      <tbody id="body"><tr><td colspan="11" style="text-align:center;color:var(--muted);padding:24px">Cargando cobertura...</td></tr></tbody>
     </table>
 
     <div class="pager">
@@ -209,16 +209,40 @@ function isRowAtRisk(r) {
   return (cov !== null && cov < 15) || firmGap;
 }
 
+function syncComPartUom() {
+  const pn = norm(document.getElementById('comPartInput')?.value);
+  const part = ptParts.find(p => norm(p.part_number) === pn);
+  const u = part ? (window.KraemUom ? KraemUom.getPartUom(part) : (part.unit_of_measure || part.uom || 'PZA')) : 'PZA';
+  const sp = document.getElementById('comQtyUom');
+  if (sp) sp.textContent = u;
+  const qtyEl = document.getElementById('comQty');
+  if (qtyEl && window.KraemUom) {
+    const isDec = KraemUom.isDecimal(u);
+    qtyEl.step = isDec ? '0.001' : '1';
+    qtyEl.min = isDec ? '0.001' : '1';
+  }
+}
+
 async function loadCoverage(){
   try {
     const [covRes, partsRes] = await Promise.all([
       window.fetchAllRows ? window.fetchAllRows('v_cobertura_demanda_pt', { orderBy: 'part_number' }) : client.from('v_cobertura_demanda_pt').select('*').order('part_number').then(r => r.data || []),
-      window.fetchAllRows ? window.fetchAllRows('parts', { select: 'id, part_number, part_name, product_type, client, project, safety_stock, obsolete, is_archived_duplicate', filter: q => q.eq('obsolete', false), orderBy: 'part_number' }) : client.from('parts').select('id, part_number, part_name, product_type, client, project, safety_stock, obsolete, is_archived_duplicate').eq('obsolete', false).then(r => r.data || [])
+      window.fetchAllRows ? window.fetchAllRows('parts', { select: 'id, part_number, part_name, product_type, unit_of_measure, uom, client, project, safety_stock, obsolete, is_archived_duplicate', filter: q => q.eq('obsolete', false), orderBy: 'part_number' }) : client.from('parts').select('id, part_number, part_name, product_type, unit_of_measure, uom, client, project, safety_stock, obsolete, is_archived_duplicate').eq('obsolete', false).then(r => r.data || [])
     ]);
 
     const rawParts = (Array.isArray(partsRes) ? partsRes : (partsRes?.data || [])).filter(p => !p.is_archived_duplicate);
     ptParts = rawParts.filter(p => p.product_type === 'PT' || p.product_type === 'SUB-ENSAMBLE');
-    document.getElementById('dlComParts').innerHTML = ptParts.map(p => `<option value="${esc(p.part_number)}">${esc(p.part_name || '')} (${esc(p.client || '-')})</option>`).join('');
+    const uomByPartId = {};
+    const uomByPartNp = {};
+    rawParts.forEach(p => {
+      const u = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || (p.product_type === 'RESINA' ? 'KG' : 'PZA'));
+      if (p.id) uomByPartId[Number(p.id)] = u;
+      if (p.part_number) uomByPartNp[norm(p.part_number)] = u;
+    });
+    document.getElementById('dlComParts').innerHTML = ptParts.map(p => {
+      const u = uomByPartId[Number(p.id)] || 'PZA';
+      return `<option value="${esc(p.part_number)}">${esc(p.part_name || '')} (${esc(p.client || '-')} · ${esc(u)})</option>`;
+    }).join('');
 
     let rows = Array.isArray(covRes) ? covRes : (covRes?.data || []);
     if (!rows.length && ptParts.length) {
@@ -241,6 +265,7 @@ async function loadCoverage(){
         const totReq = rq.firm + rq.fcst;
         return {
           part_id: p.id, part_number: p.part_number, part_name: p.part_name, product_type: p.product_type,
+          _uom: uomByPartId[Number(p.id)] || 'PZA',
           client: p.client, project: p.project, safety_stock: p.safety_stock || 0,
           current_inventory: inv, open_wo_qty: 0,
           firm_demand_qty: rq.firm, forecast_demand_qty: rq.fcst,
@@ -248,6 +273,11 @@ async function loadCoverage(){
           coverage_days: totReq > 0 ? Number((inv / (totReq / 30)).toFixed(1)) : null
         };
       });
+    } else {
+      rows = rows.map(r => ({
+        ...r,
+        _uom: uomByPartId[Number(r.part_id)] || uomByPartNp[norm(r.part_number)] || 'PZA'
+      }));
     }
 
     allRows = rows;
@@ -259,7 +289,7 @@ async function loadCoverage(){
     onFilterChange();
   } catch (e) {
     console.warn('Coverage load error:', e);
-    document.getElementById('body').innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--danger);padding:20px">Error al cargar datos: ${esc(e.message)}</td></tr>`;
+    document.getElementById('body').innerHTML = `<tr><td colspan="11" style="text-align:center;color:var(--danger);padding:20px">Error al cargar datos: ${esc(e.message)}</td></tr>`;
   }
 }
 
@@ -300,17 +330,19 @@ function applyFiltersAndRender(){
 
   const body = document.getElementById('body');
   if (!pageItems.length) {
-    body.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:24px">Sin registros con los filtros seleccionados.</td></tr>';
+    body.innerHTML = '<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:24px">Sin registros con los filtros seleccionados.</td></tr>';
     return;
   }
 
   body.innerHTML = pageItems.map(r => {
     const risk = isRowAtRisk(r);
     const cov = r.coverage_days !== null && r.coverage_days !== undefined ? `${fmt(r.coverage_days)} d` : '-';
+    const uom = r._uom || 'PZA';
     return `<tr>
       <td><strong>${esc(r.part_number)}</strong></td>
       <td>${esc(r.part_name || '-')}</td>
       <td>${esc(r.client || '-')} <span style="color:var(--muted);font-size:11px">${r.project ? '/ ' + esc(r.project) : ''}</span></td>
+      <td><span class="badge" style="background:rgba(37,99,235,0.1);color:var(--primary);font-family:monospace;">${esc(uom)}</span></td>
       <td class="num"><strong>${fmt(r.current_inventory)}</strong></td>
       <td class="num">${fmt(r.open_wo_qty)}</td>
       <td class="num">${Number(r.firm_demand_qty) > 0 ? `<span class="badge b-ok">${fmt(r.firm_demand_qty)}</span>` : '0'}</td>

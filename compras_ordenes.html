@@ -175,11 +175,22 @@ tr:hover td{background:rgba(148,163,184,0.05)}
         </div>
         <div class="group">
           <label>Cantidad</label>
-          <input id="p_qty" type="number" min="1" step="any" placeholder="Ej. 1000">
+          <input id="p_qty" type="number" min="0.001" step="any" placeholder="Ej. 1000">
         </div>
         <div class="group">
           <label>Unidad Medida</label>
-          <input id="p_uom" placeholder="KG / PZA" value="KG">
+          <select id="p_uom">
+            <option value="KG">KG</option>
+            <option value="PZA">PZA</option>
+            <option value="G">G</option>
+            <option value="EA">EA</option>
+            <option value="M">M</option>
+            <option value="L">L</option>
+            <option value="T">T</option>
+            <option value="LB">LB</option>
+            <option value="CAJA">CAJA</option>
+            <option value="ROLLO">ROLLO</option>
+          </select>
         </div>
         <div class="group">
           <label>Precio Unitario</label>
@@ -433,8 +444,15 @@ async function init(){
     allParts = [];
   }
 
+  const selUomTop = document.getElementById('p_uom');
+  if (selUomTop && window.KraemUom) {
+    selUomTop.innerHTML = KraemUom.optionsHtml('KG');
+  }
   const dl = document.getElementById('dlParts');
-  dl.innerHTML = allParts.map(p => `<option value="${esc(p.part_number)}">${esc(p.part_name || '')} (${esc(p.unit_of_measure || p.uom || 'KG')})</option>`).join('');
+  dl.innerHTML = allParts.map(p => {
+    const u = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'KG');
+    return `<option value="${esc(p.part_number)}">${esc(p.part_name || '')} (${esc(u)})</option>`;
+  }).join('');
 
   proveedores = [];
   try {
@@ -530,7 +548,12 @@ function seleccionarParte(){
   const val = document.getElementById('p_part_input').value.trim();
   const part = allParts.find(p => norm(p.part_number) === norm(val));
   if (part) {
-    document.getElementById('p_uom').value = part.unit_of_measure || part.uom || (part.product_type === 'RESINA' ? 'KG' : 'PZA');
+    const uomVal = window.KraemUom ? KraemUom.getPartUom(part) : (part.unit_of_measure || part.uom || (part.product_type === 'RESINA' ? 'KG' : 'PZA'));
+    const selUom = document.getElementById('p_uom');
+    if (selUom) {
+      if (window.KraemUom) selUom.innerHTML = KraemUom.optionsHtml(uomVal);
+      else selUom.value = uomVal;
+    }
     const histPrice = getLastHistoricalPrice(part.part_number);
     if (!document.getElementById('p_precio').value && histPrice > 0) {
       document.getElementById('p_precio').value = histPrice.toFixed(2);
@@ -541,7 +564,8 @@ function seleccionarParte(){
 function agregarPartida(){
   const partNum = document.getElementById('p_part_input').value.trim();
   const qty = parseFloat(document.getElementById('p_qty').value);
-  const uom = document.getElementById('p_uom').value.trim() || 'KG';
+  const rawUom = document.getElementById('p_uom').value.trim() || 'KG';
+  const uom = window.KraemUom ? KraemUom.normalize(rawUom) : rawUom;
   const precio = parseFloat(document.getElementById('p_precio').value) || 0;
 
   if (!partNum || !qty || qty <= 0) {
@@ -569,9 +593,16 @@ function agregarPartida(){
 function actualizarCantidadPartida(idx, val) {
   const it = currentItems[idx];
   if (!it) return;
-  const q = Math.max(0.01, Number(val || 0));
+  const q = Math.max(0.001, Number(val || 0));
   it.cantidad = q;
   it.importe = Number((q * Number(it.precio_unitario || 0)).toFixed(2));
+  renderPartidas();
+}
+
+function actualizarUomPartida(idx, val) {
+  const it = currentItems[idx];
+  if (!it) return;
+  it.uom = window.KraemUom ? KraemUom.normalize(val || 'KG') : (val || 'KG');
   renderPartidas();
 }
 
@@ -601,20 +632,25 @@ function renderPartidas(){
     return;
   }
 
-  tbody.innerHTML = currentItems.map((item, i) => `
+  tbody.innerHTML = currentItems.map((item, i) => {
+    const uomOpts = window.KraemUom
+      ? KraemUom.optionsHtml(item.uom || 'KG')
+      : `<option value="${esc(item.uom || 'KG')}" selected>${esc(item.uom || 'KG')}</option>`;
+    return `
     <tr>
       <td>${i + 1}</td>
       <td class="mono"><strong>${esc(item.part_number)}</strong></td>
       <td>${esc(item.part_name)}</td>
-      <td class="num"><input type="number" class="inline-num" min="0.01" step="any" value="${item.cantidad}" onchange="actualizarCantidadPartida(${i}, this.value)"></td>
-      <td><span class="badge b-info">${esc(item.uom)}</span></td>
+      <td class="num"><input type="number" class="inline-num" min="0.001" step="any" value="${item.cantidad}" onchange="actualizarCantidadPartida(${i}, this.value)"></td>
+      <td><select class="inline-num" style="width:86px;text-align:left;" onchange="actualizarUomPartida(${i}, this.value)">${uomOpts}</select></td>
       <td class="num"><input type="number" class="inline-num" min="0" step="0.01" value="${Number(item.precio_unitario || 0).toFixed(2)}" onchange="actualizarPrecioPartida(${i}, this.value)"></td>
       <td class="num"><strong>$${fmt(item.importe)}</strong></td>
       <td style="text-align:right">
         <button class="btn btn-sm btn-danger" onclick="quitarPartida(${i})"><i class="fas fa-trash"></i></button>
       </td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 
   calcularTotales();
 }
@@ -695,8 +731,11 @@ function explodeMrpLive(reqs, openWos, boms, stockMap, openPoMap) {
       if (!ch) continue;
       const rawQty = Number(rel.usage_qty ?? rel.quantity ?? 0);
       if (!(rawQty > 0)) continue;
+      const stockUom = window.KraemUom ? KraemUom.getPartUom(ch) : (ch.unit_of_measure || ch.uom || (ch.product_type === 'RESINA' ? 'KG' : 'PZA'));
+      const bomUom = window.KraemUom ? KraemUom.normalize(rel.unit || stockUom) : (rel.unit || stockUom);
+      const convertedUnitQty = window.KraemUom ? KraemUom.convert(rawQty, bomUom, stockUom).qty : rawQty;
       const scrap = Number(rel.scrap_pct ?? ch.scrap_pct ?? 0);
-      const grossChild = parentQty * rawQty * (1 + scrap / 100);
+      const grossChild = parentQty * convertedUnitQty * (1 + scrap / 100);
       if (ch.product_type === 'SUB-ENSAMBLE') {
         const pool = runningSubPool[ch.id] ?? ((stockMap[ch.id] || 0) + (openWoMap[ch.id] || 0));
         const ss = Number(ch.safety_stock || 0);
@@ -761,10 +800,14 @@ function explodeMrpLive(reqs, openWos, boms, stockMap, openPoMap) {
     const ss = Number(m.safety_stock || 0);
     const deficit = Math.max(0, matNeeds[id].gross + ss - stk - inTransit);
     if (deficit <= 0) return;
+    const uom = window.KraemUom ? KraemUom.getPartUom(m) : (m.unit_of_measure || m.uom || (m.product_type === 'RESINA' ? 'KG' : 'PZA'));
+    const isDec = window.KraemUom ? KraemUom.isDecimal(uom) : false;
     const minLot = Number(m.min_lot_size || 0);
-    const roundTo = Math.max(1, Number(m.lot_rounding || 1));
-    const suggested = Math.ceil(Math.max(deficit, minLot) / roundTo) * roundTo;
-    const uom = m.unit_of_measure || m.uom || (m.product_type === 'RESINA' ? 'KG' : 'PZA');
+    const roundTo = Number(m.lot_rounding || 0);
+    const baseNeed = Math.max(deficit, minLot);
+    const suggested = (isDec && roundTo <= 1)
+      ? Number(baseNeed.toFixed(3))
+      : Math.ceil(baseNeed / Math.max(1, roundTo)) * Math.max(1, roundTo);
     shortages.push({
       part_id: m.id,
       part_number: m.part_number,

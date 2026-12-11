@@ -1025,8 +1025,8 @@ async function init(){
 
         // 5. Cargar Partes canónicas (con gramaje, colada, resina, cavidades y ciclo)
         const rawParts = window.fetchAllRows
-            ? await window.fetchAllRows('parts', { select: 'id,part_number,part_name,product_type,part_weight_gr,runner_weight_gr,resin_grade,color,cavities,cycle_time_seg,is_archived_duplicate', orderBy: 'part_number' })
-            : ((await client.from('parts').select('id,part_number,part_name,product_type,part_weight_gr,runner_weight_gr,resin_grade,color,cavities,cycle_time_seg,is_archived_duplicate').limit(1000)).data || []);
+            ? await window.fetchAllRows('parts', { select: 'id,part_number,part_name,product_type,unit_of_measure,uom,part_weight_gr,runner_weight_gr,resin_grade,color,cavities,cycle_time_seg,is_archived_duplicate', orderBy: 'part_number' })
+            : ((await client.from('parts').select('id,part_number,part_name,product_type,unit_of_measure,uom,part_weight_gr,runner_weight_gr,resin_grade,color,cavities,cycle_time_seg,is_archived_duplicate').limit(1000)).data || []);
         parts = (rawParts || []).filter(p => !p.is_archived_duplicate);
 
         // 5b. Cargar Rutas Estándar (CA01) y Ejecuciones SMED / 1ra Pieza
@@ -2580,6 +2580,10 @@ async function confirmarCierreCorrida(){
         const targetPart = parts.find(p => String(p.id) === String(targetPartId));
         const opFolio = currentCierreRun.orden_produccion_folio || `RUN-${currentCierreRun.id}`;
 
+        const getUomByPartId = pid => {
+            const po = parts.find(p => String(p.id) === String(pid));
+            return window.KraemUom ? KraemUom.getPartUom(po || {}) : (po?.unit_of_measure || po?.uom || 'PZA');
+        };
         const movsToInsert = [];
 
         // 3. ENTRADA DEL REMANENTE BUENO EN MAQxx-WIP (para TODOS los lados activos en Moldes Familia)
@@ -2589,6 +2593,7 @@ async function confirmarCierreCorrida(){
                     const sideTag = (item.side && item.side !== 'NA') ? ` · Lado ${item.side}` : '';
                     movsToInsert.push({
                         part_id: item.part_id,
+                        uom: getUomByPartId(item.part_id),
                         quantity: item.remSide,
                         movement_type: 'ENTRADA',
                         status_stock: 'DISPONIBLE',
@@ -2606,6 +2611,7 @@ async function confirmarCierreCorrida(){
         } else if (remanente_good > 0 && targetPartId) {
             movsToInsert.push({
                 part_id: Number(targetPartId),
+                uom: getUomByPartId(targetPartId),
                 quantity: remanente_good,
                 movement_type: 'ENTRADA',
                 status_stock: 'DISPONIBLE',
@@ -2632,29 +2638,30 @@ async function confirmarCierreCorrida(){
                 scrapTargets.forEach((tgt, sIdx) => {
                     const qPart = defShares[sIdx] || 0;
                     if (qPart <= 0 || !tgt.part_id) return;
+                    const partUom = getUomByPartId(tgt.part_id);
                     const sideTag = (tgt.side && tgt.side !== 'NA') ? ` · Lado ${tgt.side}` : '';
                     const grpId = `SCR-RUN-${currentCierreRun.id}-${Date.now()}-${idx}-${sIdx}`;
                     const commScrap = `[DEFECTO: ${defNom}] [MES SCRAP #RUN-${currentCierreRun.id} · ${maqCode}${sideTag}] Cierre automático de turno`;
                     if (wipLoc) {
                         // Entrada en WIP + Transferencia atómica WIP → SCR-01 con el defecto
                         movsToInsert.push({
-                            part_id: Number(tgt.part_id), quantity: qPart, movement_type: 'ENTRADA', status_stock: 'DISPONIBLE',
+                            part_id: Number(tgt.part_id), uom: partUom, quantity: qPart, movement_type: 'ENTRADA', status_stock: 'DISPONIBLE',
                             to_location_id: wipLoc.id, to_container_id: null, lot_number, area: 'Producción',
                             comment: commScrap, orden_produccion_folio: opFolio, user_id: authUserId, created_at: nowIso
                         });
                         movsToInsert.push({
-                            part_id: Number(tgt.part_id), quantity: -qPart, movement_type: 'TRANSFERENCIA', status_stock: 'DISPONIBLE',
+                            part_id: Number(tgt.part_id), uom: partUom, quantity: -qPart, movement_type: 'TRANSFERENCIA', status_stock: 'DISPONIBLE',
                             from_location_id: wipLoc.id, from_container_id: null, lot_number, area: 'Producción',
                             transfer_group_id: grpId, comment: commScrap, orden_produccion_folio: opFolio, user_id: authUserId, created_at: nowIso
                         });
                         movsToInsert.push({
-                            part_id: Number(tgt.part_id), quantity: qPart, movement_type: 'TRANSFERENCIA', status_stock: 'DISPONIBLE',
+                            part_id: Number(tgt.part_id), uom: partUom, quantity: qPart, movement_type: 'TRANSFERENCIA', status_stock: 'DISPONIBLE',
                             to_location_id: scrapLoc.id, to_container_id: null, lot_number, area: 'Scrap',
                             transfer_group_id: grpId, comment: commScrap, orden_produccion_folio: opFolio, user_id: authUserId, created_at: nowIso
                         });
                     } else {
                         movsToInsert.push({
-                            part_id: Number(tgt.part_id), quantity: qPart, movement_type: 'ENTRADA', status_stock: 'DISPONIBLE',
+                            part_id: Number(tgt.part_id), uom: partUom, quantity: qPart, movement_type: 'ENTRADA', status_stock: 'DISPONIBLE',
                             to_location_id: scrapLoc.id, to_container_id: null, lot_number, area: 'Scrap',
                             comment: commScrap, orden_produccion_folio: opFolio, user_id: authUserId, created_at: nowIso
                         });
@@ -2664,7 +2671,12 @@ async function confirmarCierreCorrida(){
         }
 
         if (movsToInsert.length) {
-            const { error: movErr } = await client.from('inventory_movements').insert(movsToInsert);
+            let { error: movErr } = await client.from('inventory_movements').insert(movsToInsert);
+            if (movErr && (movErr.code === '42703' || movErr.code === 'PGRST204' || String(movErr.message || '').includes('uom'))) {
+                const stripped = movsToInsert.map(({ uom, ...rest }) => rest);
+                const retry = await client.from('inventory_movements').insert(stripped);
+                movErr = retry.error;
+            }
             if (movErr) {
                 console.error("Error insertando movimientos WMS:", movErr);
                 alert("⚠️ Corrida cerrada pero ocurrió un error en movimientos WMS: " + movErr.message);
@@ -2686,7 +2698,7 @@ async function confirmarCierreCorrida(){
             part_name: targetPart?.part_name || 'Pieza Inyectada PT',
             lote: lot_number,
             quantity: totalGood,
-            uom: 'PZA',
+            uom: window.KraemUom ? KraemUom.getPartUom(targetPart || {}) : (targetPart?.unit_of_measure || targetPart?.uom || 'PZA'),
             machine: maqCode,
             location_code: locObj?.location_code || 'WIP',
             fecha: new Date().toLocaleDateString('es-MX')
@@ -2898,7 +2910,7 @@ async function reimprimirEtiquetaZebraHist(runId, qty){
             part_name: p ? p.part_name : 'Pieza Conforme PT',
             lote: `20261125-RUN${runId}`,
             quantity: qty || 1,
-            uom: 'PZA',
+            uom: window.KraemUom ? KraemUom.getPartUom(p || {}) : (p?.unit_of_measure || p?.uom || 'PZA'),
             machine: 'PLANTA-KRAEM',
             location_code: 'ALM-PT',
             fecha: new Date().toLocaleDateString('es-MX')

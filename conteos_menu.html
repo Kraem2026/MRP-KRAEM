@@ -289,6 +289,7 @@ tr:hover { background:rgba(37,99,235,0.03); }
               <th id="thPart">N° Parte</th>
               <th id="thDesc">Descripción</th>
               <th id="thProj">Proyecto</th>
+              <th id="thUomABC" style="text-align:center;">UoM</th>
               <th id="thClase" style="text-align:center;">Clase ABC</th>
               <th id="thLast">Último Conteo</th>
               <th id="thNext">Próximo Conteo</th>
@@ -347,7 +348,7 @@ tr:hover { background:rgba(37,99,235,0.03); }
         <div class="blind-banner">
           <div>
             <i class="fas fa-eye-slash"></i>
-            <span id="txtBannerBarrido">MODO CONTEO CIEGO ACTIVO: Captura las piezas físicas reales por cada Ubicación + Carrito + Lote. Luego presiona "Validar y Revelar Diferencias".</span>
+            <span id="txtBannerBarrido">MODO CONTEO CIEGO ACTIVO: Captura las cantidades físicas reales (PZA/KG/etc.) por cada Ubicación + Carrito + Lote. Luego presiona "Validar y Revelar Diferencias".</span>
           </div>
           <button class="btn-ctrl" onclick="abrirModalHallazgo('BARRIDO')" style="background:var(--card); color:var(--primary); border-color:var(--primary);">
             <i class="fas fa-plus-circle"></i> Agregar Material Hallado en Piso
@@ -362,6 +363,7 @@ tr:hover { background:rgba(37,99,235,0.03); }
                 <th>Área / Ubicación Fija</th>
                 <th>Carrito / Contenedor</th>
                 <th>Lote FIFO</th>
+                <th style="text-align:center;">UoM</th>
                 <th style="text-align:right;">Stock Sistema</th>
                 <th style="text-align:right; width:130px;">Conteo Físico *</th>
                 <th style="text-align:center;">Diferencia</th>
@@ -457,6 +459,7 @@ tr:hover { background:rgba(37,99,235,0.03); }
               <th>N° Parte</th>
               <th>Área / Ubicación</th>
               <th>Lote</th>
+              <th style="text-align:center;">UoM</th>
               <th style="text-align:right;">Stock Sistema</th>
               <th style="text-align:right;">Conteo Físico</th>
               <th style="text-align:right;">Ajuste Aplicado</th>
@@ -503,6 +506,7 @@ tr:hover { background:rgba(37,99,235,0.03); }
             <th>📍 Ubicación Fija</th>
             <th>🛒 Carrito / Contenedor</th>
             <th>🔢 Lote FIFO</th>
+            <th style="text-align:center;">UoM</th>
             <th style="text-align:right;">Sistema</th>
             <th style="text-align:right; width:125px;">Físico Contado *</th>
             <th style="text-align:center;">Diferencia</th>
@@ -553,7 +557,7 @@ tr:hover { background:rgba(37,99,235,0.03); }
 
     <div class="form-group" id="divHallazgoParte">
       <label>Número de Parte *</label>
-      <select id="hallazgoPartId"></select>
+      <select id="hallazgoPartId" onchange="syncHallazgoUom()"></select>
     </div>
 
     <div class="form-group">
@@ -577,8 +581,8 @@ tr:hover { background:rgba(37,99,235,0.03); }
         <input id="hallazgoLote" placeholder="Ej: 20261110">
       </div>
       <div class="form-group">
-        <label>Cantidad Física Hallada *</label>
-        <input type="number" id="hallazgoCant" placeholder="0" min="1">
+        <label>Cantidad Física Hallada * <span id="hallazgoUomBadge" style="font-family:monospace;color:var(--primary);">(PZA)</span></label>
+        <input type="number" id="hallazgoCant" placeholder="0" min="0" step="1">
       </div>
     </div>
 
@@ -621,6 +625,20 @@ let reveladoModal = false;
 let reveladoBarrido = false;
 let origenHallazgo = 'MODAL';
 let html5QrcodeScanner = null;
+
+function getUomByPart(partIdOrNp, fallbackObj) {
+  let meta = null;
+  if (partIdOrNp && typeof partIdOrNp === 'object') {
+    meta = allParts.find(p => (partIdOrNp.part_id && Number(p.id) === Number(partIdOrNp.part_id)) || (partIdOrNp.part_number && String(p.part_number || '').toUpperCase() === String(partIdOrNp.part_number || '').toUpperCase())) || partIdOrNp;
+  } else if (partIdOrNp != null) {
+    meta = allParts.find(p => Number(p.id) === Number(partIdOrNp) || String(p.part_number || '').toUpperCase() === String(partIdOrNp).toUpperCase()) || fallbackObj;
+  }
+  return window.KraemUom ? KraemUom.getPartUom(meta || fallbackObj || {}) : (meta?.unit_of_measure || meta?.uom || 'PZA');
+}
+
+function fmtConteoQty(qty, uom) {
+  return window.KraemUom ? KraemUom.formatQty(qty, uom) : Number(qty || 0).toLocaleString();
+}
 
 const i18n = {
   es: {
@@ -725,7 +743,7 @@ async function init() {
 
   const [resInvGen, resParts, resAreas, resLocs] = await Promise.all([
     _client.from('v_inventory_general').select('*'),
-    window.fetchAllRows ? window.fetchAllRows('parts', { client: _client, select: 'id, part_number, description, abc, last_count, next_count', orderBy: 'id' }) : _client.from('parts').select('id, part_number, description, abc, last_count, next_count'),
+    window.fetchAllRows ? window.fetchAllRows('parts', { client: _client, select: 'id, part_number, description, product_type, unit_of_measure, uom, abc, last_count, next_count', orderBy: 'id' }) : _client.from('parts').select('id, part_number, description, product_type, unit_of_measure, uom, abc, last_count, next_count'),
     _client.from('areas').select('*').order('area_name'),
     _client.from('locations').select('*').order('location_code')
   ]);
@@ -736,7 +754,7 @@ async function init() {
   fixedLocations = rawLocs.filter(l => l.type !== 'Móvil' && l.type !== 'Contenedor');
   mobileContainers = rawLocs.filter(l => (l.type === 'Móvil' || l.type === 'Contenedor') && l.status_operativo !== 'BAJA');
 
-  // Cruzar v_inventory_general con metadatos ABC / fechas de parts
+  // Cruzar v_inventory_general con metadatos ABC / fechas / UoM de parts
   const mapPartsMeta = {};
   allParts.forEach(p => { mapPartsMeta[p.id] = p; mapPartsMeta[p.part_number] = p; });
 
@@ -749,6 +767,7 @@ async function init() {
     const nextC = item.next_count || meta.next_count || null;
     const dispLast = lastC ? lastC.split('T')[0] : '---';
     const dispNext = nextC ? nextC.split('T')[0] : '---';
+    const uom = window.KraemUom ? KraemUom.getPartUom(meta) : (meta.unit_of_measure || meta.uom || 'PZA');
 
     let estado = 'SIN_CONTAR';
     if (nextC) {
@@ -760,6 +779,7 @@ async function init() {
     return {
       ...item,
       part_id: item.part_id || item.id || meta.id,
+      uom,
       abc,
       last_count: lastC,
       next_count: nextC,
@@ -776,7 +796,10 @@ async function init() {
   selHallazgoArea.innerHTML = allAreas.map(a => `<option value="${a.id}" data-name="${a.area_name}">${a.area_name}</option>`).join('');
 
   // Poblar combo de Partes y Carritos en modal Hallazgo
-  document.getElementById('hallazgoPartId').innerHTML = allParts.map(p => `<option value="${p.id}" data-np="${p.part_number}" data-desc="${p.description || ''}">${p.part_number} - ${p.description || ''}</option>`).join('');
+  document.getElementById('hallazgoPartId').innerHTML = allParts.map(p => {
+    const u = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
+    return `<option value="${p.id}" data-np="${p.part_number}" data-desc="${p.description || ''}" data-uom="${u}">${p.part_number} - ${p.description || ''} (${u})</option>`;
+  }).join('');
   document.getElementById('hallazgoContId').innerHTML = `<option value="">📦 N/A - Sin Contenedor (Suelto)</option>` + mobileContainers.map(c => `<option value="${c.id}" data-code="${c.location_code}">🛒 ${c.location_code}</option>`).join('');
   filtrarUbicacionesHallazgo();
 
@@ -840,7 +863,7 @@ function filterDataABC() {
   const data = obtenerFiltradosABC();
   const tbody = document.getElementById('tbodyABC');
   if (!data.length) {
-    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:25px; color:var(--text-secondary);">No hay números de parte que coincidan con el filtro actual.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:25px; color:var(--text-secondary);">No hay números de parte que coincidan con el filtro actual.</td></tr>`;
     return;
   }
 
@@ -853,12 +876,14 @@ function filterDataABC() {
     }
 
     const rEncoded = encodeURIComponent(JSON.stringify(r));
+    const uom = r.uom || getUomByPart(r);
     return `
       <tr>
         <td style="text-align:center;"><input type="checkbox" class="row-checkbox" data-id="${r.part_id}"></td>
         <td><b style="font-size:13px;">${r.part_number}</b></td>
         <td style="font-size:11px; color:var(--text-secondary);">${r.description || ''}</td>
         <td><span style="font-weight:700;">${r.project || '-'}</span></td>
+        <td style="text-align:center;"><span class="abc-badge" style="background:rgba(37,99,235,0.12);color:var(--primary);font-family:monospace;">${uom}</span></td>
         <td style="text-align:center;"><span class="abc-badge abc-${r.abc || 'C'}">CLASE ${r.abc || 'C'}</span></td>
         <td>${r.display_last}</td>
         <td style="font-weight:700; color:${r.estado_prog === 'VENCIDOS' ? 'var(--danger)' : 'inherit'};">${r.display_next}</td>
@@ -882,9 +907,11 @@ async function abrirAuditoriaParte(rEncoded) {
   const masterItem = JSON.parse(decodeURIComponent(rEncoded));
   currentMasterPart = masterItem;
   reveladoModal = false;
+  const masterUom = masterItem.uom || getUomByPart(masterItem);
+  currentMasterPart.uom = masterUom;
 
   document.getElementById('mParte').innerText = masterItem.part_number;
-  document.getElementById('mDesc').innerText = masterItem.description || '';
+  document.getElementById('mDesc').innerText = `${masterItem.description || ''} (${masterUom})`;
   const badge = document.getElementById('mAbcBadge');
   badge.className = `abc-badge abc-${masterItem.abc || 'C'}`;
   badge.innerText = `CLASE ${masterItem.abc || 'C'}`;
@@ -904,6 +931,7 @@ async function abrirAuditoriaParte(rEncoded) {
   lineasModal = (details || []).map(d => ({
     part_id: masterItem.part_id,
     part_number: masterItem.part_number,
+    uom: masterUom,
     area: d.area_name || d.area || 'ALMACEN PT',
     location_id: d.location_id,
     location: d.location_code || d.location || 'SIN UBICACIÓN',
@@ -933,21 +961,24 @@ function renderizarLineasConteo(contexto) {
   const tbody = document.getElementById(esModal ? 'tbodyModalLineas' : 'tbodyBarridoLineas');
 
   if (!lista.length) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:20px; color:var(--text-secondary);">El sistema registra 0 existencias actuales. Puedes usar el botón "+ Agregar Hallazgo" si encontraste material físicamente.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:20px; color:var(--text-secondary);">El sistema registra 0 existencias actuales. Puedes usar el botón "+ Agregar Hallazgo" si encontraste material físicamente.</td></tr>`;
     return;
   }
 
   tbody.innerHTML = lista.map((item, idx) => {
+    const uom = item.uom || getUomByPart(item);
+    item.uom = uom;
+    const isDec = window.KraemUom ? KraemUom.isDecimal(uom) : false;
     const sisDisplay = revelado
-      ? `<b>${item.sis_qty.toLocaleString()}</b>`
+      ? `<b>${fmtConteoQty(item.sis_qty, uom)}</b>`
       : `<span class="sis-hidden"><i class="fas fa-lock"></i> CIEGO</span>`;
 
     let diffDisplay = `<span style="color:var(--text-secondary);">---</span>`;
     if (revelado && item.fis_qty !== '') {
-      const d = Number(item.fis_qty) - item.sis_qty;
+      const d = Number((Number(item.fis_qty) - item.sis_qty).toFixed(4));
       if (d === 0) diffDisplay = `<span class="diff-zero">✅ 0 (Exacto)</span>`;
-      else if (d > 0) diffDisplay = `<span class="diff-pos">+${d} (Sobra)</span>`;
-      else diffDisplay = `<span class="diff-neg">${d} (Falta)</span>`;
+      else if (d > 0) diffDisplay = `<span class="diff-pos">+${fmtConteoQty(d, uom)} (Sobra)</span>`;
+      else diffDisplay = `<span class="diff-neg">-${fmtConteoQty(Math.abs(d), uom)} (Falta)</span>`;
     }
 
     const colInicial = esModal
@@ -959,9 +990,10 @@ function renderizarLineasConteo(contexto) {
         ${colInicial}
         <td>${item.container_code ? `<b style="color:#d97706;">🛒 ${item.container_code}</b>` : '<span style="color:var(--text-secondary);">📦 Suelto</span>'}</td>
         <td><b>${item.lot_number || 'S/L'}</b></td>
+        <td style="text-align:center;"><span class="abc-badge" style="background:rgba(37,99,235,0.12);color:var(--primary);font-family:monospace;">${uom}</span></td>
         <td style="text-align:right;">${sisDisplay}</td>
         <td style="text-align:right;">
-          <input type="number" class="input-fisico" value="${item.fis_qty}" placeholder="Cant..." min="0" oninput="actualizarFisicoLinea('${contexto}', ${idx}, this.value)">
+          <input type="number" class="input-fisico" value="${item.fis_qty}" placeholder="Cant..." min="0" step="${isDec ? '0.001' : '1'}" oninput="actualizarFisicoLinea('${contexto}', ${idx}, this.value)">
         </td>
         <td style="text-align:center;" id="diff-${contexto}-${idx}">${diffDisplay}</td>
       </tr>
@@ -972,19 +1004,26 @@ function renderizarLineasConteo(contexto) {
 function actualizarFisicoLinea(contexto, idx, val) {
   const lista = (contexto === 'MODAL') ? lineasModal : lineasBarrido;
   const revelado = (contexto === 'MODAL') ? reveladoModal : reveladoBarrido;
-  lista[idx].fis_qty = val === '' ? '' : parseInt(val, 10);
+  const uom = lista[idx].uom || getUomByPart(lista[idx]);
+  const isDec = window.KraemUom ? KraemUom.isDecimal(uom) : false;
+  if (val === '') {
+    lista[idx].fis_qty = '';
+  } else {
+    const parsed = parseFloat(val);
+    lista[idx].fis_qty = isNaN(parsed) ? '' : (isDec ? Number(parsed.toFixed(4)) : Math.round(parsed));
+  }
 
   if (revelado) {
     const cell = document.getElementById(`diff-${contexto}-${idx}`);
     if (!cell) return;
-    if (val === '') {
+    if (val === '' || lista[idx].fis_qty === '') {
       cell.innerHTML = `---`;
       return;
     }
-    const d = Number(val) - lista[idx].sis_qty;
+    const d = Number((Number(lista[idx].fis_qty) - lista[idx].sis_qty).toFixed(4));
     if (d === 0) cell.innerHTML = `<span class="diff-zero">✅ 0 (Exacto)</span>`;
-    else if (d > 0) cell.innerHTML = `<span class="diff-pos">+${d} (Sobra)</span>`;
-    else cell.innerHTML = `<span class="diff-neg">${d} (Falta)</span>`;
+    else if (d > 0) cell.innerHTML = `<span class="diff-pos">+${fmtConteoQty(d, uom)} (Sobra)</span>`;
+    else cell.innerHTML = `<span class="diff-neg">-${fmtConteoQty(Math.abs(d), uom)} (Falta)</span>`;
   }
 }
 
@@ -1031,21 +1070,25 @@ async function aplicarAjustesConteo(contexto) {
 
     for (const item of lista) {
       if (item.fis_qty === '' || isNaN(item.fis_qty)) continue;
+      const itemUom = item.uom || getUomByPart(item);
+      const isDec = window.KraemUom ? KraemUom.isDecimal(itemUom) : false;
       const sis = Number(item.sis_qty) || 0;
       const fis = Number(item.fis_qty);
-      const diff = fis - sis;
+      const rawDiff = Number((fis - sis).toFixed(4));
+      const diff = isDec ? rawDiff : Math.round(rawDiff);
       const esExacto = (diff === 0) ? 1 : 0;
       if (esExacto) exactosCount++;
       else ajustesRealizados++;
 
       partesAuditadasIds.add(item.part_id);
 
-      const tagIRA = `[AUDIT_IRA:SIS=${sis}|FIS=${fis}|DIF=${diff}|EXACTO=${esExacto}|LOC=${item.location}|CONT=${item.container_code || 'SUELTO'}] ${obs}`;
+      const tagIRA = `[AUDIT_IRA:SIS=${sis}|FIS=${fis}|DIF=${diff}|EXACTO=${esExacto}|LOC=${item.location}|CONT=${item.container_code || 'SUELTO'}|UOM=${itemUom}] ${obs}`;
 
       // Si hubo diferencia, insertamos el AJUSTE real (+ o -) respetando Ubicación + Carrito + Lote.
       // Si fue exacto (diff === 0), insertamos registro de auditoría con quantity = 0 para que quede constancia del conteo y sume al IRA %.
       const payload = {
         part_id: item.part_id,
+        uom: itemUom,
         area: item.area || 'ALMACEN PT',
         quantity: diff,
         from_location_id: diff < 0 ? item.location_id : (diff === 0 ? item.location_id : null),
@@ -1059,7 +1102,12 @@ async function aplicarAjustesConteo(contexto) {
         created_at: new Date().toISOString()
       };
 
-      const { error } = await _client.from('inventory_movements').insert([payload]);
+      let { error } = await _client.from('inventory_movements').insert([payload]);
+      if (error && (error.code === '42703' || error.code === 'PGRST204' || String(error.message || '').includes('uom'))) {
+        const { uom: _ignoredUom, ...fallbackPayload } = payload;
+        const retry = await _client.from('inventory_movements').insert([fallbackPayload]);
+        error = retry.error;
+      }
       if (error) throw error;
     }
 
@@ -1155,6 +1203,7 @@ async function ejecutarCargaBarrido() {
   lineasBarrido = (data || []).map(d => ({
     part_id: d.part_id,
     part_number: d.part_number,
+    uom: getUomByPart(d),
     area: d.area_name || d.area || 'ALMACEN PT',
     location_id: d.location_id,
     location: d.location_code || d.location || 'SIN UBICACIÓN',
@@ -1183,11 +1232,31 @@ function filtrarUbicacionesHallazgo() {
   selLoc.innerHTML = locs.map(l => `<option value="${l.id}" data-code="${l.location_code}">📍 ${l.location_code}</option>`).join('');
 }
 
+function syncHallazgoUom() {
+  let uom = 'PZA';
+  if (origenHallazgo === 'MODAL' && currentMasterPart) {
+    uom = currentMasterPart.uom || getUomByPart(currentMasterPart);
+  } else {
+    const selP = document.getElementById('hallazgoPartId');
+    uom = selP?.options[selP.selectedIndex]?.getAttribute('data-uom') || 'PZA';
+  }
+  const badge = document.getElementById('hallazgoUomBadge');
+  if (badge) badge.textContent = `(${uom})`;
+  const inp = document.getElementById('hallazgoCant');
+  const isDec = window.KraemUom ? KraemUom.isDecimal(uom) : false;
+  if (inp) {
+    inp.step = isDec ? '0.001' : '1';
+    inp.min = '0';
+  }
+  return uom;
+}
+
 function abrirModalHallazgo(contexto) {
   origenHallazgo = contexto;
   document.getElementById('divHallazgoParte').style.display = (contexto === 'MODAL') ? 'none' : 'block';
   document.getElementById('hallazgoLote').value = new Date().toISOString().slice(0,10).replace(/-/g,'');
   document.getElementById('hallazgoCant').value = '';
+  syncHallazgoUom();
   document.getElementById('modalHallazgo').style.display = 'flex';
 }
 
@@ -1206,26 +1275,31 @@ function confirmarAgregarHallazgo() {
   const contId = selCont.value ? parseInt(selCont.value, 10) : null;
   const contCode = selCont.value ? (selCont.options[selCont.selectedIndex]?.getAttribute('data-code') || '') : '';
 
+  let partId, partNum, partUom;
+  if (origenHallazgo === 'MODAL' && currentMasterPart) {
+    partId = currentMasterPart.part_id;
+    partNum = currentMasterPart.part_number;
+    partUom = currentMasterPart.uom || getUomByPart(currentMasterPart);
+  } else {
+    const selP = document.getElementById('hallazgoPartId');
+    partId = parseInt(selP.value, 10);
+    partNum = selP.options[selP.selectedIndex]?.getAttribute('data-np') || '';
+    partUom = selP.options[selP.selectedIndex]?.getAttribute('data-uom') || getUomByPart(partId);
+  }
+
+  const isDec = window.KraemUom ? KraemUom.isDecimal(partUom) : false;
   const lote = document.getElementById('hallazgoLote').value.trim().toUpperCase() || 'S/L';
-  const cant = parseInt(document.getElementById('hallazgoCant').value, 10);
+  const cantRaw = parseFloat(document.getElementById('hallazgoCant').value);
+  const cant = isNaN(cantRaw) ? NaN : (isDec ? Number(cantRaw.toFixed(4)) : Math.round(cantRaw));
 
   if (!locId || isNaN(cant) || cant < 0) {
     return alert("Selecciona una ubicación fija y escribe la cantidad física hallada.");
   }
 
-  let partId, partNum;
-  if (origenHallazgo === 'MODAL' && currentMasterPart) {
-    partId = currentMasterPart.part_id;
-    partNum = currentMasterPart.part_number;
-  } else {
-    const selP = document.getElementById('hallazgoPartId');
-    partId = parseInt(selP.value, 10);
-    partNum = selP.options[selP.selectedIndex]?.getAttribute('data-np') || '';
-  }
-
   const nuevaFila = {
     part_id: partId,
     part_number: partNum,
+    uom: partUom,
     area: areaName,
     location_id: locId,
     location: locCode,
@@ -1310,32 +1384,34 @@ async function generarHojaConteoPDF(desdeSeleccionPestana1 = false) {
   targetPartIds.forEach(id => {
     const master = fullInventory.find(f => String(f.part_id) === String(id));
     if (!master) return;
+    const partUom = master.uom || getUomByPart(master);
     const rowsUbic = (locData || []).filter(l => String(l.part_id) === String(id));
     if (rowsUbic.length > 0) {
       rowsUbic.forEach(l => {
         tableBody.push([
           master.part_number,
           master.abc || 'C',
+          partUom,
           l.area_name || l.area || '',
           l.location_code || l.location || '',
           l.container_code || 'Suelto',
           l.lot_number || 'S/L',
-          esCiego ? '[CIEGO]' : String(l.quantity),
+          esCiego ? '[CIEGO]' : fmtConteoQty(l.quantity, partUom),
           '',
           ''
         ]);
       });
     } else {
-      tableBody.push([master.part_number, master.abc || 'C', 'N/A', 'SIN STOCK EN SISTEMA', '-', '-', esCiego ? '[CIEGO]' : '0', '', '']);
+      tableBody.push([master.part_number, master.abc || 'C', partUom, 'N/A', 'SIN STOCK EN SISTEMA', '-', '-', esCiego ? '[CIEGO]' : '0', '', '']);
     }
   });
 
   doc.autoTable({
     startY: 75,
-    head: [['No. Parte', 'ABC', 'Area', 'Ubicacion Fija', 'Carrito / Cont.', 'Lote FIFO', 'Sistema', 'Conteo Fisico', 'Observacion']],
+    head: [['No. Parte', 'ABC', 'UoM', 'Area', 'Ubicacion Fija', 'Carrito / Cont.', 'Lote FIFO', 'Sistema', 'Conteo Fisico', 'Observacion']],
     body: tableBody,
     theme: 'grid',
-    styles: { fontSize: 7.5, cellPadding: 4 },
+    styles: { fontSize: 7.2, cellPadding: 3.5 },
     headStyles: { fillColor: [37, 99, 235] }
   });
 
@@ -1400,13 +1476,14 @@ function exportarSeleccionExcel() {
     ["DOCUMENTO CONTROLADO:", "KR-SYS-CC-0002", "REVISIÓN:", "REV 01", "FECHA EMISIÓN:", fechaEmision],
     ["TÍTULO DEL REPORTE:", "PROGRAMACIÓN MAESTRA Y ESTADO DE CONTEOS CÍCLICOS ABC"],
     [],
-    ["N° Parte", "Descripción", "Proyecto", "Clase ABC", "Stock Total", "Último Conteo", "Próximo Conteo", "Estado"]
+    ["N° Parte", "Descripción", "Proyecto", "UoM", "Clase ABC", "Stock Total", "Último Conteo", "Próximo Conteo", "Estado"]
   ];
   filtrados.forEach(r => {
     rows.push([
       r.part_number,
       r.description || '',
       r.project || '',
+      r.uom || getUomByPart(r),
       r.abc || 'C',
       r.total_quantity || 0,
       r.display_last,
@@ -1439,7 +1516,7 @@ async function cargarHistorialIRA() {
 
   const tbody = document.getElementById('tbodyHistorialIRA');
   if (!lista.length) {
-    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:25px; color:var(--text-secondary);">Aún no hay conteos cíclicos registrados con indicador IRA.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:25px; color:var(--text-secondary);">Aún no hay conteos cíclicos registrados con indicador IRA.</td></tr>`;
     document.getElementById('kpiIraVal').innerText = '100%';
     document.getElementById('kpiIraSub').innerText = 'Sin discrepancias registradas';
     return;
@@ -1447,7 +1524,7 @@ async function cargarHistorialIRA() {
 
   tbody.innerHTML = lista.map(r => {
     totalAuditados++;
-    let sis = '-', fis = '-', diff = Number(r.quantity) || 0, loc = r.to_location || r.from_location || '-', nota = r.comment || '';
+    let sis = '-', fis = '-', diff = Number(r.quantity) || 0, loc = r.to_location || r.from_location || '-', nota = r.comment || '', uomTag = '';
     let esExacto = (diff === 0);
 
     if (nota.includes('[AUDIT_IRA:')) {
@@ -1463,9 +1540,15 @@ async function cargarHistorialIRA() {
           if (k === 'DIF') diff = Number(v) || 0;
           if (k === 'EXACTO') esExacto = (v === '1');
           if (k === 'LOC' && v) loc = v;
+          if (k === 'UOM' && v) uomTag = v;
         });
       }
     }
+
+    const rowUom = uomTag || getUomByPart(r.part_number, r);
+    const sisFmt = (sis !== '-' && !isNaN(Number(sis))) ? fmtConteoQty(sis, rowUom) : sis;
+    const fisFmt = (fis !== '-' && !isNaN(Number(fis))) ? fmtConteoQty(fis, rowUom) : fis;
+    const diffDisp = diff === 0 ? '0' : (diff > 0 ? `+${fmtConteoQty(diff, rowUom)}` : `-${fmtConteoQty(Math.abs(diff), rowUom)}`);
 
     if (esExacto) totalExactos++;
 
@@ -1478,10 +1561,11 @@ async function cargarHistorialIRA() {
         <td><b>${r.part_number || ''}</b></td>
         <td><b>${r.area || ''}</b> • 📍 ${loc}</td>
         <td><b>${r.lot_number || 'S/L'}</b></td>
-        <td style="text-align:right; font-weight:700;">${sis}</td>
-        <td style="text-align:right; font-weight:800;">${fis}</td>
+        <td style="text-align:center;"><span class="abc-badge" style="background:rgba(37,99,235,0.12);color:var(--primary);font-family:monospace;">${rowUom}</span></td>
+        <td style="text-align:right; font-weight:700;">${sisFmt}</td>
+        <td style="text-align:right; font-weight:800;">${fisFmt}</td>
         <td style="text-align:right; font-weight:900; color:${diff === 0 ? 'var(--success)' : (diff > 0 ? 'var(--primary)' : 'var(--danger)')};">
-          ${diff > 0 ? '+' + diff : diff}
+          ${diffDisp}
         </td>
         <td>
           ${esExacto

@@ -397,7 +397,7 @@ tr:hover td { background:rgba(37,99,235,0.02); }
           <datalist id="dlPartes"></datalist>
         </div>
         <div>
-          <label style="font-size:10px; font-weight:700; text-transform:uppercase;">Pzs por Caja (Std)</label>
+          <label style="font-size:10px; font-weight:700; text-transform:uppercase;">Cant. por Empaque (Std)</label>
           <input type="number" id="asocStdPack" placeholder="Ej: 50" min="1">
         </div>
         <div>
@@ -420,13 +420,14 @@ tr:hover td { background:rgba(37,99,235,0.02); }
           <tr>
             <th>N° de Parte</th>
             <th>Descripción</th>
-            <th style="text-align:right;">Pzs / Empaque</th>
+            <th style="text-align:right;">Cant. / Empaque</th>
+            <th>UoM</th>
             <th>Tipo</th>
             <th style="text-align:center;">Quitar</th>
           </tr>
         </thead>
         <tbody id="asocPartesBody">
-          <tr><td colspan="5" style="text-align:center; padding:15px;">No hay partes vinculadas.</td></tr>
+          <tr><td colspan="6" style="text-align:center; padding:15px;">No hay partes vinculadas.</td></tr>
         </tbody>
       </table>
     </div>
@@ -512,7 +513,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 // Cargar catálogo de partes canónicas para el buscador de asociación
 async function cargarCatalogos(retried = false) {
   try {
-    const selCols = supportsArchivedColEmp ? 'id, part_number, part_name, product_type, is_archived_duplicate' : 'id, part_number, part_name, product_type';
+    const selCols = supportsArchivedColEmp ? 'id, part_number, part_name, product_type, unit_of_measure, uom, is_archived_duplicate' : 'id, part_number, part_name, product_type, unit_of_measure, uom';
     const partes = window.fetchAllRows
       ? await window.fetchAllRows('parts', {
           select: selCols,
@@ -525,7 +526,10 @@ async function cargarCatalogos(retried = false) {
     if (partes) {
       allPartes = (Array.isArray(partes) ? partes : []).filter(p => !p.is_archived_duplicate);
       const dl = document.getElementById('dlPartes');
-      dl.innerHTML = allPartes.map(p => `<option value="${escEmp(p.part_number)}">${escEmp(p.part_name || '')} (${escEmp(p.product_type || 'PT')})</option>`).join('');
+      dl.innerHTML = allPartes.map(p => {
+        const u = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
+        return `<option value="${escEmp(p.part_number)}">${escEmp(p.part_name || '')} (${escEmp(p.product_type || 'PT')} · ${escEmp(u)})</option>`;
+      }).join('');
     }
   } catch (err) {
     if (!retried && supportsArchivedColEmp && isMissingArchErrEmp(err)) {
@@ -933,20 +937,28 @@ function cerrarModalPartes() {
   currentEmpaqueIdParaPartes = null;
 }
 
+function getPartUomForPack(rel) {
+  const part = allPartes.find(p => (rel.part_id && Number(p.id) === Number(rel.part_id)) || String(p.part_number || '').toUpperCase() === String(rel.part_number || '').toUpperCase());
+  return window.KraemUom ? KraemUom.getPartUom(part || {}) : (part?.unit_of_measure || part?.uom || 'PZA');
+}
+
 function renderPartesAsociadas() {
   const tbody = document.getElementById('asocPartesBody');
   const partesEmpaque = allRelaciones.filter(r => r.active !== false && String(r.empaque_id) === String(currentEmpaqueIdParaPartes));
 
   if (partesEmpaque.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:15px; color:var(--text-secondary);">Aún no hay Números de Parte vinculados a este empaque. Asigna uno arriba.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:15px; color:var(--text-secondary);">Aún no hay Números de Parte vinculados a este empaque. Asigna uno arriba.</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = partesEmpaque.map(r => `
+  tbody.innerHTML = partesEmpaque.map(r => {
+    const uom = getPartUomForPack(r);
+    return `
     <tr>
       <td><strong>${escEmp(r.part_number)}</strong></td>
       <td>${escEmp(r.part_name || '-')}</td>
-      <td style="text-align:right; font-weight:700; color:var(--primary); font-size:14px; font-variant-numeric:tabular-nums;">${Number(r.standard_pack || 0).toLocaleString()} pzs</td>
+      <td style="text-align:right; font-weight:700; color:var(--primary); font-size:14px; font-variant-numeric:tabular-nums;">${Number(r.standard_pack || 0).toLocaleString()}</td>
+      <td><span class="badge-status" style="background:rgba(37,99,235,0.12);color:var(--primary);font-family:monospace;font-size:10px;">${escEmp(uom)}</span></td>
       <td>
         <span class="badge-status ${r.es_empaque_primario ? 'status-operativo' : 'status-reparacion'}" style="font-size:10px;">
           ${r.es_empaque_primario ? 'OFICIAL' : 'ALTERNATIVO'}
@@ -960,7 +972,8 @@ function renderPartesAsociadas() {
         ` : '<span style="color:var(--text-secondary); font-size:11px;">Solo lectura</span>'}
       </td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 }
 
 function editarStdPackRel(relId) {
@@ -1008,7 +1021,7 @@ async function agregarParteAEmpaque() {
   const esPrincipal = document.getElementById('asocPrincipal').value === 'true';
 
   if (!partNumber || isNaN(stdPack) || stdPack <= 0) {
-    return alert("Por favor escribe un Número de Parte válido y la cantidad de piezas estándar (mayor a 0).");
+    return alert("Por favor escribe un Número de Parte válido y la cantidad estándar por empaque (mayor a 0).");
   }
 
   const parteEncontrada = allPartes.find(p => (p.part_number || '').toUpperCase() === partNumber);

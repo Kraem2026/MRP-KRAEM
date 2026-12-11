@@ -112,8 +112,18 @@
                     <select id="unit_of_measure">
                         <option value="PZA">PIEZA (PZA)</option>
                         <option value="KG">KILOGRAMOS (KG)</option>
+                        <option value="G">GRAMOS (G)</option>
+                        <option value="T">TONELADAS (T)</option>
+                        <option value="LB">LIBRAS (LB)</option>
                         <option value="M">METROS (M)</option>
+                        <option value="CM">CENTÍMETROS (CM)</option>
+                        <option value="MM">MILÍMETROS (MM)</option>
                         <option value="L">LITROS (L)</option>
+                        <option value="ML">MILILITROS (ML)</option>
+                        <option value="CAJ">CAJA (CAJ)</option>
+                        <option value="ROL">ROLLO (ROL)</option>
+                        <option value="JGO">JUEGO (JGO)</option>
+                        <option value="EA">UNIDAD (EA)</option>
                     </select>
                 </div>
             </div>
@@ -239,10 +249,11 @@
             <table class="bom-table">
                 <thead>
                     <tr>
-                        <th style="width: 45%;">Componente / Resina (N° Parte)</th>
-                        <th style="width: 25%;">Tipo / Unidad</th>
+                        <th style="width: 34%;">Componente / Resina (N° Parte)</th>
+                        <th style="width: 20%;">Tipo / Stock Base</th>
+                        <th style="width: 18%;">Unidad BOM</th>
                         <th style="width: 20%;">Uso / Pieza (U/S)</th>
-                        <th style="width: 10%;">Acción</th>
+                        <th style="width: 8%;">Acción</th>
                     </tr>
                 </thead>
                 <tbody id="bom_rows_container">
@@ -329,7 +340,7 @@
 
     async function preloadAvailableParts() {
         const [rParts, rLocs, rCli, rProv, rEmp] = await Promise.all([
-            window.fetchAllRows ? window.fetchAllRows('parts', { select: 'id, part_number, part_name, product_type, unit_of_measure, part_weight_gr, runner_weight_gr, obsolete, engineering_status', orderBy: 'part_number' }) : client.from('parts').select('id, part_number, part_name, product_type, unit_of_measure, part_weight_gr, runner_weight_gr, obsolete, engineering_status').order('part_number'),
+            window.fetchAllRows ? window.fetchAllRows('parts', { select: 'id, part_number, part_name, product_type, unit_of_measure, uom, part_weight_gr, runner_weight_gr, obsolete, engineering_status', orderBy: 'part_number' }) : client.from('parts').select('id, part_number, part_name, product_type, unit_of_measure, uom, part_weight_gr, runner_weight_gr, obsolete, engineering_status').order('part_number'),
             client.from('locations').select('id, location_code, location_name, type, active').eq('active', true).order('location_code'),
             client.from('clientes').select('nombre, activo').order('nombre'),
             client.from('proveedores').select('nombre_comercial, activo').order('nombre_comercial'),
@@ -394,7 +405,7 @@
                 document.getElementById('client').value = p.client || '';
                 document.getElementById('supplier').value = p.supplier || '';
                 document.getElementById('project').value = p.project || '';
-                document.getElementById('unit_of_measure').value = p.unit_of_measure || 'PZA';
+                document.getElementById('unit_of_measure').value = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
                 document.getElementById('resin_type').value = p.resin_type || '';
                 document.getElementById('resin_grade').value = p.resin_grade || '';
                 document.getElementById('color').value = p.color || '';
@@ -471,7 +482,7 @@
         cleanRows.forEach(item => {
             const targetId = isParent ? item.child_id : item.parent_id;
             const uVal = item.usage_qty ?? item.quantity ?? 1;
-            addBomRow(targetId, uVal, true);
+            addBomRow(targetId, uVal, true, item.unit || null);
         });
     }
 
@@ -483,7 +494,49 @@
             || null;
     }
 
-    function addBomRow(selectedPartId = '', usageQty = 1, fromDb = false) {
+    function getBomUnitOptions(selected) {
+        if (window.KraemUom) return KraemUom.optionsHtml(selected);
+        const sel = String(selected || 'PZA').toUpperCase();
+        return ['PZA','KG','G','T','LB','M','CM','MM','L','ML','CAJ','ROL','JGO','EA']
+            .map(u => `<option value="${u}" ${u === sel ? 'selected' : ''}>${u}</option>`).join('');
+    }
+
+    function updateBomRowConvHint(tr) {
+        if (!tr) return;
+        const hint = tr.querySelector('.bom-conv-hint');
+        const hiddenIdEl = tr.querySelector('.bom-part-id');
+        const unitSel = tr.querySelector('.bom-unit-select');
+        const usageEl = tr.querySelector('.bom-usage-input');
+        if (!hint || !unitSel || !usageEl) return;
+
+        const found = hiddenIdEl?.value ? availablePartsList.find(p => String(p.id) === String(hiddenIdEl.value)) : null;
+        if (!found) { hint.textContent = ''; return; }
+
+        const stockUom = window.KraemUom ? KraemUom.getPartUom(found) : (found.unit_of_measure || 'PZA');
+        const bomUom = window.KraemUom ? KraemUom.normalize(unitSel.value || stockUom) : (unitSel.value || stockUom);
+        const qtyVal = Number(usageEl.value || 0);
+        if (!window.KraemUom) { hint.textContent = ''; return; }
+
+        const conv = KraemUom.convert(qtyVal, bomUom, stockUom);
+        if (!conv.compatible) {
+            hint.style.color = '#dc2626';
+            hint.textContent = `⚠ Incompatible (${bomUom} vs stock en ${stockUom})`;
+        } else if (conv.converted) {
+            hint.style.color = '#2563eb';
+            hint.textContent = `→ ${KraemUom.formatQty(conv.value, stockUom, 6)} en stock`;
+        } else {
+            hint.style.color = 'var(--text-secondary)';
+            hint.textContent = `= ${stockUom} (directo en stock)`;
+        }
+    }
+
+    function onBomRowUnitChange(selEl) {
+        const tr = selEl.closest('tr');
+        if (selEl) selEl.dataset.manual = '1';
+        updateBomRowConvHint(tr);
+    }
+
+    function addBomRow(selectedPartId = '', usageQty = 1, fromDb = false, bomUnitOpt = null) {
         const container = document.getElementById('bom_rows_container');
         const tr = document.createElement('tr');
         if (fromDb) tr.dataset.loaded = '1';
@@ -491,7 +544,9 @@
         const found = selectedPartId ? availablePartsList.find(p => String(p.id) === String(selectedPartId)) : null;
         const initPn = found ? found.part_number : '';
         const initId = found ? found.id : '';
-        const initBadge = found ? `${escNp(found.product_type || 'COMPONENTE')} (${escNp(found.unit_of_measure || 'PZA')})` : '-';
+        const stockUom = found ? (window.KraemUom ? KraemUom.getPartUom(found) : (found.unit_of_measure || 'PZA')) : 'PZA';
+        const initBomUnit = bomUnitOpt ? (window.KraemUom ? KraemUom.normalize(bomUnitOpt) : bomUnitOpt) : stockUom;
+        const initBadge = found ? `${escNp(found.product_type || 'COMPONENTE')} (Stock: ${escNp(stockUom)})` : '-';
         const uVal = (usageQty !== null && usageQty !== undefined && usageQty !== '') ? usageQty : 1;
 
         tr.innerHTML = `
@@ -501,7 +556,13 @@
             </td>
             <td><span class="badge-type" style="font-size: 11px; font-weight: bold; color: var(--text-secondary);">${initBadge}</span></td>
             <td>
-                <input type="number" step="0.000001" min="0" class="bom-usage-input" value="${escNp(uVal)}" oninput="this.dataset.manual='1'" style="padding: 6px; margin:0;">
+                <select class="bom-unit-select" onchange="onBomRowUnitChange(this)" style="padding: 6px; margin:0;" ${bomUnitOpt ? 'data-manual="1"' : ''}>
+                    ${getBomUnitOptions(initBomUnit)}
+                </select>
+            </td>
+            <td>
+                <input type="number" step="0.000001" min="0" class="bom-usage-input" value="${escNp(uVal)}" oninput="this.dataset.manual='1'; updateBomRowConvHint(this.closest('tr'));" style="padding: 6px; margin:0;">
+                <small class="bom-conv-hint" style="display:block; font-size:10.5px; margin-top:3px; color:var(--text-secondary);"></small>
             </td>
             <td>
                 <button type="button" class="btn btn-sm btn-danger" onclick="this.closest('tr').remove()">
@@ -511,6 +572,7 @@
         `;
 
         container.appendChild(tr);
+        updateBomRowConvHint(tr);
     }
 
     function onBomPartInput(inputEl) {
@@ -518,11 +580,13 @@
         const hiddenIdEl = tr.querySelector('.bom-part-id');
         const badge = tr.querySelector('.badge-type');
         const usageEl = tr.querySelector('.bom-usage-input');
+        const unitSel = tr.querySelector('.bom-unit-select');
         const found = resolveCandidateByText(inputEl.value);
 
         if (!found) {
             hiddenIdEl.value = '';
             badge.innerText = '-';
+            updateBomRowConvHint(tr);
             return;
         }
 
@@ -532,23 +596,30 @@
             inputEl.value = '';
             hiddenIdEl.value = '';
             badge.innerText = '-';
+            updateBomRowConvHint(tr);
             return;
         }
 
         hiddenIdEl.value = found.id;
         const fType = (found.product_type || 'COMPONENTE').toUpperCase();
-        badge.innerText = `${fType} (${found.unit_of_measure || (fType === 'RESINA' ? 'KG' : 'PZA')})`;
+        const stockUom = window.KraemUom ? KraemUom.getPartUom(found) : (found.unit_of_measure || (fType === 'RESINA' ? 'KG' : 'PZA'));
+        badge.innerText = `${fType} (Stock: ${stockUom})`;
+        if (unitSel && !unitSel.dataset.manual) {
+            unitSel.value = stockUom;
+        }
 
         const myType = (document.getElementById('product_type').value || 'PT').toUpperCase();
         const isParent = (myType === 'PT' || myType === 'SUB-ENSAMBLE');
         if (isParent && fType === 'RESINA' && !usageEl.dataset.manual && !tr.dataset.loaded) {
             const pGr = parseFloat(document.getElementById('part_weight_gr').value) || 0;
             const rGr = parseFloat(document.getElementById('runner_weight_gr').value) || 0;
-            const totKg = (pGr + rGr) / 1000;
-            if (totKg > 0) {
-                usageEl.value = Number(totKg.toFixed(6));
+            const totGr = pGr + rGr;
+            if (totGr > 0) {
+                const curUnit = unitSel ? unitSel.value : stockUom;
+                usageEl.value = curUnit === 'G' ? Number(totGr.toFixed(4)) : Number((totGr / 1000).toFixed(6));
             }
         }
+        updateBomRowConvHint(tr);
     }
 
     function previewImage(input) {
@@ -754,21 +825,27 @@
 
             const rawU = tr.querySelector('.bom-usage-input').value;
             const usageQty = (rawU !== '' && rawU !== null && !Number.isNaN(Number(rawU))) ? Number(rawU) : 1;
+            const unitSelVal = tr.querySelector('.bom-unit-select')?.value;
 
             if (isParent) {
                 const childType = (resolved.product_type || '').toUpperCase();
                 const isRes = childType === 'RESINA';
+                const stockUom = window.KraemUom ? KraemUom.getPartUom(resolved) : (resolved.unit_of_measure || (isRes ? 'KG' : 'PZA'));
+                const bomUnit = window.KraemUom ? KraemUom.normalize(unitSelVal || stockUom) : (unitSelVal || stockUom);
+                const convKg = (isRes && window.KraemUom && KraemUom.UNITS[bomUnit]?.dim === 'MASS')
+                    ? KraemUom.convert(usageQty, bomUnit, 'KG').value
+                    : ((pGr + rGr) / 1000);
                 const rowObj = {
                     parent_id: Number(partId),
                     child_id: selectedPartId,
                     quantity: usageQty,
                     usage_qty: usageQty,
                     bom_level: isRes ? (productType === 'SUB-ENSAMBLE' ? 2 : 1) : 1,
-                    unit: resolved.unit_of_measure || (isRes ? 'KG' : (childType === 'SUB-ENSAMBLE' ? 'PZA' : 'EA')),
+                    unit: bomUnit,
                     material_grade: isRes ? resolved.part_number : null,
-                    net_weight_kg: isRes ? Number((pGr / 1000).toFixed(6)) : Number((Number(resolved.part_weight_gr || 0) / 1000).toFixed(6)),
+                    net_weight_kg: isRes ? Number((pGr > 0 ? pGr / 1000 : convKg).toFixed(6)) : Number((Number(resolved.part_weight_gr || 0) / 1000).toFixed(6)),
                     gate_weight_kg: isRes ? Number((rGr / 1000).toFixed(6)) : Number((Number(resolved.runner_weight_gr || 0) / 1000).toFixed(6)),
-                    total_weight_kg: isRes ? Number(((pGr + rGr) / 1000).toFixed(6)) : Number(((Number(resolved.part_weight_gr || 0) + Number(resolved.runner_weight_gr || 0)) / 1000).toFixed(6)),
+                    total_weight_kg: isRes ? Number(((pGr + rGr) > 0 ? (pGr + rGr) / 1000 : convKg).toFixed(6)) : Number(((Number(resolved.part_weight_gr || 0) + Number(resolved.runner_weight_gr || 0)) / 1000).toFixed(6)),
                     cavities: cavs,
                     cycle_time_sec: cycSeg,
                     is_active: true
@@ -776,19 +853,24 @@
                 bomMap.set(`${rowObj.parent_id}::${rowObj.child_id}`, rowObj);
             } else {
                 const isRes = productType === 'RESINA';
+                const stockUom = document.getElementById('unit_of_measure').value || (isRes ? 'KG' : 'PZA');
+                const bomUnit = window.KraemUom ? KraemUom.normalize(unitSelVal || stockUom) : (unitSelVal || stockUom);
                 const parentPGr = Number(resolved.part_weight_gr || 0);
                 const parentRGr = Number(resolved.runner_weight_gr || 0);
+                const convKg = (isRes && window.KraemUom && KraemUom.UNITS[bomUnit]?.dim === 'MASS')
+                    ? KraemUom.convert(usageQty, bomUnit, 'KG').value
+                    : ((parentPGr + parentRGr) / 1000);
                 const rowObj = {
                     parent_id: selectedPartId,
                     child_id: Number(partId),
                     quantity: usageQty,
                     usage_qty: usageQty,
                     bom_level: isRes ? ((resolved.product_type || '').toUpperCase() === 'SUB-ENSAMBLE' ? 2 : 1) : 1,
-                    unit: document.getElementById('unit_of_measure').value || (isRes ? 'KG' : 'EA'),
+                    unit: bomUnit,
                     material_grade: isRes ? curPn : null,
-                    net_weight_kg: isRes ? Number((parentPGr / 1000).toFixed(6)) : 0,
+                    net_weight_kg: isRes ? Number((parentPGr > 0 ? parentPGr / 1000 : convKg).toFixed(6)) : 0,
                     gate_weight_kg: isRes ? Number((parentRGr / 1000).toFixed(6)) : 0,
-                    total_weight_kg: isRes ? Number(((parentPGr + parentRGr) / 1000).toFixed(6)) : 0,
+                    total_weight_kg: isRes ? Number(((parentPGr + parentRGr) > 0 ? (parentPGr + parentRGr) / 1000 : convKg).toFixed(6)) : 0,
                     is_active: true
                 };
                 bomMap.set(`${rowObj.parent_id}::${rowObj.child_id}`, rowObj);

@@ -329,13 +329,13 @@ function fmtDT(ms){
 }
 
 async function cargarPartesCanonicas() {
-  const cols = 'id, part_number, part_name, product_type, unit_of_measure, safety_stock, min_lot_size, lot_rounding, lead_time_days, scrap_pct, std_pack, cavities, cycle_time_seg, obsolete, is_archived_duplicate';
+  const cols = 'id, part_number, part_name, product_type, unit_of_measure, uom, safety_stock, min_lot_size, lot_rounding, lead_time_days, scrap_pct, std_pack, cavities, cycle_time_seg, obsolete, is_archived_duplicate';
   if (window.fetchAllRows) {
     try {
       const data = await window.fetchAllRows('parts', { select: cols, filter: q => q.eq('obsolete', false).eq('is_archived_duplicate', false), orderBy: 'part_number' });
       return Array.isArray(data) ? data : (data?.data || []);
     } catch (_) {
-      const fb = await window.fetchAllRows('parts', { select: 'id, part_number, part_name, product_type, unit_of_measure, safety_stock, min_lot_size, lot_rounding, lead_time_days, scrap_pct, std_pack, cavities, cycle_time_seg, obsolete', filter: q => q.eq('obsolete', false), orderBy: 'part_number' });
+      const fb = await window.fetchAllRows('parts', { select: 'id, part_number, part_name, product_type, unit_of_measure, uom, safety_stock, min_lot_size, lot_rounding, lead_time_days, scrap_pct, std_pack, cavities, cycle_time_seg, obsolete', filter: q => q.eq('obsolete', false), orderBy: 'part_number' });
       return (Array.isArray(fb) ? fb : (fb?.data || [])).filter(p => !p.is_archived_duplicate);
     }
   }
@@ -689,21 +689,27 @@ function evaluateMaterialShortage(w, poolRef) {
   for (const r of rels) {
     const child = allParts.find(x => Number(x.id) === Number(r.child_id));
     if (!child) continue;
+    const stockUom = window.KraemUom ? KraemUom.getPartUom(child) : (child.unit_of_measure || child.uom || (child.product_type === 'RESINA' ? 'KG' : 'PZA'));
+    const bomUom = window.KraemUom ? KraemUom.normalize(r.unit || stockUom) : (r.unit || stockUom);
     const usage = Number(r.usage_qty ?? r.quantity ?? 0);
+    const convUsage = window.KraemUom ? KraemUom.convert(usage, bomUom, stockUom).qty : usage;
     const scrap = Number(r.scrap_pct ?? child.scrap_pct ?? 0);
-    const needed = Math.ceil(w.qty * usage * (1 + scrap / 100));
-    const inStock = Math.max(0, Math.floor(pool[child.id] || 0));
-    if (poolRef) pool[child.id] = Math.max(0, inStock - needed);
+    const isDec = window.KraemUom ? KraemUom.isDecimal(stockUom) : false;
+    const rawNeed = w.qty * convUsage * (1 + scrap / 100);
+    const needed = isDec ? Number(rawNeed.toFixed(4)) : Math.ceil(rawNeed);
+    const inStock = isDec ? Math.max(0, Number((pool[child.id] || 0).toFixed(4))) : Math.max(0, Math.floor(pool[child.id] || 0));
+    if (poolRef) pool[child.id] = Math.max(0, Number((inStock - needed).toFixed(4)));
 
     if (inStock < needed) {
       const lt = Math.max(1, Number(child.lead_time_days || 5));
       if (lt > maxLeadTime) maxLeadTime = lt;
+      const deficit = isDec ? Number((needed - inStock).toFixed(4)) : (needed - inStock);
       items.push({
         child,
         needed,
         inStock,
-        deficit: needed - inStock,
-        uom: child.unit_of_measure || (child.product_type === 'RESINA' ? 'KG' : 'PZA'),
+        deficit,
+        uom: stockUom,
         leadTime: lt
       });
     }
@@ -715,7 +721,10 @@ function evaluateMaterialShortage(w, poolRef) {
     isShortage,
     items,
     maxLeadTime: maxLeadTime || 3,
-    summary: isShortage ? items.map(i => `${i.child.part_number}: falta ${i.deficit.toLocaleString()} ${i.uom} (LT: ${i.leadTime}d)`).join(' · ') : 'Material 100% disponible en WMS'
+    summary: isShortage ? items.map(i => {
+      const defTxt = window.KraemUom ? KraemUom.formatQty(i.deficit, i.uom) : i.deficit.toLocaleString();
+      return `${i.child.part_number}: falta ${defTxt} ${i.uom} (LT: ${i.leadTime}d)`;
+    }).join(' · ') : 'Material 100% disponible en WMS'
   };
 }
 
@@ -768,11 +777,12 @@ function renderGantt(){
       const smedRatio = w.total_hrs > 0 ? ((w.effective_setup_min / 60) / w.total_hrs) * 100 : 0;
       const prodClasses = ['bar-prod', w.pinned ? 'pinned' : '', w.isSplit ? 'split' : '', isShort ? 'shortage' : ''].filter(Boolean).join(' ');
 
+      const ptUom = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
       return `<div class="gantt-bar" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%" onclick="abrirModal(${idx})">
         ${smedRatio > 0 ? `<div class="bar-smed" style="width:${Math.max(16, Math.min(30, smedRatio)).toFixed(0)}%"><i class="fas fa-wrench" style="font-size:9px"></i><span>${w.effective_setup_min}m</span></div>` : ''}
         <div class="${prodClasses}">
           <div class="bar-header"><span>${esc(w.wo)}</span> · <span class="bar-pn">${esc(p.part_number || 'PT')}</span></div>
-          <div class="bar-info"><strong>${Number(w.qty).toLocaleString()} pzs</strong> · ${w.prod_hrs}h</div>
+          <div class="bar-info"><strong>${Number(w.qty).toLocaleString()} ${esc(ptUom)}</strong> · ${w.prod_hrs}h</div>
           ${isShort ? `<div class="shortage-badge-pill">CORTO MAT</div>` : `<div class="ok-badge-pill">${w.kitting_status === 'SURTIDO' ? 'SURTIDO' : 'Mat OK'}</div>`}
         </div>
       </div>`;
@@ -826,6 +836,7 @@ function renderTable(){
            </div>`
         : '<span class="badge b-ok"><i class="fas fa-check"></i> Stock Disponible</span>');
 
+    const ptUom = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
     return `<tr>
       <td>
         <div class="mono"><strong>${esc(w.wo)}</strong></div>
@@ -835,7 +846,7 @@ function renderTable(){
       <td>${esc(m.machine_code || m.machine_name || '-')}</td>
       <td>${esc(mo.mold_code || mo.mold_name || '-')}</td>
       <td><strong>${esc(p.part_number || 'PT')}</strong><div style="font-size:10.5px;color:var(--muted)">Entrega: ${esc(w.demand_date || '-')} ${w.folio_demanda ? '· ' + esc(w.folio_demanda) : ''}</div></td>
-      <td class="num"><strong>${Number(w.qty).toLocaleString()}</strong> pzs</td>
+      <td class="num"><strong>${Number(w.qty).toLocaleString()}</strong> ${esc(ptUom)}</td>
       <td>${w.effective_setup_min > 0 ? `<span class="badge b-warn">${fmtDT(w.start_ms)} (${w.effective_setup_min}m)</span>` : '<span class="badge b-ok">0m</span>'}</td>
       <td><span class="badge b-info">${fmtDT(w.setup_end_ms)} → ${fmtDT(w.end_ms)}</span><div style="font-size:10.5px;color:var(--muted)">${w.prod_hrs} h</div></td>
       <td><span class="badge ${w.isSplit ? 'b-warn' : 'b-ok'}">Ola ${w.ola_num || 1}</span><div style="font-size:10.5px;color:var(--muted)">${esc(w.pack_note || '')}</div></td>
@@ -855,9 +866,10 @@ function abrirModal(idx){
   if (!w) return;
   editIdx = idx;
   const p = allParts.find(x => Number(x.id) === Number(w.part_id)) || {};
+  const ptUom = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
   const shortInfo = w.shortage || evaluateMaterialShortage(w);
   document.getElementById('mTitle').textContent = `Ajuste de Excepción: ${w.wo}`;
-  document.getElementById('mSub').textContent = `${p.part_number || 'PT'} — ${Number(w.qty).toLocaleString()} pzs · ${fmtDT(w.start_ms)} → ${fmtDT(w.end_ms)}`;
+  document.getElementById('mSub').textContent = `${p.part_number || 'PT'} — ${Number(w.qty).toLocaleString()} ${ptUom} · ${fmtDT(w.start_ms)} → ${fmtDT(w.end_ms)}`;
   document.getElementById('mShortageNotice').innerHTML = shortInfo.isShortage
     ? `<div style="background:rgba(220,38,38,0.1);border:1px solid var(--danger);border-radius:8px;padding:10px;margin-bottom:10px;font-size:12px"><strong>Shortage:</strong> ${esc(shortInfo.summary)}</div>`
     : `<div style="background:rgba(22,163,74,0.1);border:1px solid var(--success);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12px;color:var(--success)">Material disponible / Kitting OK.</div>`;
@@ -1036,22 +1048,40 @@ function buildKittingPlan(w) {
   return rels.map(r => {
     const ch = allParts.find(x => Number(x.id) === Number(r.child_id));
     if (!ch) return null;
+    const stockUom = window.KraemUom ? KraemUom.getPartUom(ch) : (ch.unit_of_measure || ch.uom || (ch.product_type === 'RESINA' ? 'KG' : 'PZA'));
+    const bomUom = window.KraemUom ? KraemUom.normalize(r.unit || stockUom) : (r.unit || stockUom);
     const usage = Number(r.usage_qty ?? r.quantity ?? 0);
+    const conv = window.KraemUom ? KraemUom.convert(usage, bomUom, stockUom) : { qty: usage, converted: false };
     const scrap = Number(r.scrap_pct ?? ch.scrap_pct ?? 0);
-    const qtyNeeded = Math.ceil(Number(w.qty || 0) * usage * (1 + scrap / 100));
+    const isDec = window.KraemUom ? KraemUom.isDecimal(stockUom) : false;
+    const rawNeed = Number(w.qty || 0) * conv.qty * (1 + scrap / 100);
+    const qtyNeeded = isDec ? Number(rawNeed.toFixed(4)) : Math.ceil(rawNeed);
     const buckets = (fifoBucketsByPart[Number(ch.id)] || []).filter(b => b.quantity > 0);
-    const totalAvail = buckets.reduce((s, b) => s + Number(b.quantity || 0), 0);
+    const totalAvail = isDec
+      ? Number(buckets.reduce((s, b) => s + Number(b.quantity || 0), 0).toFixed(4))
+      : buckets.reduce((s, b) => s + Number(b.quantity || 0), 0);
     let rem = qtyNeeded;
     const picks = [];
     for (const b of buckets) {
-      if (rem <= 0) break;
-      const take = Math.min(rem, Math.floor(Number(b.quantity || 0)));
+      if (rem <= (isDec ? 0.0001 : 0)) break;
+      const bQty = isDec ? Number(b.quantity || 0) : Math.floor(Number(b.quantity || 0));
+      const take = isDec ? Number(Math.min(rem, bQty).toFixed(4)) : Math.min(rem, bQty);
       if (take > 0) {
         picks.push({ bucket: b, qty: take });
-        rem -= take;
+        rem = isDec ? Math.max(0, Number((rem - take).toFixed(4))) : (rem - take);
       }
     }
-    return { child: ch, qtyNeeded, totalAvail, missing: rem, picks, uom: ch.unit_of_measure || (ch.product_type === 'RESINA' ? 'KG' : 'PZA') };
+    return {
+      child: ch,
+      qtyNeeded,
+      totalAvail,
+      missing: rem,
+      picks,
+      uom: stockUom,
+      bomUom,
+      usage,
+      convertedFromBom: Boolean(conv.converted && bomUom !== stockUom)
+    };
   }).filter(Boolean);
 }
 
@@ -1060,10 +1090,11 @@ function abrirModalKitting(idx) {
   if (!w) return;
   kitIdx = idx;
   const p = allParts.find(x => Number(x.id) === Number(w.part_id)) || {};
+  const ptUom = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
   const plan = buildKittingPlan(w);
 
   document.getElementById('kTitle').textContent = `Surtido Kitting FIFO: ${w.wo}`;
-  document.getElementById('kSub').textContent = `${p.part_number || 'PT'} · Meta Lote: ${Number(w.qty).toLocaleString()} pzas`;
+  document.getElementById('kSub').textContent = `${p.part_number || 'PT'} · Meta Lote: ${Number(w.qty).toLocaleString()} ${ptUom}`;
   document.getElementById('kDraftNotice').innerHTML = !w.po_id
     ? '<div style="background:rgba(217,119,6,0.1);border:1px solid var(--warning);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12px">Esta orden aún es borrador APS: al confirmar el Kitting se publicará automáticamente en <code>production_orders</code> antes de rebajar inventario FIFO.</div>'
     : '';
@@ -1072,13 +1103,17 @@ function abrirModalKitting(idx) {
   document.getElementById('btnConfirmKit').disabled = !allOk || !canKitWms;
 
   document.getElementById('kItemsBody').innerHTML = plan.length ? plan.map(it => {
-    const picksTxt = it.picks.map(pk => `${esc(pk.bucket.lot_number || 'S/L')} (${esc(pk.bucket.location || 'WMS')}): ${pk.qty} ${esc(it.uom)}`).join('<br>');
+    const fmtK = v => window.KraemUom ? KraemUom.formatQty(v, it.uom) : Number(v || 0).toLocaleString();
+    const picksTxt = it.picks.map(pk => `${esc(pk.bucket.lot_number || 'S/L')} (${esc(pk.bucket.location || 'WMS')}): ${fmtK(pk.qty)} ${esc(it.uom)}`).join('<br>');
+    const convHint = it.convertedFromBom
+      ? `<div style="font-size:10px;color:#059669;font-weight:700;">BOM: ${it.usage} ${esc(it.bomUom)}/pza → ${esc(it.uom)}</div>`
+      : '';
     return `<tr>
-      <td><strong>${esc(it.child.part_number)}</strong><div style="font-size:10.5px;color:var(--muted)">${esc(it.child.part_name || '')}</div></td>
-      <td class="num"><strong>${it.qtyNeeded.toLocaleString()} ${esc(it.uom)}</strong></td>
-      <td class="num">${it.totalAvail.toLocaleString()} ${esc(it.uom)}</td>
+      <td><strong>${esc(it.child.part_number)}</strong><div style="font-size:10.5px;color:var(--muted)">${esc(it.child.part_name || '')}</div>${convHint}</td>
+      <td class="num"><strong>${fmtK(it.qtyNeeded)} ${esc(it.uom)}</strong></td>
+      <td class="num">${fmtK(it.totalAvail)} ${esc(it.uom)}</td>
       <td style="font-size:11px">${picksTxt || '<span style="color:var(--danger)">Sin existencias FIFO</span>'}</td>
-      <td>${it.missing <= 0 ? '<span class="badge b-ok">Listo FIFO</span>' : `<span class="badge b-bad">Faltan ${it.missing}</span>`}</td>
+      <td>${it.missing <= 0 ? '<span class="badge b-ok">Listo FIFO</span>' : `<span class="badge b-bad">Faltan ${fmtK(it.missing)} ${esc(it.uom)}</span>`}</td>
     </tr>`;
   }).join('') : '<tr><td colspan="5" style="text-align:center;padding:16px;color:var(--muted)">Sin componentes activos en BOM.</td></tr>';
 
@@ -1101,7 +1136,10 @@ async function confirmarKittingWms() {
   const plan = buildKittingPlan(w);
   if (!plan.length) return alert('No hay componentes en el BOM para surtir.');
   const shortage = plan.find(it => it.missing > 0);
-  if (shortage) return alert(`Stock insuficiente para ${shortage.child.part_number} (faltan ${shortage.missing} ${shortage.uom}).`);
+  if (shortage) {
+    const shFmt = window.KraemUom ? KraemUom.formatQty(shortage.missing, shortage.uom) : shortage.missing;
+    return alert(`Stock insuficiente para ${shortage.child.part_number} (faltan ${shFmt} ${shortage.uom}).`);
+  }
 
   let validUuid = window.KraemAuth?.user?.id || null;
   if (!validUuid && client?.auth?.getSession) {
@@ -1119,10 +1157,12 @@ async function confirmarKittingWms() {
 
   const movRows = [];
   plan.forEach(it => {
+    const isDec = window.KraemUom ? KraemUom.isDecimal(it.uom) : false;
     it.picks.forEach(pk => {
-      const negQty = -Math.ceil(pk.qty);
+      const negQty = isDec ? -Number(Number(pk.qty).toFixed(4)) : -Math.ceil(pk.qty);
       movRows.push({
         part_id: Number(it.child.id),
+        uom: it.uom,
         quantity: negQty,
         movement_type: 'SALIDA',
         area: pk.bucket.area || 'ALMACEN',
@@ -1140,7 +1180,12 @@ async function confirmarKittingWms() {
     });
   });
 
-  const { error: mErr } = await client.from('inventory_movements').insert(movRows);
+  let { error: mErr } = await client.from('inventory_movements').insert(movRows);
+  if (mErr && (mErr.code === '42703' || mErr.code === 'PGRST204' || String(mErr.message || '').includes('uom'))) {
+    const strippedRows = movRows.map(({ uom, ...rest }) => rest);
+    const retry = await client.from('inventory_movements').insert(strippedRows);
+    mErr = retry.error;
+  }
   if (mErr) return alert('Error registrando salida FIFO en WMS: ' + mErr.message);
 
   const { error: uErr } = await client

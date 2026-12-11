@@ -166,11 +166,12 @@
                             <th>Descripción</th>
                             <th>Lote</th>
                             <th class="num">Cantidad</th>
+                            <th>UoM</th>
                             <th style="text-align:right;">Disposición de Calidad</th>
                         </tr>
                     </thead>
                     <tbody id="tbodyHold">
-                        <tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px;">Consultando inventario retenido en WMS...</td></tr>
+                        <tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px;">Consultando inventario retenido en WMS...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -194,11 +195,12 @@
                             <th>Descripción</th>
                             <th>Lote</th>
                             <th class="num">Disponible</th>
+                            <th>UoM</th>
                             <th style="text-align:right;">Acción</th>
                         </tr>
                     </thead>
                     <tbody id="tbodyAvail">
-                        <tr><td colspan="7" style="text-align:center;color:var(--muted);padding:20px;">Cargando lotes disponibles en WMS...</td></tr>
+                        <tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px;">Cargando lotes disponibles en WMS...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -336,8 +338,8 @@
         </div>
         <div id="dispModalInfo" class="hist-row" style="font-size:12.5px;"></div>
 
-        <label class="fld" for="dispQty">Cantidad a Mover *</label>
-        <input type="number" id="dispQty" min="1" step="1">
+        <label class="fld" for="dispQty">Cantidad a Mover * <span id="dispQtyUom" style="font-family:monospace;color:var(--primary);"></span></label>
+        <input type="number" id="dispQty" min="0.001" step="any">
 
         <div id="dispTargetLocWrap">
             <label class="fld" for="dispTargetLoc">Ubicación Destino en WMS *</label>
@@ -422,25 +424,48 @@
         renderAvailTable();
     }
 
+    function getPartUomCal(row) {
+        if (!row) return 'PZA';
+        const meta = parts.find(p => (row.part_id && Number(p.id) === Number(row.part_id)) || (row.part_number && String(p.part_number || '').toUpperCase() === String(row.part_number || '').toUpperCase()));
+        const target = meta || row;
+        return window.KraemUom ? KraemUom.getPartUom(target) : (target.unit_of_measure || target.uom || (target.product_type === 'RESINA' ? 'KG' : 'PZA'));
+    }
+
+    function fmtCalQty(qty, uom) {
+        return window.KraemUom ? KraemUom.formatQty(qty, uom) : fmt(qty);
+    }
+
+    function formatKpiTotalsCal(rows) {
+        if (!rows || !rows.length) return '0 PZA';
+        const byUom = {};
+        rows.forEach(r => {
+            const u = getPartUomCal(r);
+            byUom[u] = (byUom[u] || 0) + Number(r.quantity || 0);
+        });
+        const entries = Object.entries(byUom).filter(([, v]) => v > 0);
+        if (!entries.length) return '0 PZA';
+        return entries.map(([u, v]) => `${fmtCalQty(v, u)} ${u}`).join(' · ');
+    }
+
     async function cargarPartesCanonicas() {
         if (window.fetchAllRows) {
             try {
                 const data = await window.fetchAllRows('parts', {
-                    select: 'id, part_number, part_name, product_type, part_weight_gr, runner_weight_gr, is_archived_duplicate, obsolete',
+                    select: 'id, part_number, part_name, product_type, unit_of_measure, uom, part_weight_gr, runner_weight_gr, is_archived_duplicate, obsolete',
                     filter: q => q.eq('obsolete', false).eq('is_archived_duplicate', false),
                     orderBy: 'part_number'
                 });
                 return (Array.isArray(data) ? data : (data?.data || []));
             } catch (_) {
                 const fb = await window.fetchAllRows('parts', {
-                    select: 'id, part_number, part_name, product_type, part_weight_gr, runner_weight_gr, obsolete',
+                    select: 'id, part_number, part_name, product_type, unit_of_measure, uom, part_weight_gr, runner_weight_gr, obsolete',
                     filter: q => q.eq('obsolete', false),
                     orderBy: 'part_number'
                 });
                 return (Array.isArray(fb) ? fb : (fb?.data || [])).filter(p => !p.is_archived_duplicate);
             }
         }
-        const { data } = await client.from('parts').select('id, part_number, part_name, product_type, part_weight_gr, runner_weight_gr, is_archived_duplicate, obsolete').eq('obsolete', false);
+        const { data } = await client.from('parts').select('id, part_number, part_name, product_type, unit_of_measure, uom, part_weight_gr, runner_weight_gr, is_archived_duplicate, obsolete').eq('obsolete', false);
         return (data || []).filter(p => !p.is_archived_duplicate);
     }
 
@@ -471,9 +496,9 @@
             const rwkRows = invRows.filter(r => classifyLocation(r) === 'RETRABAJO');
 
             document.getElementById('kCuaLots').textContent = cuaRows.length;
-            document.getElementById('kCuaPcs').textContent = `${fmt(cuaRows.reduce((s,r) => s + Number(r.quantity || 0), 0))} pzs bloqueadas en WMS`;
+            document.getElementById('kCuaPcs').textContent = `${formatKpiTotalsCal(cuaRows)} bloqueadas en WMS`;
             document.getElementById('kRwkLots').textContent = rwkRows.length;
-            document.getElementById('kRwkPcs').textContent = `${fmt(rwkRows.reduce((s,r) => s + Number(r.quantity || 0), 0))} pzs en retrabajo`;
+            document.getElementById('kRwkPcs').textContent = `${formatKpiTotalsCal(rwkRows)} en retrabajo`;
 
             renderHoldTable();
             renderAvailTable();
@@ -494,13 +519,14 @@
         });
 
         if (!held.length) {
-            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:22px;">✅ Sin lotes detenidos en Cuarentena o Retrabajo actualmente.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:22px;">✅ Sin lotes detenidos en Cuarentena o Retrabajo actualmente.</td></tr>';
             return;
         }
 
         tbody.innerHTML = held.map((r) => {
             const st = classifyLocation(r);
             const idx = invRows.indexOf(r);
+            const uom = getPartUomCal(r);
             const badge = st === 'CUARENTENA'
                 ? '<span class="status-badge bg-warn"><i class="fas fa-lock"></i> CUARENTENA</span>'
                 : '<span class="status-badge bg-danger"><i class="fas fa-wrench"></i> RETRABAJO</span>';
@@ -510,7 +536,8 @@
                 <td><b>${esc(r.part_number)}</b></td>
                 <td>${esc(r.part_name || '-')}</td>
                 <td class="mono">${esc(r.lot_number || 'S/L')}</td>
-                <td class="num"><b>${fmt(r.quantity)}</b></td>
+                <td class="num"><b>${fmtCalQty(r.quantity, uom)}</b></td>
+                <td><span class="status-badge" style="background:rgba(37,99,235,0.1);color:var(--primary);font-family:monospace;">${esc(uom)}</span></td>
                 <td style="text-align:right; white-space:nowrap;">
                     ${canEditCalidad ? `
                         <button class="btn btn-sm btn-success" onclick="abrirDisposicion(${idx}, 'LIBERAR')" title="Liberar lote a ubicación hábil"><i class="fas fa-check"></i> Liberar</button>
@@ -533,19 +560,21 @@
         }).slice(0, 60);
 
         if (!avail.length) {
-            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:18px;">No hay lotes disponibles que coincidan con el filtro.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:18px;">No hay lotes disponibles que coincidan con el filtro.</td></tr>';
             return;
         }
 
         tbody.innerHTML = avail.map(r => {
             const idx = invRows.indexOf(r);
+            const uom = getPartUomCal(r);
             return `<tr>
                 <td class="mono"><b>${esc(r.location || '-')}</b>${r.container_code ? ` <small>(${esc(r.container_code)})</small>` : ''}</td>
                 <td>${esc(r.area || '-')}</td>
                 <td><b>${esc(r.part_number)}</b></td>
                 <td>${esc(r.part_name || '-')}</td>
                 <td class="mono">${esc(r.lot_number || 'S/L')}</td>
-                <td class="num"><b>${fmt(r.quantity)}</b></td>
+                <td class="num"><b>${fmtCalQty(r.quantity, uom)}</b></td>
+                <td><span class="status-badge" style="background:rgba(37,99,235,0.1);color:var(--primary);font-family:monospace;">${esc(uom)}</span></td>
                 <td style="text-align:right;">
                     <button class="btn btn-sm btn-warn" onclick="abrirDisposicion(${idx}, 'CUARENTENA')"><i class="fas fa-lock"></i> Retener a Cuarentena</button>
                 </td>
@@ -557,7 +586,9 @@
         if (!canEditCalidad) return alert('Tu perfil es de solo lectura en Calidad.');
         const row = invRows[invIdx];
         if (!row) return;
-        dispContext = { row, accion };
+        const rowUom = getPartUomCal(row);
+        const isDec = window.KraemUom ? KraemUom.isDecimal(rowUom) : false;
+        dispContext = { row, accion, uom: rowUom, isDec };
 
         const titleMap = {
             LIBERAR: 'Liberar Lote a Inventario Hábil',
@@ -567,15 +598,19 @@
         };
         document.getElementById('dispModalTitle').innerHTML = `<i class="fas fa-gavel" style="color:var(--primary)"></i> ${titleMap[accion] || accion}`;
         document.getElementById('dispModalInfo').innerHTML = `
-            <b>N/P:</b> ${esc(row.part_number)} — ${esc(row.part_name || '')}<br>
+            <b>N/P:</b> ${esc(row.part_number)} — ${esc(row.part_name || '')} (<span class="mono">${esc(rowUom)}</span>)<br>
             <b>Lote:</b> <span class="mono">${esc(row.lot_number || 'S/L')}</span> ·
             <b>Ubicación Origen:</b> <span class="mono">${esc(row.location || '-')}</span> ·
-            <b>Stock:</b> <span class="num">${fmt(row.quantity)}</span>
+            <b>Stock:</b> <span class="num">${fmtCalQty(row.quantity, rowUom)} ${esc(rowUom)}</span>
         `;
 
         const qtyInp = document.getElementById('dispQty');
         qtyInp.value = Number(row.quantity || 0);
         qtyInp.max = Number(row.quantity || 0);
+        qtyInp.step = isDec ? '0.001' : '1';
+        qtyInp.min = isDec ? '0.001' : '1';
+        const uomLbl = document.getElementById('dispQtyUom');
+        if (uomLbl) uomLbl.textContent = `(${rowUom})`;
 
         const targetWrap = document.getElementById('dispTargetLocWrap');
         const selLoc = document.getElementById('dispTargetLoc');
@@ -616,8 +651,11 @@
 
     async function confirmarMovimientoCalidad() {
         if (!dispContext) return;
-        const { row, accion } = dispContext;
-        const qty = parseFloat(document.getElementById('dispQty').value || 0);
+        const { row, accion, uom: ctxUom, isDec: ctxIsDec } = dispContext;
+        const rowUom = ctxUom || getPartUomCal(row);
+        const isDec = (typeof ctxIsDec === 'boolean') ? ctxIsDec : (window.KraemUom ? KraemUom.isDecimal(rowUom) : false);
+        const rawQty = parseFloat(document.getElementById('dispQty').value || 0);
+        const qty = isDec ? Number(rawQty.toFixed(4)) : Math.round(rawQty);
         const maxQty = Number(row.quantity || 0);
         const commentTxt = document.getElementById('dispComment').value.trim();
         const defectTxt = document.getElementById('dispDefect')?.value || '';
@@ -673,6 +711,7 @@
 
             const negLeg = {
                 part_id: Number(row.part_id),
+                uom: rowUom,
                 quantity: -qty,
                 movement_type: 'TRANSFERENCIA',
                 from_location_id: Number(row.location_id),
@@ -687,6 +726,7 @@
 
             const posLeg = {
                 part_id: Number(row.part_id),
+                uom: rowUom,
                 quantity: qty,
                 movement_type: 'TRANSFERENCIA',
                 to_location_id: Number(targetLoc.id),
@@ -699,11 +739,17 @@
                 created_at: nowIso
             };
 
-            const { error } = await client.from('inventory_movements').insert([negLeg, posLeg]);
+            let { error } = await client.from('inventory_movements').insert([negLeg, posLeg]);
+            if (error && (error.code === '42703' || error.code === 'PGRST204' || String(error.message || '').includes('uom'))) {
+                const { uom: _u1, ...negFb } = negLeg;
+                const { uom: _u2, ...posFb } = posLeg;
+                const retry = await client.from('inventory_movements').insert([negFb, posFb]);
+                error = retry.error;
+            }
             if (error) throw error;
 
             closeDispModal();
-            alert(`✅ Disposición aplicada en WMS (${row.part_number} · ${fmt(qty)} pzs → ${targetLoc.location_code}).`);
+            alert(`✅ Disposición aplicada en WMS (${row.part_number} · ${fmtCalQty(qty, rowUom)} ${rowUom} → ${targetLoc.location_code}).`);
             await loadWmsQuality();
         } catch (err) {
             alert('Error al aplicar movimiento en WMS: ' + (err.message || err));

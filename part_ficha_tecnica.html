@@ -123,6 +123,10 @@
                         <div class="spec-value" id="valType">-</div>
                     </div>
                     <div class="spec-item">
+                        <div class="spec-label">Unidad de Medida Base (UoM)</div>
+                        <div class="spec-value" id="valUom">-</div>
+                    </div>
+                    <div class="spec-item">
                         <div class="spec-label">Cliente / Proveedor</div>
                         <div class="spec-value" id="valClientSup">-</div>
                     </div>
@@ -294,7 +298,11 @@
 
         // Renderizar Datos Generales
         const pType = (p.product_type || 'PT').toUpperCase();
+        const partUom = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || (pType === 'RESINA' ? 'KG' : 'PZA'));
         document.getElementById('valType').innerText = pType;
+        if (document.getElementById('valUom')) {
+            document.getElementById('valUom').innerHTML = `<span class="badge badge-level" style="background:rgba(37,99,235,0.12);color:var(--primary);font-family:monospace;">${escF(partUom)}</span>`;
+        }
         const moldsCatBtn = document.getElementById('btnMoldsCatalogLink');
         if (moldsCatBtn) moldsCatBtn.href = `catalogo_moldes.html?part_id=${p.id}`;
         const routingBtn = document.getElementById('btnRoutingLink');
@@ -335,10 +343,10 @@
         await loadStandardPack(p);
 
         // 2. Consultar Inventario (misma fuente que el WMS)
-        await calculateInventoryAndDemand(p.id, p.unit_of_measure || 'PZA');
+        await calculateInventoryAndDemand(p.id, partUom);
 
         // 3. Consultar Estructura BOM
-        await loadBomStructure(p.id, p.product_type);
+        await loadBomStructure(p.id, p.product_type, partUom);
 
         // 4. Moldes donde se fabrica esta parte
         await loadMolds(p.id);
@@ -445,7 +453,8 @@
         const avgDailyDemand = totalOutflowLast30Days / 30;
         const coverageDays = avgDailyDemand > 0 ? (totalStock / avgDailyDemand) : 0;
 
-        document.getElementById('kpiStock').innerText = `${totalStock.toFixed(0)} ${unit}`;
+        const stkFmt = window.KraemUom ? KraemUom.formatQty(totalStock, unit) : totalStock.toFixed(0);
+        document.getElementById('kpiStock').innerText = `${stkFmt} ${unit}`;
         document.getElementById('kpiDemand').innerText = `${avgDailyDemand.toFixed(1)} ${unit}/Día`;
         document.getElementById('kpiCoverage').innerText = avgDailyDemand > 0 ? `${coverageDays.toFixed(1)} Días` : 'Sin consumo';
     }
@@ -468,7 +477,7 @@
         }
 
         const rel = (data || []).find(r => r.es_empaque_primario) || (data || [])[0];
-        const unit = p.unit_of_measure || 'PZA';
+        const unit = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
         const kpi = document.getElementById('kpiStdPack');
         const sub = kpi.nextElementSibling;
 
@@ -483,7 +492,7 @@
 
     const escF = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 
-    async function loadBomStructure(id, productType) {
+    async function loadBomStructure(id, productType, currentPartUom) {
         const body = document.getElementById('bomTableBody');
         const pType = (productType || '').toUpperCase();
         const { data: childRows } = await client
@@ -496,11 +505,25 @@
         const selfRows = (childRows || []).filter(b => Number(b.parent_id) === Number(b.child_id));
         const rowsHtml = [];
 
+        const formatBomUnitCell = (qty, bomUomRaw, targetStockUom) => {
+            const bomUom = window.KraemUom ? KraemUom.normalize(bomUomRaw || targetStockUom) : (bomUomRaw || targetStockUom);
+            let html = `<span class="badge badge-level">${escF(bomUom)}</span>`;
+            if (window.KraemUom && bomUom !== targetStockUom) {
+                const conv = KraemUom.convert(qty, bomUom, targetStockUom);
+                if (conv && conv.converted) {
+                    html += `<div style="font-size:11px;color:#059669;font-weight:700;margin-top:2px;">→ ${KraemUom.formatQty(conv.qty, targetStockUom)} ${escF(targetStockUom)} (stock)</div>`;
+                }
+            }
+            return html;
+        };
+
         if (realChildren.length > 0) {
             realChildren.forEach(b => {
                 const item = b.child;
                 const rawQty = b.usage_qty ?? b.quantity ?? 0;
                 const fmtQty = (rawQty !== '' && !Number.isNaN(Number(rawQty))) ? Number(rawQty) : 0;
+                const childStockUom = window.KraemUom ? KraemUom.getPartUom(item) : (item.unit_of_measure || item.uom || 'PZA');
+                const unitCell = formatBomUnitCell(fmtQty, b.unit || childStockUom, childStockUom);
                 rowsHtml.push(`
                     <tr>
                         <td><span class="badge badge-level">Lvl ${escF(b.bom_level || 1)}</span></td>
@@ -512,7 +535,7 @@
                         <td>${escF(item.part_name || '')}</td>
                         <td><span class="badge badge-level">${escF(item.product_type || '-')}</span></td>
                         <td><strong>${fmtQty}</strong></td>
-                        <td>${escF(b.unit || item.unit_of_measure || 'EA')}</td>
+                        <td>${unitCell}</td>
                     </tr>`);
             });
         }
@@ -524,10 +547,12 @@
                 .eq('child_id', id)
                 .neq('is_active', false);
             const usedInParents = (parentRows || []).filter(b => Number(b.parent_id) !== Number(b.child_id) && b.parent);
+            const myStockUom = currentPartUom || (pType === 'RESINA' ? 'KG' : 'PZA');
             usedInParents.forEach(b => {
                 const item = b.parent;
                 const rawQty = b.usage_qty ?? b.quantity ?? 0;
                 const fmtQty = (rawQty !== '' && !Number.isNaN(Number(rawQty))) ? Number(rawQty) : 0;
+                const unitCell = formatBomUnitCell(fmtQty, b.unit || myStockUom, myStockUom);
                 rowsHtml.push(`
                     <tr>
                         <td><span class="badge badge-level" style="background:#fef3c7;color:#92400e;">Usado en</span></td>
@@ -539,7 +564,7 @@
                         <td>${escF(item.part_name || '')}</td>
                         <td><span class="badge badge-level">${escF(item.product_type || '-')}</span></td>
                         <td><strong>${fmtQty}</strong></td>
-                        <td>${escF(b.unit || item.unit_of_measure || 'EA')}</td>
+                        <td>${unitCell}</td>
                     </tr>`);
             });
         }

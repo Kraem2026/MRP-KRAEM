@@ -314,7 +314,7 @@ function toggleTheme() {
 }
 
 async function cargarPartesCanonicas() {
-  const cols = 'id, part_number, part_name, product_type, safety_stock, obsolete, is_archived_duplicate';
+  const cols = 'id, part_number, part_name, product_type, unit_of_measure, uom, safety_stock, obsolete, is_archived_duplicate';
   if (window.fetchAllRows) {
     try {
       const data = await window.fetchAllRows('parts', {
@@ -325,7 +325,7 @@ async function cargarPartesCanonicas() {
       return Array.isArray(data) ? data : (data?.data || []);
     } catch (_) {
       const fb = await window.fetchAllRows('parts', {
-        select: 'id, part_number, part_name, product_type, safety_stock, obsolete',
+        select: 'id, part_number, part_name, product_type, unit_of_measure, uom, safety_stock, obsolete',
         filter: q => q.eq('obsolete', false),
         orderBy: 'id'
       });
@@ -403,6 +403,7 @@ async function loadSummary(){
     const topWos = woRows.slice(0, 10);
     woBody.innerHTML = topWos.length ? topWos.map(w => {
       const pt = partsById.get(Number(w.part_id)) || {};
+      const ptUom = window.KraemUom ? KraemUom.getPartUom(pt) : (pt.unit_of_measure || pt.uom || 'PZA');
       const mq = machById.get(Number(w.machine_id)) || {};
       const kitOk = String(w.kitting_status || '').toUpperCase() === 'SURTIDO';
       const smedOk = String(w.setup_status || '').toUpperCase() === 'LIBERADO';
@@ -410,7 +411,7 @@ async function loadSummary(){
         <td class="mono"><strong>${esc(w.folio || ('WO-' + w.id))}</strong></td>
         <td><strong>${esc(pt.part_number || ('PT-' + w.part_id))}</strong></td>
         <td>${esc(mq.machine_code || mq.machine_name || ('MAQ-' + (w.machine_id || '-')))}</td>
-        <td class="num"><strong>${fmt(w.quantity_planned)}</strong></td>
+        <td class="num"><strong>${fmt(w.quantity_planned)}</strong> <span style="font-size:10.5px;color:var(--muted);font-family:monospace;">${esc(ptUom)}</span></td>
         <td><span class="badge ${smedOk ? 'b-ok' : 'b-warn'}">${esc(w.setup_status || 'PENDIENTE')}</span></td>
         <td><span class="badge ${kitOk ? 'b-ok' : 'b-warn'}">${esc(w.kitting_status || 'PENDIENTE')}</span></td>
         <td><a href="planeacion_aps_tablero.html" class="btn btn-sm btn-primary">Ver en APS →</a></td>
@@ -422,12 +423,13 @@ async function loadSummary(){
     const topReqs = firmReqs.slice(0, 10);
     reqBody.innerHTML = topReqs.length ? topReqs.map(r => {
       const pt = partsById.get(Number(r.part_id)) || {};
+      const ptUom = window.KraemUom ? KraemUom.getPartUom(pt) : (pt.unit_of_measure || pt.uom || 'PZA');
       return `<tr>
         <td class="mono"><strong>${esc(r.folio_demanda || ('DEM-' + String(r.id).padStart(5, '0')))}</strong></td>
         <td><strong>${esc(r.cliente || '-')}</strong><div style="font-size:10.5px;color:var(--muted)">${esc(r.proyecto || '')}</div></td>
         <td><strong>${esc(pt.part_number || ('PT-' + r.part_id))}</strong></td>
         <td style="white-space:nowrap">${esc(r.due_date || '-')}</td>
-        <td class="num"><strong>${fmt(r.quantity)}</strong></td>
+        <td class="num"><strong>${fmt(r.quantity)}</strong> <span style="font-size:10.5px;color:var(--muted);font-family:monospace;">${esc(ptUom)}</span></td>
         <td><a href="planeacion_aps_tablero.html" class="btn btn-sm btn-primary">Programar →</a></td>
       </tr>`;
     }).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:16px">Sin pedidos firmes abiertos por programar.</td></tr>';

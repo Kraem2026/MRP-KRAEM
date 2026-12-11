@@ -377,7 +377,7 @@ function switchTab(t){
 }
 
 async function cargarPartesCanonicas() {
-  const cols = 'id, part_number, customer_part_number, part_name, product_type, client, project, supplier, unit_of_measure, safety_stock, min_lot_size, lot_rounding, lead_time_days, scrap_pct, default_location_id, std_pack, resin_grade, obsolete, is_archived_duplicate';
+  const cols = 'id, part_number, customer_part_number, part_name, product_type, client, project, supplier, unit_of_measure, uom, safety_stock, min_lot_size, lot_rounding, lead_time_days, scrap_pct, default_location_id, std_pack, resin_grade, obsolete, is_archived_duplicate';
   if (window.fetchAllRows) {
     try {
       const data = await window.fetchAllRows('parts', {
@@ -819,8 +819,17 @@ function explodeBomRecursive(partId, parentQty, accMaterials, accSubs, runningSu
     if (!child) continue;
     const rawQty = Number(rel.usage_qty ?? rel.quantity ?? 0);
     if (!(rawQty > 0)) continue;
+    const childUom = window.KraemUom
+      ? KraemUom.getPartUom(child)
+      : (child.unit_of_measure || (child.product_type === 'RESINA' ? 'KG' : 'PZA'));
+    const bomUom = window.KraemUom
+      ? KraemUom.normalize(rel.unit || childUom)
+      : (rel.unit || childUom);
+    const convQty = window.KraemUom
+      ? KraemUom.convert(rawQty, bomUom, childUom).value
+      : rawQty;
     const scrap = Number(rel.scrap_pct ?? child.scrap_pct ?? 0);
-    const grossChild = parentQty * rawQty * (1 + scrap / 100);
+    const grossChild = parentQty * convQty * (1 + scrap / 100);
 
     if (child.product_type === 'SUB-ENSAMBLE') {
       if (isFirm) accSubs[child.id] = (accSubs[child.id] || 0) + grossChild;
@@ -1079,7 +1088,9 @@ function render(){
       dt.setDate(dt.getDate() - lt);
       orderLimit = dt.toISOString().slice(0, 10);
     }
-    const uom = m.unit_of_measure || (m.product_type === 'RESINA' ? 'KG' : 'PZA');
+    const uom = window.KraemUom
+      ? KraemUom.getPartUom(m)
+      : (m.unit_of_measure || (m.product_type === 'RESINA' ? 'KG' : 'PZA'));
     if (deficit > 0) {
       lastMrpShortages.push({
         part_id: m.id,
