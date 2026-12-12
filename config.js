@@ -101,7 +101,7 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
         'planeacion_montaje_moldes.html': 'planeacion', 'planeacion.html': 'planeacion', 'planeacion_calendario_maquinas.html': 'planeacion',
         'planeacion_forecast.html': 'planeacion', 'planeacion_produccion.html': 'planeacion', 'planeacion_propuesta.html': 'planeacion',
         'planeacion_requerimientos.html': 'planeacion',
-        'calidad_control.html': 'calidad', 'calidad_plan_control.html': 'calidad', 'control_documental_iso.html': 'calidad', 'analisis.html': 'calidad',
+        'calidad_control.html': 'calidad', 'calidad_plan_control.html': 'calidad', 'calidad_ppms_tablero.html': 'calidad', 'control_documental_iso.html': 'calidad', 'analisis.html': 'calidad',
         'produccion_inspeccion_captura.html': 'calidad', 'inspeccion_captura.html': 'calidad',
         'wms_operaciones.html': 'wms', 'consulta_fifo.html': 'wms', 'historial.html': 'wms', 'conteos_menu.html': 'wms',
         'captura_inventario.html': 'wms', 'ciclicos_lista.html': 'wms', 'inventarios.html': 'wms', 'inventarios_ubicacion.html': 'wms',
