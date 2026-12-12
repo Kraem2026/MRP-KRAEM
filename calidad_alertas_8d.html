@@ -1,0 +1,1271 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Alertas de Calidad, Desviaciones &amp; 8D (NCR) | KRAEM by GO·ON</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="kraem_plantas.js"></script>
+  <script src="kraem_nav.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.23/jspdf.plugin.autotable.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <style>
+    :root {
+      --bg: #f8fafc; --card: #ffffff; --surface: #f1f5f9;
+      --text: #0f172a; --muted: #475569; --dim: #64748b;
+      --border: #cbd5e1; --primary: #2563eb; --primary-soft: rgba(37, 99, 235, 0.08);
+      --success: #16a34a; --success-soft: rgba(22, 163, 74, 0.12);
+      --warning: #d97706; --warning-soft: rgba(217, 119, 6, 0.12);
+      --danger: #dc2626; --danger-soft: rgba(220, 38, 38, 0.12);
+    }
+    [data-theme="dark"] {
+      --bg: #090d16; --card: #0f1629; --surface: #151e34;
+      --text: #f8fafc; --muted: #94a3b8; --dim: #64748b;
+      --border: rgba(255, 255, 255, 0.09); --primary: #3b82f6; --primary-soft: rgba(59, 130, 246, 0.14);
+      --success: #10b981; --success-soft: rgba(16, 185, 129, 0.14);
+      --warning: #f59e0b; --warning-soft: rgba(245, 158, 11, 0.14);
+      --danger: #f43f5e; --danger-soft: rgba(244, 63, 94, 0.14);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 16px;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: var(--bg); color: var(--text); font-size: 13px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .wrap { max-width: 1560px; margin: 0 auto; }
+    .mono, .num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums; font-feature-settings: "tnum";
+    }
+
+    .topbar {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 10px; margin-bottom: 12px; padding: 10px 14px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    }
+    .top-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .top-title h1 { margin: 0; font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .top-title p { margin: 2px 0 0; font-size: 11.5px; color: var(--muted); }
+    .top-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    .btn {
+      padding: 7px 11px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font-size: 12px; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+      text-decoration: none; transition: 0.14s; white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--primary); color: var(--primary); }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff !important; }
+    .btn-success { background: var(--success); border-color: var(--success); color: #fff !important; }
+    .btn-warn { background: var(--warning); border-color: var(--warning); color: #fff !important; }
+    .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff !important; }
+    .btn-danger-soft { background: var(--danger-soft); border-color: rgba(244, 63, 94, 0.3); color: var(--danger); }
+    .btn-sm { padding: 4px 8px; font-size: 11px; border-radius: 6px; }
+
+    .setup-banner {
+      display: none; margin-bottom: 12px; padding: 12px 14px; border-radius: 10px;
+      border: 1px solid rgba(245, 158, 11, 0.45); border-left: 4px solid var(--warning);
+      background: var(--warning-soft); font-size: 12.5px; line-height: 1.45;
+    }
+    .setup-banner strong { color: var(--warning); }
+
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px; margin-bottom: 12px;
+    }
+    @media (max-width: 900px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .kpi-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 11px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .kpi-lbl { font-size: 10.5px; font-weight: 800; text-transform: uppercase; color: var(--muted); letter-spacing: 0.4px; }
+    .kpi-val { font-size: 21px; font-weight: 900; margin-top: 2px; }
+    .kpi-sub { font-size: 11px; color: var(--dim); margin-top: 1px; }
+    .kpi-ico { width: 34px; height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 14px; flex-shrink: 0; }
+
+    .chip {
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px;
+      border-radius: 5px; font-size: 10.5px; font-weight: 800; border: 1px solid transparent; white-space: nowrap;
+    }
+    .chip-ok { background: var(--success-soft); color: var(--success); border-color: rgba(16, 185, 129, 0.35); }
+    .chip-warn { background: var(--warning-soft); color: var(--warning); border-color: rgba(245, 158, 11, 0.35); }
+    .chip-bad { background: var(--danger-soft); color: var(--danger); border-color: rgba(244, 63, 94, 0.35); }
+    .chip-info { background: var(--primary-soft); color: var(--primary); border-color: rgba(59, 130, 246, 0.35); }
+    .chip-muted { background: var(--surface); color: var(--muted); border-color: var(--border); }
+
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    .tabs-bar {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+      gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface);
+    }
+    .tab-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab-btn {
+      padding: 7px 12px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--card); color: var(--muted); font-size: 12px; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .tab-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    .toolbar {
+      padding: 10px 14px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    }
+    .toolbar-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .input-sm {
+      padding: 6px 10px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font-size: 12px; outline: none;
+    }
+    .input-sm:focus { border-color: var(--primary); }
+
+    .table-scroll { overflow-x: auto; max-height: 520px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th {
+      background: var(--surface); color: var(--muted); font-size: 10.5px; font-weight: 800;
+      text-transform: uppercase; letter-spacing: 0.4px; padding: 8px 10px;
+      border-bottom: 1px solid var(--border); text-align: left; position: sticky; top: 0; z-index: 2; white-space: nowrap;
+    }
+    td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tr:hover td { background: rgba(148, 163, 184, 0.05); }
+
+    /* 8D Step Dots */
+    .steps-8d { display: inline-flex; gap: 2px; align-items: center; }
+    .d-dot {
+      width: 17px; height: 17px; border-radius: 4px; font-size: 9px; font-weight: 800;
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 1px solid var(--border); background: var(--surface); color: var(--dim);
+    }
+    .d-dot.done { background: var(--success-soft); border-color: rgba(16, 185, 129, 0.4); color: var(--success); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(3, 7, 18, 0.72); backdrop-filter: blur(4px);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 2000;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      width: 100%; max-width: 780px; max-height: 92vh; overflow-y: auto; padding: 18px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
+    }
+    .modal-head {
+      display: flex; justify-content: space-between; align-items: center;
+      padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .modal-head h3 { margin: 0; font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .form-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 640px) { .form-grid, .form-grid-3 { grid-template-columns: 1fr; } }
+    .fg { display: flex; flex-direction: column; gap: 4px; }
+    .fg label { font-size: 10.5px; font-weight: 800; text-transform: uppercase; color: var(--muted); }
+    .fg input, .fg select, .fg textarea {
+      width: 100%; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font-size: 12.5px; font-family: inherit;
+    }
+    .d-card {
+      padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--surface); margin-top: 8px;
+    }
+    .d-card-title { font-size: 11px; font-weight: 800; text-transform: uppercase; color: var(--primary); margin-bottom: 6px; }
+    .action-item-row {
+      display: grid; grid-template-columns: 1.5fr 1fr 120px 95px auto; gap: 6px; align-items: center;
+      margin-top: 6px;
+    }
+    @media (max-width: 640px) { .action-item-row { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div class="top-left">
+      <button class="btn" onclick="KraemNav.back('calidad_control.html')"><i class="fas fa-arrow-left"></i> <span>Volver</span></button>
+      <div class="top-title">
+        <h1>
+          <i class="fas fa-bell" style="color:var(--warning)"></i>
+          <span>Alertas de Calidad, Desviaciones &amp; 8D (NCR)</span>
+          <span class="chip chip-info"><i class="fas fa-industry"></i> <span class="active-plant-name">Planta Monterrey</span></span>
+        </h1>
+        <p>Quality Alerts imprimibles para piso, concesiones con vigencia controlada y Acciones Correctivas 8D ligadas a Cuarentena WMS</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <a href="calidad_control.html" class="btn"><i class="fas fa-shield-check"></i> Control Calidad</a>
+      <a href="calidad_plan_control.html" class="btn"><i class="fas fa-ruler-combined"></i> Plan de Control</a>
+      <a href="calidad_ppms_tablero.html" class="btn"><i class="fas fa-chart-line"></i> PPMs &amp; Scrap</a>
+      <button class="btn" onclick="cargarTodo()" title="Actualizar"><i class="fas fa-rotate"></i></button>
+      <button class="btn" onclick="toggleTheme()" title="Tema"><i id="themeIcon" class="fas fa-moon"></i></button>
+    </div>
+  </header>
+
+  <div class="setup-banner" id="setupBanner">
+    <strong><i class="fas fa-triangle-exclamation"></i> Tablas pendientes en Supabase:</strong>
+    Las tablas <code>calidad_alertas</code>, <code>calidad_desviaciones</code> y <code>calidad_ncr_8d</code> aún no existen en la base de datos.
+    Ejecuta el archivo <code>calidad_fase3_alertas_8d.sql</code> en <strong>Supabase → SQL Editor</strong> para activar este módulo.
+  </div>
+
+  <!-- 4 KPIs -->
+  <section class="kpi-grid">
+    <div class="kpi-card">
+      <div>
+        <div class="kpi-lbl">Alertas Activas en Piso</div>
+        <div class="kpi-val num" id="kpiAlertasActivas">0</div>
+        <div class="kpi-sub" id="kpiAlertasSub">0 críticas</div>
+      </div>
+      <div class="kpi-ico" style="background:var(--danger-soft);color:var(--danger);"><i class="fas fa-triangle-exclamation"></i></div>
+    </div>
+    <div class="kpi-card">
+      <div>
+        <div class="kpi-lbl">8D / NCR Abiertas</div>
+        <div class="kpi-val num" id="kpi8dAbiertas">0</div>
+        <div class="kpi-sub" id="kpi8dSub">0 vencidas</div>
+      </div>
+      <div class="kpi-ico" style="background:var(--warning-soft);color:var(--warning);"><i class="fas fa-file-medical"></i></div>
+    </div>
+    <div class="kpi-card">
+      <div>
+        <div class="kpi-lbl">Desviaciones Vigentes</div>
+        <div class="kpi-val num" id="kpiDesvVigentes">0</div>
+        <div class="kpi-sub" id="kpiDesvSub">0 por autorizar</div>
+      </div>
+      <div class="kpi-ico" style="background:var(--primary-soft);color:var(--primary);"><i class="fas fa-stamp"></i></div>
+    </div>
+    <div class="kpi-card">
+      <div>
+        <div class="kpi-lbl">Tasa de Cierre 8D</div>
+        <div class="kpi-val num" id="kpiCierre8d">--%</div>
+        <div class="kpi-sub" id="kpiCierreSub">0 cerradas de 0</div>
+      </div>
+      <div class="kpi-ico" style="background:var(--success-soft);color:var(--success);"><i class="fas fa-check-double"></i></div>
+    </div>
+  </section>
+
+  <!-- Main Tabs Panel -->
+  <section class="panel">
+    <div class="tabs-bar">
+      <div class="tab-btns">
+        <button type="button" class="tab-btn active" id="tabBtn-alerta" onclick="switchTab('alerta')"><i class="fas fa-bullhorn"></i> 1. Alertas de Calidad</button>
+        <button type="button" class="tab-btn" id="tabBtn-8d" onclick="switchTab('8d')"><i class="fas fa-clipboard-list"></i> 2. Acciones Correctivas 8D / NCR</button>
+        <button type="button" class="tab-btn" id="tabBtn-desviacion" onclick="switchTab('desviacion')"><i class="fas fa-file-signature"></i> 3. Desviaciones &amp; Concesiones</button>
+      </div>
+    </div>
+
+    <!-- TAB 1: ALERTAS DE CALIDAD -->
+    <div class="tab-pane active" id="pane-alerta">
+      <div class="toolbar">
+        <div class="toolbar-filters">
+          <input type="text" id="qAlertSearch" class="input-sm" placeholder="Buscar folio, N/P, defecto, lote..." style="width:230px;" oninput="renderAlertasTable()">
+          <select id="qAlertStatus" class="input-sm" onchange="renderAlertasTable()">
+            <option value="">Todos los estatus</option>
+            <option value="ACTIVA" selected>Activas</option>
+            <option value="VENCIDA">Vencidas</option>
+            <option value="CERRADA">Cerradas</option>
+          </select>
+        </div>
+        <button type="button" class="btn btn-primary edit-only" onclick="openAlertaModal()"><i class="fas fa-plus"></i> Nueva Alerta de Calidad</button>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Folio</th>
+              <th>Severidad</th>
+              <th>N/P &amp; Cliente</th>
+              <th>Defecto &amp; Falla</th>
+              <th>Lote / Máq.</th>
+              <th>Vigencia</th>
+              <th>Estatus</th>
+              <th style="text-align:right;">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyAlertas"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB 2: 8D / NCR -->
+    <div class="tab-pane" id="pane-8d">
+      <div class="toolbar">
+        <div class="toolbar-filters">
+          <input type="text" id="q8dSearch" class="input-sm" placeholder="Buscar folio 8D, N/P, lote, defecto..." style="width:240px;" oninput="render8dTable()">
+          <select id="q8dStatus" class="input-sm" onchange="render8dTable()">
+            <option value="">Todos los estatus</option>
+            <option value="OPEN_ALL" selected>Todas Abiertas</option>
+            <option value="ABIERTA">ABIERTA</option>
+            <option value="CONTENCION">CONTENCIÓN</option>
+            <option value="ANALISIS">ANÁLISIS</option>
+            <option value="IMPLEMENTACION">IMPLEMENTACIÓN</option>
+            <option value="VERIFICACION">VERIFICACIÓN</option>
+            <option value="CERRADA">CERRADA</option>
+          </select>
+        </div>
+        <button type="button" class="btn btn-primary edit-only" onclick="open8dModal()"><i class="fas fa-plus"></i> Nuevo 8D / NCR</button>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Folio</th>
+              <th>Origen</th>
+              <th>N/P &amp; Lote</th>
+              <th>Defecto &amp; Cant.</th>
+              <th>Progreso D1–D8</th>
+              <th>Compromiso</th>
+              <th>Estatus</th>
+              <th style="text-align:right;">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="tbody8d"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB 3: DESVIACIONES / CONCESIONES -->
+    <div class="tab-pane" id="pane-desviacion">
+      <div class="toolbar">
+        <div class="toolbar-filters">
+          <input type="text" id="qDesvSearch" class="input-sm" placeholder="Buscar folio, N/P, motivo..." style="width:230px;" oninput="renderDesvTable()">
+          <select id="qDesvStatus" class="input-sm" onchange="renderDesvTable()">
+            <option value="">Todos los estatus</option>
+            <option value="PENDIENTE">Pendientes</option>
+            <option value="APROBADA">Aprobadas</option>
+            <option value="RECHAZADA">Rechazadas</option>
+            <option value="CERRADA">Cerradas</option>
+          </select>
+        </div>
+        <button type="button" class="btn btn-primary edit-only" onclick="openDesvModal()"><i class="fas fa-plus"></i> Nueva Desviación</button>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Folio</th>
+              <th>Tipo</th>
+              <th>N/P &amp; Lote / Cant.</th>
+              <th>Spec Original → Temporal</th>
+              <th>Vigencia</th>
+              <th>Estatus</th>
+              <th style="text-align:right;">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyDesv"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- DATALISTS COMPARTIDOS -->
+<datalist id="dlCalParts"></datalist>
+<datalist id="dlDefects"></datalist>
+
+<!-- MODAL ALERTA DE CALIDAD -->
+<div class="modal-backdrop" id="alertaModal" onclick="if(event.target===this) closeModal('alertaModal')">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3 id="alertaModalTitle"><i class="fas fa-bullhorn" style="color:var(--warning)"></i> Nueva Alerta de Calidad</h3>
+      <button type="button" class="btn btn-sm" onclick="closeModal('alertaModal')"><i class="fas fa-times"></i></button>
+    </div>
+    <form onsubmit="event.preventDefault(); saveAlerta();">
+      <div class="form-grid-3">
+        <div class="fg"><label>Folio</label><input id="alFolio" class="mono" readonly></div>
+        <div class="fg">
+          <label>Severidad</label>
+          <select id="alSeveridad"><option value="CRITICA">CRÍTICA (Paro / Cliente)</option><option value="ALTA" selected>ALTA</option><option value="MEDIA">MEDIA</option></select>
+        </div>
+        <div class="fg">
+          <label>Origen</label>
+          <select id="alOrigen"><option value="INTERNO">INTERNO</option><option value="CLIENTE">CLIENTE</option><option value="PROVEEDOR">PROVEEDOR</option><option value="AUDITORIA">AUDITORÍA</option></select>
+        </div>
+      </div>
+      <div class="form-grid-3" style="margin-top:8px;">
+        <div class="fg"><label>Número de Parte *</label><input id="alPart" list="dlCalParts" required oninput="autoFillPartMeta(this.value, 'alPartName', 'alCliente')"></div>
+        <div class="fg"><label>Descripción</label><input id="alPartName"></div>
+        <div class="fg"><label>Cliente</label><input id="alCliente"></div>
+      </div>
+      <div class="form-grid-3" style="margin-top:8px;">
+        <div class="fg"><label>Defecto *</label><input id="alDefecto" list="dlDefects" required></div>
+        <div class="fg"><label>Lote / Carro</label><input id="alLote" placeholder="Ej. 20261212"></div>
+        <div class="fg"><label>Máquina</label><input id="alMaq" placeholder="Ej. LS-01"></div>
+      </div>
+      <div class="fg" style="margin-top:8px;"><label>Descripción de la Falla *</label><textarea id="alDesc" rows="2" required></textarea></div>
+      <div class="form-grid" style="margin-top:8px;">
+        <div class="fg"><label>Criterio OK (Pieza Buena) *</label><textarea id="alOk" rows="2" required placeholder="Cómo debe verse / medir correctamente..."></textarea></div>
+        <div class="fg"><label>Criterio NOK (Rechazar) *</label><textarea id="alNok" rows="2" required placeholder="Condición por la cual segregar..."></textarea></div>
+      </div>
+      <div class="fg" style="margin-top:8px;"><label>Acción de Contención en Piso *</label><textarea id="alContencion" rows="2" required>Inspección 100% en estación y segregación de lotes sospechosos a Cuarentena CUA-01.</textarea></div>
+      <div class="form-grid-3" style="margin-top:8px;">
+        <div class="fg"><label>Fecha Inicio</label><input type="date" id="alInicio" required></div>
+        <div class="fg"><label>Vigencia Hasta</label><input type="date" id="alVigencia"></div>
+        <div class="fg">
+          <label>Estatus</label>
+          <select id="alEstatus"><option value="ACTIVA">ACTIVA</option><option value="VENCIDA">VENCIDA</option><option value="CERRADA">CERRADA</option></select>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button type="button" class="btn" onclick="closeModal('alertaModal')">Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="btnSaveAlerta"><i class="fas fa-save"></i> Guardar Alerta</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL 8D / NCR -->
+<div class="modal-backdrop" id="ncrModal" onclick="if(event.target===this) closeModal('ncrModal')">
+  <div class="modal-box" style="max-width:880px;">
+    <div class="modal-head">
+      <h3 id="ncrModalTitle"><i class="fas fa-file-medical" style="color:var(--primary)"></i> Reporte 8D / No Conformidad (NCR)</h3>
+      <button type="button" class="btn btn-sm" onclick="closeModal('ncrModal')"><i class="fas fa-times"></i></button>
+    </div>
+    <form onsubmit="event.preventDefault(); save8d();">
+      <div class="form-grid-3">
+        <div class="fg"><label>Folio 8D</label><input id="nFolio" class="mono" readonly></div>
+        <div class="fg">
+          <label>Origen</label>
+          <select id="nOrigen">
+            <option value="CUARENTENA_WMS">CUARENTENA WMS</option>
+            <option value="INTERNO">INTERNO</option>
+            <option value="CLIENTE">CLIENTE</option>
+            <option value="PROVEEDOR">PROVEEDOR</option>
+            <option value="AUDITORIA">AUDITORÍA</option>
+          </select>
+        </div>
+        <div class="fg">
+          <label>Severidad</label>
+          <select id="nSeveridad"><option value="CRITICA">CRÍTICA</option><option value="MAYOR" selected>MAYOR</option><option value="MENOR">MENOR</option></select>
+        </div>
+      </div>
+
+      <div class="form-grid-3" style="margin-top:8px;">
+        <div class="fg"><label>Número de Parte *</label><input id="nPart" list="dlCalParts" required oninput="autoFillPartMeta(this.value, 'nPartName', 'nCliente')"></div>
+        <div class="fg"><label>Descripción</label><input id="nPartName"></div>
+        <div class="fg"><label>Cliente</label><input id="nCliente"></div>
+      </div>
+
+      <div class="form-grid-3" style="margin-top:8px;">
+        <div class="fg"><label>Defecto *</label><input id="nDefecto" list="dlDefects" required></div>
+        <div class="fg"><label>Lote WMS</label><input id="nLote"></div>
+        <div class="fg"><label>Cantidad Afectada</label><input type="number" step="any" id="nQty" value="0"></div>
+      </div>
+
+      <div class="form-grid-3" style="margin-top:8px;">
+        <div class="fg"><label>Máquina</label><input id="nMaq"></div>
+        <div class="fg"><label>Fecha Compromiso</label><input type="date" id="nCompromiso"></div>
+        <div class="fg">
+          <label>Estatus 8D</label>
+          <select id="nEstatus">
+            <option value="ABIERTA">ABIERTA</option>
+            <option value="CONTENCION">CONTENCIÓN (D3)</option>
+            <option value="ANALISIS">ANÁLISIS CAUSA RAÍZ (D4)</option>
+            <option value="IMPLEMENTACION">IMPLEMENTACIÓN (D5–D6)</option>
+            <option value="VERIFICACION">VERIFICACIÓN (D7)</option>
+            <option value="CERRADA">CERRADA (D8)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="d-card"><div class="d-card-title">D1 · Equipo Multidisciplinario &amp; Líder</div><input id="nD1" class="input-sm" style="width:100%;" placeholder="Ej. Líder Calidad, Ing. Proceso, Supervisor Inyección, Almacén"></div>
+      <div class="d-card"><div class="d-card-title">D2 · Definición del Problema (5W2H) *</div><textarea id="nD2" class="input-sm" style="width:100%;" rows="2" required placeholder="Qué, dónde, cuándo, cuánto y cómo se detectó la no conformidad..."></textarea></div>
+      <div class="d-card"><div class="d-card-title">D3 · Acción de Contención Inmediata (Proteger Cliente / WMS)</div><textarea id="nD3" class="input-sm" style="width:100%;" rows="2" placeholder="Retención en CUA-01, sorteo 100%, verificación de inventario en tránsito..."></textarea></div>
+      <div class="d-card"><div class="d-card-title">D4 · Análisis de Causa Raíz (5 Porqués / Ishikawa)</div><textarea id="nD4" class="input-sm" style="width:100%;" rows="2" placeholder="Causa raíz de ocurrencia y causa raíz de no detección..."></textarea></div>
+      <div class="d-card">
+        <div class="d-card-title" style="display:flex;justify-content:space-between;align-items:center;">
+          <span>D5 · Plan de Acciones Correctivas</span>
+          <button type="button" class="btn btn-sm" onclick="add8dActionRow()"><i class="fas fa-plus"></i> Agregar Acción</button>
+        </div>
+        <textarea id="nD5" class="input-sm" style="width:100%;" rows="2" placeholder="Resumen de acciones correctivas permanentes..."></textarea>
+        <div id="nActionsList"></div>
+      </div>
+      <div class="form-grid" style="margin-top:8px;">
+        <div class="d-card" style="margin-top:0;"><div class="d-card-title">D6 · Implementación &amp; Validación</div><textarea id="nD6" class="input-sm" style="width:100%;" rows="2" placeholder="Evidencia de efectividad (lotes OK sin recurrencia)..."></textarea></div>
+        <div class="d-card" style="margin-top:0;"><div class="d-card-title">D7 · Prevención de Recurrencia (Plan Control / AMEF)</div><textarea id="nD7" class="input-sm" style="width:100%;" rows="2" placeholder="Actualización a Plan de Control, instrucciones ISO y réplica..."></textarea></div>
+      </div>
+      <div class="d-card"><div class="d-card-title">D8 · Cierre &amp; Reconocimiento del Equipo</div><textarea id="nD8" class="input-sm" style="width:100%;" rows="2" placeholder="Conclusión de cierre y firma de validación..."></textarea></div>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;flex-wrap:wrap;">
+        <button type="button" class="btn" onclick="closeModal('ncrModal')">Cancelar</button>
+        <button type="button" class="btn btn-success" id="btnClose8d" onclick="save8d(true)"><i class="fas fa-check-double"></i> Guardar y Cerrar 8D</button>
+        <button type="submit" class="btn btn-primary" id="btnSave8d"><i class="fas fa-save"></i> Guardar Avance 8D</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL DESVIACIÓN / CONCESIÓN -->
+<div class="modal-backdrop" id="desvModal" onclick="if(event.target===this) closeModal('desvModal')">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3 id="desvModalTitle"><i class="fas fa-file-signature" style="color:var(--primary)"></i> Solicitud de Desviación / Concesión</h3>
+      <button type="button" class="btn btn-sm" onclick="closeModal('desvModal')"><i class="fas fa-times"></i></button>
+    </div>
+    <form onsubmit="event.preventDefault(); saveDesv();">
+      <div class="form-grid-3">
+        <div class="fg"><label>Folio</label><input id="dFolio" class="mono" readonly></div>
+        <div class="fg">
+          <label>Tipo</label>
+          <select id="dTipo"><option value="INTERNA">INTERNA</option><option value="CLIENTE">CLIENTE</option><option value="PROVEEDOR">PROVEEDOR</option></select>
+        </div>
+        <div class="fg"><label>Fecha Vencimiento *</label><input type="date" id="dVencimiento" required></div>
+      </div>
+      <div class="form-grid-3" style="margin-top:8px;">
+        <div class="fg"><label>Número de Parte *</label><input id="dPart" list="dlCalParts" required oninput="autoFillPartMeta(this.value, 'dPartName', 'dCliente')"></div>
+        <div class="fg"><label>Descripción</label><input id="dPartName"></div>
+        <div class="fg"><label>Cliente</label><input id="dCliente"></div>
+      </div>
+      <div class="form-grid" style="margin-top:8px;">
+        <div class="fg"><label>Lote WMS (Opcional)</label><input id="dLote"></div>
+        <div class="fg"><label>Cantidad Límite Autorizada</label><input type="number" id="dCant" placeholder="Ej. 1000"></div>
+      </div>
+      <div class="fg" style="margin-top:8px;"><label>Motivo / Justificación Técnica *</label><textarea id="dMotivo" rows="2" required></textarea></div>
+      <div class="form-grid" style="margin-top:8px;">
+        <div class="fg"><label>Especificación Original *</label><textarea id="dSpecOrig" rows="2" required></textarea></div>
+        <div class="fg"><label>Especificación Temporal Autorizada *</label><textarea id="dSpecTemp" rows="2" required></textarea></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button type="button" class="btn" onclick="closeModal('desvModal')">Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="btnSaveDesv"><i class="fas fa-save"></i> Guardar Desviación</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  let partsList = [], defectsList = [];
+  let alertasRows = [], ncrRows = [], desvRows = [];
+  let editAlertaId = null, edit8dId = null, editDesvId = null;
+  let ncrActionsTmp = [];
+  let canEditCalidad = true;
+  let schemaMissing = false;
+
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const sameId = (a, b) => String(a ?? '') === String(b ?? '');
+  const todayStr = () => new Date().toISOString().slice(0, 10);
+
+  function isMissingSchemaError(err) {
+    if (!err) return false;
+    const msg = String(err.message || err.details || '').toLowerCase();
+    return err.code === '42P01' || err.code === 'PGRST205' || msg.includes('does not exist') || msg.includes('could not find the table');
+  }
+
+  function applyTheme() {
+    const theme = localStorage.getItem('theme') || 'dark';
+    document.documentElement.setAttribute('data-theme', theme);
+    const icon = document.getElementById('themeIcon');
+    if (icon) icon.className = theme === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
+  }
+
+  function toggleTheme() {
+    const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    localStorage.setItem('theme', cur);
+    applyTheme();
+  }
+
+  function syncPermissions() {
+    canEditCalidad = !(window.KraemAuth && typeof KraemAuth.canEdit === 'function') || KraemAuth.canEdit('calidad');
+    document.querySelectorAll('.edit-only').forEach(el => {
+      el.style.display = canEditCalidad ? '' : 'none';
+    });
+  }
+
+  function switchTab(tab) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+    document.getElementById('tabBtn-' + tab)?.classList.add('active');
+    document.getElementById('pane-' + tab)?.classList.add('active');
+  }
+
+  function closeModal(id) {
+    document.getElementById(id)?.classList.remove('open');
+  }
+
+  function findPartByInput(partVal) {
+    const up = String(partVal || '').trim().toUpperCase();
+    return partsList.find(p => String(p.part_number || '').toUpperCase() === up) || null;
+  }
+
+  function autoFillPartMeta(partVal, nameId, clientId) {
+    const p = findPartByInput(partVal);
+    if (!p) return;
+    if (nameId && !document.getElementById(nameId).value) document.getElementById(nameId).value = p.part_name || '';
+    if (clientId && !document.getElementById(clientId).value) document.getElementById(clientId).value = p.client || '';
+  }
+
+  function nextFolio(prefix, rows) {
+    const year = new Date().getFullYear();
+    const pat = new RegExp(`^${prefix}-${year}-(\\d+)$`);
+    let maxNum = 0;
+    (rows || []).forEach(r => {
+      const m = String(r.folio || '').match(pat);
+      if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+    });
+    return `${prefix}-${year}-${String(maxNum + 1).padStart(3, '0')}`;
+  }
+
+  async function cargarTodo() {
+    if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+      await window.KraemPlant.loadFromSupabase();
+    }
+
+    const [partsData, defRes] = await Promise.all([
+      window.fetchAllRows('parts', {
+        select: 'id, part_number, part_name, client, obsolete, is_archived_duplicate',
+        filter: q => q.eq('obsolete', false).eq('is_archived_duplicate', false),
+        orderBy: 'part_number'
+      }),
+      client.from('defects').select('Defect_name, activo').order('Defect_name')
+    ]);
+    partsList = Array.isArray(partsData) ? partsData : [];
+    defectsList = (defRes.data || []).filter(d => d.activo !== false && d.Defect_name);
+
+    document.getElementById('dlCalParts').innerHTML = partsList.map(p => `<option value="${esc(p.part_number)}">${esc(p.part_name || '')}</option>`).join('');
+    document.getElementById('dlDefects').innerHTML = defectsList.map(d => `<option value="${esc(d.Defect_name)}"></option>`).join('');
+
+    schemaMissing = false;
+    const [rAl, r8d, rDesv] = await Promise.all([
+      client.from('calidad_alertas').select('*').order('created_at', { ascending: false }).limit(300),
+      client.from('calidad_ncr_8d').select('*').order('created_at', { ascending: false }).limit(300),
+      client.from('calidad_desviaciones').select('*').order('created_at', { ascending: false }).limit(300)
+    ]);
+
+    if (isMissingSchemaError(rAl.error) || isMissingSchemaError(r8d.error) || isMissingSchemaError(rDesv.error)) {
+      schemaMissing = true;
+      alertasRows = []; ncrRows = []; desvRows = [];
+    } else {
+      alertasRows = rAl.data || [];
+      ncrRows = r8d.data || [];
+      desvRows = rDesv.data || [];
+    }
+
+    document.getElementById('setupBanner').style.display = schemaMissing ? 'block' : 'none';
+    renderKpis();
+    renderAlertasTable();
+    render8dTable();
+    renderDesvTable();
+  }
+
+  function renderKpis() {
+    const today = todayStr();
+    const alAct = alertasRows.filter(a => a.estatus === 'ACTIVA');
+    const alCrit = alAct.filter(a => a.severidad === 'CRITICA').length;
+    document.getElementById('kpiAlertasActivas').textContent = alAct.length;
+    document.getElementById('kpiAlertasSub').textContent = `${alCrit} críticas en piso`;
+
+    const open8d = ncrRows.filter(n => n.estatus !== 'CERRADA');
+    const overdue8d = open8d.filter(n => n.fecha_compromiso && n.fecha_compromiso < today).length;
+    document.getElementById('kpi8dAbiertas').textContent = open8d.length;
+    document.getElementById('kpi8dSub').textContent = `${overdue8d} vencidas`;
+
+    const vigDesv = desvRows.filter(d => d.estatus === 'APROBADA' && (!d.fecha_vencimiento || d.fecha_vencimiento >= today));
+    const pendDesv = desvRows.filter(d => d.estatus === 'PENDIENTE').length;
+    document.getElementById('kpiDesvVigentes').textContent = vigDesv.length;
+    document.getElementById('kpiDesvSub').textContent = `${pendDesv} pendientes de aprobar`;
+
+    const closedCnt = ncrRows.filter(n => n.estatus === 'CERRADA').length;
+    const rate = ncrRows.length ? ((closedCnt / ncrRows.length) * 100).toFixed(1) : null;
+    document.getElementById('kpiCierre8d').textContent = rate !== null ? `${rate}%` : '--%';
+    document.getElementById('kpiCierreSub').textContent = `${closedCnt} cerradas de ${ncrRows.length}`;
+  }
+
+  // ==================== TAB 1: ALERTAS ====================
+  function renderAlertasTable() {
+    const q = (document.getElementById('qAlertSearch').value || '').trim().toLowerCase();
+    const st = document.getElementById('qAlertStatus').value;
+    const rows = alertasRows.filter(r => {
+      if (st && r.estatus !== st) return false;
+      if (!q) return true;
+      return `${r.folio} ${r.part_number} ${r.cliente || ''} ${r.defecto} ${r.lot_number || ''}`.toLowerCase().includes(q);
+    });
+    const tb = document.getElementById('tbodyAlertas');
+    if (!rows.length) {
+      tb.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--muted);">Sin alertas de calidad registradas en este filtro.</td></tr>';
+      return;
+    }
+    tb.innerHTML = rows.map(r => {
+      const sevCls = r.severidad === 'CRITICA' ? 'chip-bad' : (r.severidad === 'ALTA' ? 'chip-warn' : 'chip-info');
+      const stCls = r.estatus === 'ACTIVA' ? 'chip-warn' : (r.estatus === 'CERRADA' ? 'chip-ok' : 'chip-bad');
+      return `<tr>
+        <td class="mono"><strong>${esc(r.folio)}</strong></td>
+        <td><span class="chip ${sevCls}">${esc(r.severidad)}</span></td>
+        <td><div class="mono"><strong>${esc(r.part_number)}</strong></div><div style="font-size:11px;color:var(--muted);">${esc(r.cliente || r.part_name || '-')}</div></td>
+        <td><strong>${esc(r.defecto)}</strong><div style="font-size:11px;color:var(--muted);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(r.descripcion_falla)}</div></td>
+        <td class="mono">${esc(r.lot_number || '-')}<div style="font-size:10.5px;color:var(--dim);">${esc(r.maquina || '-')}</div></td>
+        <td class="num">${esc(r.fecha_vigencia || 'Indefinida')}</td>
+        <td><span class="chip ${stCls}">${esc(r.estatus)}</span></td>
+        <td style="text-align:right;white-space:nowrap;">
+          <button type="button" class="btn btn-sm" onclick="pdfAlerta(${r.id})" title="Imprimir Poster Alerta"><i class="fas fa-file-pdf" style="color:var(--danger)"></i> PDF Piso</button>
+          ${canEditCalidad ? `
+            <button type="button" class="btn btn-sm" onclick="openAlertaModal(${r.id})"><i class="fas fa-pen"></i></button>
+            <button type="button" class="btn btn-sm btn-warn" onclick="escalarAlertaA8d(${r.id})" title="Escalar a 8D"><i class="fas fa-arrow-up-right-from-square"></i> 8D</button>
+            ${r.estatus === 'ACTIVA' ? `<button type="button" class="btn btn-sm btn-success" onclick="cerrarAlerta(${r.id})"><i class="fas fa-check"></i></button>` : ''}
+          ` : ''}
+        </td>
+      </tr>`;
+    }).join('');
+  }
+
+  function openAlertaModal(id = null, prefill = null) {
+    if (!canEditCalidad) return;
+    if (schemaMissing) return alert('Primero ejecuta calidad_fase3_alertas_8d.sql en Supabase.');
+    editAlertaId = id;
+    const r = id ? alertasRows.find(x => sameId(x.id, id)) : null;
+    document.getElementById('alertaModalTitle').innerHTML = r
+      ? `<i class="fas fa-pen" style="color:var(--warning)"></i> Editar Alerta ${esc(r.folio)}`
+      : '<i class="fas fa-bullhorn" style="color:var(--warning)"></i> Nueva Alerta de Calidad';
+
+    document.getElementById('alFolio').value = r ? r.folio : nextFolio('QA', alertasRows);
+    document.getElementById('alSeveridad').value = r ? r.severidad : 'ALTA';
+    document.getElementById('alOrigen').value = r ? r.origen : 'INTERNO';
+    document.getElementById('alPart').value = r ? r.part_number : (prefill?.part_number || '');
+    document.getElementById('alPartName').value = r ? (r.part_name || '') : '';
+    document.getElementById('alCliente').value = r ? (r.cliente || '') : '';
+    if (!r && prefill?.part_number) autoFillPartMeta(prefill.part_number, 'alPartName', 'alCliente');
+    document.getElementById('alDefecto').value = r ? r.defecto : (prefill?.defect || '');
+    document.getElementById('alLote').value = r ? (r.lot_number || '') : (prefill?.lot || '');
+    document.getElementById('alMaq').value = r ? (r.maquina || '') : '';
+    document.getElementById('alDesc').value = r ? r.descripcion_falla : '';
+    document.getElementById('alOk').value = r ? r.criterio_ok : '';
+    document.getElementById('alNok').value = r ? r.criterio_nok : '';
+    document.getElementById('alContencion').value = r ? r.accion_contencion : 'Inspección 100% en estación y segregación de lotes sospechosos a Cuarentena CUA-01.';
+    document.getElementById('alInicio').value = r ? r.fecha_inicio : todayStr();
+    document.getElementById('alVigencia').value = r ? (r.fecha_vigencia || '') : '';
+    document.getElementById('alEstatus').value = r ? r.estatus : 'ACTIVA';
+    document.getElementById('alertaModal').classList.add('open');
+  }
+
+  async function saveAlerta() {
+    const partNum = document.getElementById('alPart').value.trim();
+    const partMeta = findPartByInput(partNum);
+    const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
+    const payload = {
+      folio: document.getElementById('alFolio').value.trim(),
+      planta_id: activePlantId,
+      part_id: partMeta?.id || null,
+      part_number: partMeta?.part_number || partNum,
+      part_name: document.getElementById('alPartName').value.trim() || partMeta?.part_name || null,
+      cliente: document.getElementById('alCliente').value.trim() || partMeta?.client || null,
+      lot_number: document.getElementById('alLote').value.trim() || null,
+      maquina: document.getElementById('alMaq').value.trim() || null,
+      defecto: document.getElementById('alDefecto').value.trim(),
+      severidad: document.getElementById('alSeveridad').value,
+      origen: document.getElementById('alOrigen').value,
+      descripcion_falla: document.getElementById('alDesc').value.trim(),
+      criterio_ok: document.getElementById('alOk').value.trim(),
+      criterio_nok: document.getElementById('alNok').value.trim(),
+      accion_contencion: document.getElementById('alContencion').value.trim(),
+      fecha_inicio: document.getElementById('alInicio').value || todayStr(),
+      fecha_vigencia: document.getElementById('alVigencia').value || null,
+      estatus: document.getElementById('alEstatus').value,
+      updated_at: new Date().toISOString()
+    };
+
+    const btn = document.getElementById('btnSaveAlerta');
+    btn.disabled = true;
+    try {
+      let err;
+      if (editAlertaId) {
+        ({ error: err } = await client.from('calidad_alertas').update(payload).eq('id', editAlertaId));
+      } else {
+        payload.emitida_por = window.KraemAuth?.user?.email || 'Calidad';
+        payload.created_by = window.KraemAuth?.user?.id || null;
+        ({ error: err } = await client.from('calidad_alertas').insert([payload]));
+      }
+      if (err) throw err;
+      closeModal('alertaModal');
+      await cargarTodo();
+    } catch (e) {
+      alert('Error guardando Alerta: ' + (e.message || e));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function cerrarAlerta(id) {
+    if (!canEditCalidad || !confirm('¿Marcar esta Alerta de Calidad como CERRADA?')) return;
+    const { error } = await client.from('calidad_alertas').update({ estatus: 'CERRADA', updated_at: new Date().toISOString() }).eq('id', id);
+    if (error) return alert(error.message);
+    await cargarTodo();
+  }
+
+  function escalarAlertaA8d(id) {
+    const r = alertasRows.find(x => sameId(x.id, id));
+    if (!r) return;
+    switchTab('8d');
+    open8dModal(null, {
+      origen: r.origen === 'CLIENTE' ? 'CLIENTE' : 'INTERNO',
+      severidad: r.severidad === 'CRITICA' ? 'CRITICA' : 'MAYOR',
+      part_number: r.part_number,
+      part_name: r.part_name,
+      cliente: r.cliente,
+      lot: r.lot_number,
+      maq: r.maquina,
+      defect: r.defecto,
+      d2: `[Escalado desde Alerta ${r.folio}] ${r.descripcion_falla}`,
+      d3: r.accion_contencion
+    });
+  }
+
+  function pdfAlerta(id) {
+    const r = alertasRows.find(x => sameId(x.id, id));
+    if (!r || !window.jspdf?.jsPDF) return;
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+
+    doc.setFillColor(r.severidad === 'CRITICA' ? 220 : 217, r.severidad === 'CRITICA' ? 38 : 119, r.severidad === 'CRITICA' ? 38 : 6);
+    doc.rect(12, 12, 192, 20, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(16);
+    doc.setFont(undefined, 'bold');
+    doc.text(`ALERTA DE CALIDAD · ${r.folio} (${r.severidad})`, 18, 24);
+
+    doc.setTextColor(15, 23, 42);
+    doc.autoTable({
+      startY: 36,
+      body: [
+        ['Número de Parte', `${r.part_number} — ${r.part_name || ''}`, 'Cliente', r.cliente || 'N/A'],
+        ['Defecto Detectado', r.defecto, 'Lote / Máquina', `${r.lot_number || '-'} / ${r.maquina || '-'}`],
+        ['Fecha Inicio', r.fecha_inicio, 'Vigencia Hasta', r.fecha_vigencia || 'Hasta nuevo aviso']
+      ],
+      theme: 'grid',
+      styles: { fontSize: 9.5, cellPadding: 3 },
+      columnStyles: { 0: { fontStyle: 'bold', fillColor: [241, 245, 249], cellWidth: 36 }, 2: { fontStyle: 'bold', fillColor: [241, 245, 249], cellWidth: 34 } }
+    });
+
+    const y1 = doc.lastAutoTable.finalY + 6;
+    doc.autoTable({
+      startY: y1,
+      head: [['DESCRIPCIÓN DE LA FALLA DETECTADA']],
+      body: [[r.descripcion_falla]],
+      headStyles: { fillColor: [15, 23, 42] },
+      styles: { fontSize: 10, cellPadding: 4 }
+    });
+
+    const y2 = doc.lastAutoTable.finalY + 6;
+    doc.autoTable({
+      startY: y2,
+      head: [['✅ CRITERIO OK (ACEPTAR)', '❌ CRITERIO NOK (RECHAZAR / SEGREGAR)']],
+      body: [[r.criterio_ok, r.criterio_nok]],
+      headStyles: { fillColor: [37, 99, 235] },
+      styles: { fontSize: 10, cellPadding: 5, minCellHeight: 35 }
+    });
+
+    const y3 = doc.lastAutoTable.finalY + 6;
+    doc.autoTable({
+      startY: y3,
+      head: [['ACCIÓN INMEDIATA DE CONTENCIÓN EN ESTACIÓN']],
+      body: [[r.accion_contencion]],
+      headStyles: { fillColor: [220, 38, 38] },
+      styles: { fontSize: 10, cellPadding: 4 }
+    });
+
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Emitida por: ${r.emitida_por || 'Calidad'}  |  KRAEM by GO·ON — Sistema de Gestión de Calidad`, 14, 265);
+    doc.save(`Alerta_Calidad_${r.folio}.pdf`);
+  }
+
+  // ==================== TAB 2: 8D / NCR ====================
+  function render8dProgress(r) {
+    const flags = [
+      !!(r.d1_equipo || '').trim(),
+      !!(r.d2_problema || '').trim(),
+      !!(r.d3_contencion || '').trim(),
+      !!(r.d4_causa_raiz || '').trim(),
+      !!((r.d5_acciones_correctivas || '').trim() || (Array.isArray(r.acciones_json) && r.acciones_json.length)),
+      !!(r.d6_implementacion || '').trim(),
+      !!(r.d7_prevencion || '').trim(),
+      r.estatus === 'CERRADA' || !!(r.d8_cierre || '').trim()
+    ];
+    return `<div class="steps-8d">${flags.map((ok, i) => `<span class="d-dot ${ok ? 'done' : ''}">D${i + 1}</span>`).join('')}</div>`;
+  }
+
+  function render8dTable() {
+    const q = (document.getElementById('q8dSearch').value || '').trim().toLowerCase();
+    const st = document.getElementById('q8dStatus').value;
+    const today = todayStr();
+    const rows = ncrRows.filter(r => {
+      if (st === 'OPEN_ALL' && r.estatus === 'CERRADA') return false;
+      if (st && st !== 'OPEN_ALL' && r.estatus !== st) return false;
+      if (!q) return true;
+      return `${r.folio} ${r.part_number} ${r.lot_number || ''} ${r.defecto} ${r.cliente || ''}`.toLowerCase().includes(q);
+    });
+    const tb = document.getElementById('tbody8d');
+    if (!rows.length) {
+      tb.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--muted);">Sin reportes 8D / NCR en este filtro.</td></tr>';
+      return;
+    }
+    tb.innerHTML = rows.map(r => {
+      const overdue = r.estatus !== 'CERRADA' && r.fecha_compromiso && r.fecha_compromiso < today;
+      const stCls = r.estatus === 'CERRADA' ? 'chip-ok' : (r.severidad === 'CRITICA' ? 'chip-bad' : 'chip-warn');
+      return `<tr>
+        <td class="mono"><strong>${esc(r.folio)}</strong></td>
+        <td><span class="chip chip-info">${esc(r.origen)}</span></td>
+        <td><div class="mono"><strong>${esc(r.part_number)}</strong></div><div style="font-size:11px;color:var(--muted);">Lote: ${esc(r.lot_number || '-')} · ${esc(r.cliente || '-')}</div></td>
+        <td><strong>${esc(r.defecto)}</strong><div class="num" style="font-size:11px;color:var(--muted);">${Number(r.cantidad_afectada || 0).toLocaleString('es-MX')} pzas</div></td>
+        <td>${render8dProgress(r)}</td>
+        <td class="num" style="color:${overdue ? 'var(--danger)' : 'inherit'};font-weight:${overdue ? '800' : '400'};">${esc(r.fecha_compromiso || '-')}${overdue ? ' ⚠️' : ''}</td>
+        <td><span class="chip ${stCls}">${esc(r.estatus)}</span></td>
+        <td style="text-align:right;white-space:nowrap;">
+          <button type="button" class="btn btn-sm" onclick="pdf8d(${r.id})" title="PDF Oficial 8D"><i class="fas fa-file-pdf" style="color:var(--danger)"></i> PDF 8D</button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="open8dModal(${r.id})"><i class="fas fa-folder-open"></i> Abrir 8D</button>
+        </td>
+      </tr>`;
+    }).join('');
+  }
+
+  function render8dActionsList() {
+    const box = document.getElementById('nActionsList');
+    if (!ncrActionsTmp.length) {
+      box.innerHTML = '<div style="font-size:11px;color:var(--dim);margin-top:6px;">Sin tareas individuales agregadas aún.</div>';
+      return;
+    }
+    box.innerHTML = ncrActionsTmp.map((a, idx) => `
+      <div class="action-item-row">
+        <input class="input-sm" placeholder="Acción..." value="${esc(a.accion)}" oninput="ncrActionsTmp[${idx}].accion=this.value">
+        <input class="input-sm" placeholder="Responsable..." value="${esc(a.responsable)}" oninput="ncrActionsTmp[${idx}].responsable=this.value">
+        <input type="date" class="input-sm" value="${esc(a.fecha || '')}" oninput="ncrActionsTmp[${idx}].fecha=this.value">
+        <select class="input-sm" onchange="ncrActionsTmp[${idx}].estatus=this.value">
+          <option value="PENDIENTE" ${a.estatus === 'PENDIENTE' ? 'selected' : ''}>PENDIENTE</option>
+          <option value="COMPLETADA" ${a.estatus === 'COMPLETADA' ? 'selected' : ''}>COMPLETADA</option>
+        </select>
+        <button type="button" class="btn btn-sm btn-danger-soft" onclick="ncrActionsTmp.splice(${idx},1);render8dActionsList();"><i class="fas fa-times"></i></button>
+      </div>
+    `).join('');
+  }
+
+  function add8dActionRow() {
+    ncrActionsTmp.push({ accion: '', responsable: '', fecha: todayStr(), estatus: 'PENDIENTE' });
+    render8dActionsList();
+  }
+
+  function open8dModal(id = null, prefill = null) {
+    if (schemaMissing) return alert('Primero ejecuta calidad_fase3_alertas_8d.sql en Supabase.');
+    edit8dId = id;
+    const r = id ? ncrRows.find(x => sameId(x.id, id)) : null;
+    document.getElementById('ncrModalTitle').innerHTML = r
+      ? `<i class="fas fa-file-medical" style="color:var(--primary)"></i> 8D / NCR · ${esc(r.folio)}`
+      : '<i class="fas fa-file-medical" style="color:var(--primary)"></i> Nuevo Reporte 8D / NCR';
+
+    document.getElementById('nFolio').value = r ? r.folio : nextFolio('8D', ncrRows);
+    document.getElementById('nOrigen').value = r ? r.origen : (prefill?.origen || 'CUARENTENA_WMS');
+    document.getElementById('nSeveridad').value = r ? r.severidad : (prefill?.severidad || 'MAYOR');
+    document.getElementById('nPart').value = r ? r.part_number : (prefill?.part_number || '');
+    document.getElementById('nPartName').value = r ? (r.part_name || '') : (prefill?.part_name || '');
+    document.getElementById('nCliente').value = r ? (r.cliente || '') : (prefill?.cliente || '');
+    if (!r && prefill?.part_number) autoFillPartMeta(prefill.part_number, 'nPartName', 'nCliente');
+    document.getElementById('nDefecto').value = r ? r.defecto : (prefill?.defect || '');
+    document.getElementById('nLote').value = r ? (r.lot_number || '') : (prefill?.lot || '');
+    document.getElementById('nQty').value = r ? (r.cantidad_afectada ?? 0) : (prefill?.qty || 0);
+    document.getElementById('nMaq').value = r ? (r.maquina || '') : (prefill?.maq || '');
+    const defDate = new Date(); defDate.setDate(defDate.getDate() + 14);
+    document.getElementById('nCompromiso').value = r ? (r.fecha_compromiso || '') : defDate.toISOString().slice(0, 10);
+    document.getElementById('nEstatus').value = r ? r.estatus : 'ABIERTA';
+
+    document.getElementById('nD1').value = r ? (r.d1_equipo || '') : '';
+    document.getElementById('nD2').value = r ? r.d2_problema : (prefill?.d2 || (prefill?.lot ? `Lote ${prefill.lot} retenido en Cuarentena WMS por ${prefill.defect || 'desviación de calidad'}.` : ''));
+    document.getElementById('nD3').value = r ? (r.d3_contencion || '') : (prefill?.d3 || (prefill?.lot ? `Material segregado en CUA-01 (${prefill.qty || 0} pzas).` : ''));
+    document.getElementById('nD4').value = r ? (r.d4_causa_raiz || '') : '';
+    document.getElementById('nD5').value = r ? (r.d5_acciones_correctivas || '') : '';
+    document.getElementById('nD6').value = r ? (r.d6_implementacion || '') : '';
+    document.getElementById('nD7').value = r ? (r.d7_prevencion || '') : '';
+    document.getElementById('nD8').value = r ? (r.d8_cierre || '') : '';
+
+    ncrActionsTmp = Array.isArray(r?.acciones_json) ? JSON.parse(JSON.stringify(r.acciones_json)) : [];
+    render8dActionsList();
+
+    document.getElementById('btnSave8d').style.display = canEditCalidad ? '' : 'none';
+    document.getElementById('btnClose8d').style.display = canEditCalidad ? '' : 'none';
+    document.getElementById('ncrModal').classList.add('open');
+  }
+
+  async function save8d(closeNow = false) {
+    if (!canEditCalidad) return;
+    const partNum = document.getElementById('nPart').value.trim();
+    const partMeta = findPartByInput(partNum);
+    const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
+    const estatus = closeNow ? 'CERRADA' : document.getElementById('nEstatus').value;
+
+    if (closeNow && (!document.getElementById('nD4').value.trim() || !document.getElementById('nD5').value.trim())) {
+      return alert('Para cerrar un 8D es obligatorio capturar D4 (Causa Raíz) y D5 (Acciones Correctivas).');
+    }
+
+    const payload = {
+      folio: document.getElementById('nFolio').value.trim(),
+      planta_id: activePlantId,
+      origen: document.getElementById('nOrigen').value,
+      severidad: document.getElementById('nSeveridad').value,
+      part_id: partMeta?.id || null,
+      part_number: partMeta?.part_number || partNum,
+      part_name: document.getElementById('nPartName').value.trim() || partMeta?.part_name || null,
+      cliente: document.getElementById('nCliente').value.trim() || partMeta?.client || null,
+      lot_number: document.getElementById('nLote').value.trim() || null,
+      maquina: document.getElementById('nMaq').value.trim() || null,
+      defecto: document.getElementById('nDefecto').value.trim(),
+      cantidad_afectada: Number(document.getElementById('nQty').value || 0),
+      estatus,
+      fecha_compromiso: document.getElementById('nCompromiso').value || null,
+      d1_equipo: document.getElementById('nD1').value.trim() || null,
+      d2_problema: document.getElementById('nD2').value.trim(),
+      d3_contencion: document.getElementById('nD3').value.trim() || null,
+      d4_causa_raiz: document.getElementById('nD4').value.trim() || null,
+      d5_acciones_correctivas: document.getElementById('nD5').value.trim() || null,
+      d6_implementacion: document.getElementById('nD6').value.trim() || null,
+      d7_prevencion: document.getElementById('nD7').value.trim() || null,
+      d8_cierre: document.getElementById('nD8').value.trim() || null,
+      acciones_json: ncrActionsTmp.filter(a => (a.accion || '').trim()),
+      updated_at: new Date().toISOString()
+    };
+
+    if (estatus === 'CERRADA') {
+      payload.cerrada_por = window.KraemAuth?.user?.email || 'Calidad';
+      payload.cerrada_at = new Date().toISOString();
+    }
+
+    const btn = document.getElementById('btnSave8d');
+    btn.disabled = true;
+    try {
+      let err;
+      if (edit8dId) {
+        ({ error: err } = await client.from('calidad_ncr_8d').update(payload).eq('id', edit8dId));
+      } else {
+        payload.lider_email = window.KraemAuth?.user?.email || null;
+        payload.created_by = window.KraemAuth?.user?.id || null;
+        ({ error: err } = await client.from('calidad_ncr_8d').insert([payload]));
+      }
+      if (err) throw err;
+      closeModal('ncrModal');
+      await cargarTodo();
+    } catch (e) {
+      alert('Error guardando 8D: ' + (e.message || e));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function pdf8d(id) {
+    const r = ncrRows.find(x => sameId(x.id, id));
+    if (!r || !window.jspdf?.jsPDF) return;
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+
+    doc.setFontSize(13);
+    doc.setFont(undefined, 'bold');
+    doc.text(`KRAEM by GO·ON — REPORTE DE ACCIÓN CORRECTIVA 8D (${r.folio})`, 14, 14);
+    doc.setFontSize(9);
+    doc.setFont(undefined, 'normal');
+    doc.text(`Origen: ${r.origen}  |  Severidad: ${r.severidad}  |  Estatus: ${r.estatus}  |  Compromiso: ${r.fecha_compromiso || '-'}`, 14, 20);
+
+    doc.autoTable({
+      startY: 24,
+      body: [
+        ['Número de Parte', `${r.part_number} — ${r.part_name || ''}`, 'Cliente', r.cliente || 'N/A'],
+        ['Defecto', r.defecto, 'Lote / Cant.', `${r.lot_number || '-'} (${r.cantidad_afectada || 0} pzas)`]
+      ],
+      theme: 'grid',
+      styles: { fontSize: 8.5, cellPadding: 2.5 },
+      columnStyles: { 0: { fontStyle: 'bold', fillColor: [241, 245, 249], cellWidth: 32 }, 2: { fontStyle: 'bold', fillColor: [241, 245, 249], cellWidth: 28 } }
+    });
+
+    doc.autoTable({
+      startY: doc.lastAutoTable.finalY + 4,
+      head: [['Disciplina', 'Contenido / Evidencia']],
+      body: [
+        ['D1 · Equipo', r.d1_equipo || '-'],
+        ['D2 · Problema', r.d2_problema || '-'],
+        ['D3 · Contención', r.d3_contencion || '-'],
+        ['D4 · Causa Raíz', r.d4_causa_raiz || '-'],
+        ['D5 · Acciones Correctivas', r.d5_acciones_correctivas || '-'],
+        ['D6 · Implementación', r.d6_implementacion || '-'],
+        ['D7 · Prevención', r.d7_prevencion || '-'],
+        ['D8 · Cierre', r.d8_cierre || (r.cerrada_por ? `Cerrada por ${r.cerrada_por}` : '-')]
+      ],
+      styles: { fontSize: 8.5, cellPadding: 2.5 },
+      headStyles: { fillColor: [15, 23, 42] },
+      columnStyles: { 0: { fontStyle: 'bold', cellWidth: 42 } }
+    });
+
+    if (Array.isArray(r.acciones_json) && r.acciones_json.length) {
+      doc.autoTable({
+        startY: doc.lastAutoTable.finalY + 4,
+        head: [['Plan de Acción', 'Responsable', 'Fecha', 'Estatus']],
+        body: r.acciones_json.map(a => [a.accion || '', a.responsable || '', a.fecha || '', a.estatus || 'PENDIENTE']),
+        styles: { fontSize: 8, cellPadding: 2 },
+        headStyles: { fillColor: [37, 99, 235] }
+      });
+    }
+
+    doc.save(`Reporte_8D_${r.folio}.pdf`);
+  }
+
+  // ==================== TAB 3: DESVIACIONES ====================
+  function renderDesvTable() {
+    const q = (document.getElementById('qDesvSearch').value || '').trim().toLowerCase();
+    const st = document.getElementById('qDesvStatus').value;
+    const today = todayStr();
+    const rows = desvRows.filter(r => {
+      if (st && r.estatus !== st) return false;
+      if (!q) return true;
+      return `${r.folio} ${r.part_number} ${r.motivo} ${r.cliente || ''}`.toLowerCase().includes(q);
+    });
+    const tb = document.getElementById('tbodyDesv');
+    if (!rows.length) {
+      tb.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--muted);">Sin desviaciones registradas en este filtro.</td></tr>';
+      return;
+    }
+    tb.innerHTML = rows.map(r => {
+      const expired = r.estatus === 'APROBADA' && r.fecha_vencimiento && r.fecha_vencimiento < today;
+      const stCls = r.estatus === 'APROBADA' ? (expired ? 'chip-bad' : 'chip-ok') : (r.estatus === 'RECHAZADA' ? 'chip-bad' : (r.estatus === 'PENDIENTE' ? 'chip-warn' : 'chip-muted'));
+      return `<tr>
+        <td class="mono"><strong>${esc(r.folio)}</strong></td>
+        <td><span class="chip chip-info">${esc(r.tipo)}</span></td>
+        <td><div class="mono"><strong>${esc(r.part_number)}</strong></div><div style="font-size:11px;color:var(--muted);">Lote: ${esc(r.lot_number || 'Todos')} · Lim: ${r.cantidad_limite || 'N/A'}</div></td>
+        <td style="font-size:11px;max-width:260px;"><div><strong>Orig:</strong> ${esc(r.especificacion_original)}</div><div style="color:var(--warning);"><strong>Temp:</strong> ${esc(r.especificacion_temporal)}</div></td>
+        <td class="num">${esc(r.fecha_vencimiento)}${expired ? ' <span class="chip chip-bad">VENCIDA</span>' : ''}</td>
+        <td><span class="chip ${stCls}">${esc(r.estatus)}</span></td>
+        <td style="text-align:right;white-space:nowrap;">
+          <button type="button" class="btn btn-sm" onclick="pdfDesv(${r.id})"><i class="fas fa-file-pdf" style="color:var(--danger)"></i></button>
+          ${canEditCalidad ? `
+            ${r.estatus === 'PENDIENTE' ? `
+              <button type="button" class="btn btn-sm btn-success" onclick="dictaminarDesv(${r.id}, 'APROBADA')"><i class="fas fa-check"></i> Aprobar</button>
+              <button type="button" class="btn btn-sm btn-danger" onclick="dictaminarDesv(${r.id}, 'RECHAZADA')"><i class="fas fa-times"></i></button>
+            ` : ''}
+            <button type="button" class="btn btn-sm" onclick="openDesvModal(${r.id})"><i class="fas fa-pen"></i></button>
+          ` : ''}
+        </td>
+      </tr>`;
+    }).join('');
+  }
+
+  function openDesvModal(id = null) {
+    if (!canEditCalidad) return;
+    if (schemaMissing) return alert('Primero ejecuta calidad_fase3_alertas_8d.sql en Supabase.');
+    editDesvId = id;
+    const r = id ? desvRows.find(x => sameId(x.id, id)) : null;
+    document.getElementById('dFolio').value = r ? r.folio : nextFolio('DESV', desvRows);
+    document.getElementById('dTipo').value = r ? r.tipo : 'INTERNA';
+    const defVen = new Date(); defVen.setDate(defVen.getDate() + 15);
+    document.getElementById('dVencimiento').value = r ? r.fecha_vencimiento : defVen.toISOString().slice(0, 10);
+    document.getElementById('dPart').value = r ? r.part_number : '';
+    document.getElementById('dPartName').value = r ? (r.part_name || '') : '';
+    document.getElementById('dCliente').value = r ? (r.cliente || '') : '';
+    document.getElementById('dLote').value = r ? (r.lot_number || '') : '';
+    document.getElementById('dCant').value = r && r.cantidad_limite != null ? r.cantidad_limite : '';
+    document.getElementById('dMotivo').value = r ? r.motivo : '';
+    document.getElementById('dSpecOrig').value = r ? r.especificacion_original : '';
+    document.getElementById('dSpecTemp').value = r ? r.especificacion_temporal : '';
+    document.getElementById('desvModal').classList.add('open');
+  }
+
+  async function saveDesv() {
+    const partNum = document.getElementById('dPart').value.trim();
+    const partMeta = findPartByInput(partNum);
+    const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
+    const cantRaw = document.getElementById('dCant').value;
+
+    const payload = {
+      folio: document.getElementById('dFolio').value.trim(),
+      planta_id: activePlantId,
+      part_id: partMeta?.id || null,
+      part_number: partMeta?.part_number || partNum,
+      part_name: document.getElementById('dPartName').value.trim() || partMeta?.part_name || null,
+      cliente: document.getElementById('dCliente').value.trim() || partMeta?.client || null,
+      tipo: document.getElementById('dTipo').value,
+      motivo: document.getElementById('dMotivo').value.trim(),
+      especificacion_original: document.getElementById('dSpecOrig').value.trim(),
+      especificacion_temporal: document.getElementById('dSpecTemp').value.trim(),
+      cantidad_limite: cantRaw ? parseInt(cantRaw, 10) : null,
+      lot_number: document.getElementById('dLote').value.trim() || null,
+      fecha_vencimiento: document.getElementById('dVencimiento').value,
+      updated_at: new Date().toISOString()
+    };
+
+    const btn = document.getElementById('btnSaveDesv');
+    btn.disabled = true;
+    try {
+      let err;
+      if (editDesvId) {
+        ({ error: err } = await client.from('calidad_desviaciones').update(payload).eq('id', editDesvId));
+      } else {
+        payload.solicitado_por = window.KraemAuth?.user?.email || 'Calidad';
+        payload.created_by = window.KraemAuth?.user?.id || null;
+        ({ error: err } = await client.from('calidad_desviaciones').insert([payload]));
+      }
+      if (err) throw err;
+      closeModal('desvModal');
+      await cargarTodo();
+    } catch (e) {
+      alert('Error guardando Desviación: ' + (e.message || e));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function dictaminarDesv(id, nuevoEstatus) {
+    if (!canEditCalidad) return;
+    const obs = prompt(`Comentarios para ${nuevoEstatus}:`, nuevoEstatus === 'APROBADA' ? 'Concesión autorizada bajo inspección controlada.' : 'No cumple requisito funcional.');
+    if (obs === null) return;
+    const { error } = await client.from('calidad_desviaciones').update({
+      estatus: nuevoEstatus,
+      aprobado_por: window.KraemAuth?.user?.email || 'Calidad',
+      aprobado_at: new Date().toISOString(),
+      comentarios_autorizacion: obs,
+      updated_at: new Date().toISOString()
+    }).eq('id', id);
+    if (error) return alert(error.message);
+    await cargarTodo();
+  }
+
+  function pdfDesv(id) {
+    const r = desvRows.find(x => sameId(x.id, id));
+    if (!r || !window.jspdf?.jsPDF) return;
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+    doc.setFontSize(13);
+    doc.setFont(undefined, 'bold');
+    doc.text(`KRAEM by GO·ON — AUTORIZACIÓN DE DESVIACIÓN / CONCESIÓN (${r.folio})`, 14, 15);
+    doc.autoTable({
+      startY: 22,
+      body: [
+        ['N/P', `${r.part_number} — ${r.part_name || ''}`, 'Tipo / Estatus', `${r.tipo} · ${r.estatus}`],
+        ['Cliente', r.cliente || 'N/A', 'Vigencia Hasta', r.fecha_vencimiento],
+        ['Lote / Cant. Límite', `${r.lot_number || 'Todos'} · ${r.cantidad_limite || 'Sin límite'}`, 'Autorizado Por', r.aprobado_por || 'Pendiente'],
+        ['Motivo Técnico', r.motivo, '', ''],
+        ['Especificación Original', r.especificacion_original, 'Especificación Temporal', r.especificacion_temporal]
+      ],
+      theme: 'grid',
+      styles: { fontSize: 9, cellPadding: 3 },
+      columnStyles: { 0: { fontStyle: 'bold', fillColor: [241, 245, 249], cellWidth: 38 }, 2: { fontStyle: 'bold', fillColor: [241, 245, 249], cellWidth: 36 } }
+    });
+    doc.save(`Desviacion_${r.folio}.pdf`);
+  }
+
+  document.addEventListener('DOMContentLoaded', async () => {
+    applyTheme();
+    syncPermissions();
+    await cargarTodo();
+
+    const qp = new URLSearchParams(window.location.search);
+    const tab = qp.get('tab');
+    if (tab && ['alerta', '8d', 'desviacion'].includes(tab)) {
+      switchTab(tab);
+    }
+    if (qp.get('new') === '1' && !schemaMissing && canEditCalidad) {
+      const prefill = {
+        part_number: qp.get('part_number') || '',
+        lot: qp.get('lot') || '',
+        qty: qp.get('qty') || 0,
+        defect: qp.get('defect') || '',
+        origen: qp.get('lot') ? 'CUARENTENA_WMS' : 'INTERNO'
+      };
+      if (tab === 'alerta') openAlertaModal(null, prefill);
+      else if (tab === 'desviacion') openDesvModal(null);
+      else open8dModal(null, prefill);
+    }
+  });
+  document.addEventListener('kraem:authready', syncPermissions);
+  document.addEventListener('kraem:plantchange', cargarTodo);
+</script>
+</body>
+</html>

@@ -57,6 +57,7 @@
       'calidad_control.html': { parent: 'dashboard.html', title: 'Control de Calidad & ISO', group: '1.6 Calidad' },
       'calidad_plan_control.html': { parent: 'calidad_control.html', title: 'Plan de Control por N/P (IATF)', group: '1.6 Calidad' },
       'calidad_ppms_tablero.html': { parent: 'calidad_control.html', title: 'Tablero Oficial PPMs, FPY & Scrap', group: '1.6 Calidad' },
+      'calidad_alertas_8d.html': { parent: 'calidad_control.html', title: 'Alertas de Calidad, Desviaciones & 8D', group: '1.6 Calidad' },
       'inspeccion_captura.html': { parent: 'calidad_control.html', title: 'Inspección de Calidad', group: '1.6 Calidad' },
       'control_documental_iso.html': { parent: 'calidad_control.html', title: 'Control Documental ISO 9001', group: '1.6 Calidad' },
       'admin_defectos.html': { parent: 'dashboard.html', title: 'Catálogo de Defectos', group: '1.6 Calidad' },
