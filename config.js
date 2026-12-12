@@ -134,11 +134,40 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
             return r === 'ADMIN' || r === 'SUPERADMIN';
         },
         _resolveModulePerm: function (mod) {
-            if (this.permissions && this.permissions[mod]) return this.permissions[mod];
             const matrix = window.KraemSettings && window.KraemSettings.get('seguridad', 'role_matrix');
             const roleUpper = String(this.role || '').toUpperCase();
-            if (matrix && matrix[roleUpper] && matrix[roleUpper][mod]) return matrix[roleUpper][mod];
-            return null;
+            const rolePerm = (matrix && matrix[roleUpper] && matrix[roleUpper][mod]) ? matrix[roleUpper][mod] : null;
+            const userOverride = (this.permissions && typeof this.permissions === 'object' && this.permissions[mod] && typeof this.permissions[mod] === 'object')
+                ? this.permissions[mod]
+                : null;
+            if (rolePerm && userOverride) {
+                const mergedActions = (rolePerm.actions || userOverride.actions)
+                    ? Object.assign({}, rolePerm.actions || {}, userOverride.actions || {})
+                    : undefined;
+                const out = {
+                    view: userOverride.view !== undefined ? !!userOverride.view : !!rolePerm.view,
+                    edit: userOverride.edit !== undefined ? !!userOverride.edit : !!rolePerm.edit,
+                    approve: userOverride.approve !== undefined ? !!userOverride.approve : !!rolePerm.approve
+                };
+                if (mergedActions) out.actions = mergedActions;
+                return out;
+            }
+            return userOverride || rolePerm || null;
+        },
+        getModuleLevel: function (mod) {
+            const target = mod || this.currentModule;
+            if (this.isSuperAdmin()) return 'approve';
+            if (target === 'superadmin') return 'none';
+            if (this.isHighRank()) return 'approve';
+            const p = this._resolveModulePerm(target);
+            if (!p) {
+                if (target === 'configuracion') return 'none';
+                return this.permissions ? 'view' : 'edit';
+            }
+            if (p.view === false) return 'none';
+            if (p.approve === true) return 'approve';
+            if (p.edit === true) return 'edit';
+            return 'view';
         },
         hasModuleAccess: function (mod) {
             if (this.isSuperAdmin()) return true;
@@ -155,7 +184,25 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
             if (this.isHighRank()) return true;
             const p = this._resolveModulePerm(target);
             if (!p) return !this.permissions;
-            return p.edit === true;
+            return p.edit === true || p.approve === true;
+        },
+        canApprove: function (mod) {
+            const target = mod || this.currentModule;
+            if (this.isSuperAdmin()) return true;
+            if (target === 'superadmin') return false;
+            if (this.isHighRank()) return true;
+            const p = this._resolveModulePerm(target);
+            return Boolean(p && p.approve === true);
+        },
+        canAction: function (mod, actionKey) {
+            const target = mod || this.currentModule;
+            if (this.isSuperAdmin()) return true;
+            if (target === 'superadmin') return false;
+            if (this.isHighRank()) return true;
+            const p = this._resolveModulePerm(target);
+            if (!p || p.view === false) return false;
+            if (p.actions && typeof p.actions[actionKey] === 'boolean') return p.actions[actionKey];
+            return Boolean(p.approve || p.edit);
         },
         getPlantId: function () {
             if (this.profile && this.profile.plant_id) return parseInt(this.profile.plant_id, 10);
@@ -173,6 +220,7 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
         canApproveRequests: function () {
             if (this.isHighRank()) return true;
             if (String(this.role || '').toUpperCase() === 'RH') return true;
+            if (this.canApprove('rh_solicitudes') || this.canApprove('rh_prenomina')) return true;
             const p = this._resolveModulePerm('rh_prenomina');
             return p ? p.edit === true : false;
         },
@@ -3342,15 +3390,17 @@ window.KraemSettings = (function () {
         },
         seguridad: {
             high_rank_roles: ['ADMIN', 'SUPERADMIN', 'GERENCIA'],
+            role_meta: {},
+            role_history: [],
             role_matrix: {
-                SUPERADMIN: { dashboard:{view:true,edit:true}, ingenieria:{view:true,edit:true}, planeacion:{view:true,edit:true}, calidad:{view:true,edit:true}, wms:{view:true,edit:true}, compras:{view:true,edit:true}, produccion:{view:true,edit:true}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:true,edit:true}, rh_personal:{view:true,edit:true}, configuracion:{view:true,edit:true} },
-                ADMIN: { dashboard:{view:true,edit:true}, ingenieria:{view:true,edit:true}, planeacion:{view:true,edit:true}, calidad:{view:true,edit:true}, wms:{view:true,edit:true}, compras:{view:true,edit:true}, produccion:{view:true,edit:true}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:true,edit:true}, rh_personal:{view:true,edit:true}, configuracion:{view:true,edit:true} },
-                GERENCIA: { dashboard:{view:true,edit:true}, ingenieria:{view:true,edit:true}, planeacion:{view:true,edit:true}, calidad:{view:true,edit:true}, wms:{view:true,edit:true}, compras:{view:true,edit:true}, produccion:{view:true,edit:true}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:true,edit:true}, rh_personal:{view:true,edit:true}, configuracion:{view:true,edit:true} },
+                SUPERADMIN: { dashboard:{view:true,edit:true,approve:true}, ingenieria:{view:true,edit:true,approve:true}, planeacion:{view:true,edit:true,approve:true}, calidad:{view:true,edit:true,approve:true}, wms:{view:true,edit:true,approve:true}, compras:{view:true,edit:true,approve:true}, produccion:{view:true,edit:true,approve:true}, rh_5s:{view:true,edit:true,approve:true}, rh_asistencia:{view:true,edit:true,approve:true}, rh_solicitudes:{view:true,edit:true,approve:true}, rh_capacitacion:{view:true,edit:true,approve:true}, rh_prenomina:{view:true,edit:true,approve:true}, rh_personal:{view:true,edit:true,approve:true}, configuracion:{view:true,edit:true,approve:true} },
+                ADMIN: { dashboard:{view:true,edit:true,approve:true}, ingenieria:{view:true,edit:true,approve:true}, planeacion:{view:true,edit:true,approve:true}, calidad:{view:true,edit:true,approve:true}, wms:{view:true,edit:true,approve:true}, compras:{view:true,edit:true,approve:true}, produccion:{view:true,edit:true,approve:true}, rh_5s:{view:true,edit:true,approve:true}, rh_asistencia:{view:true,edit:true,approve:true}, rh_solicitudes:{view:true,edit:true,approve:true}, rh_capacitacion:{view:true,edit:true,approve:true}, rh_prenomina:{view:true,edit:true,approve:true}, rh_personal:{view:true,edit:true,approve:true}, configuracion:{view:true,edit:true,approve:true} },
+                GERENCIA: { dashboard:{view:true,edit:true,approve:true}, ingenieria:{view:true,edit:true,approve:true}, planeacion:{view:true,edit:true,approve:true}, calidad:{view:true,edit:true,approve:true}, wms:{view:true,edit:true,approve:true}, compras:{view:true,edit:true,approve:true}, produccion:{view:true,edit:true,approve:true}, rh_5s:{view:true,edit:true,approve:true}, rh_asistencia:{view:true,edit:true,approve:true}, rh_solicitudes:{view:true,edit:true,approve:true}, rh_capacitacion:{view:true,edit:true,approve:true}, rh_prenomina:{view:true,edit:true,approve:true}, rh_personal:{view:true,edit:true,approve:true}, configuracion:{view:true,edit:true,approve:true} },
                 DIR_FINANZAS: { dashboard:{view:true,edit:false}, ingenieria:{view:true,edit:false}, planeacion:{view:true,edit:false}, calidad:{view:true,edit:false}, wms:{view:true,edit:false}, compras:{view:true,edit:false}, produccion:{view:true,edit:false}, rh_5s:{view:true,edit:false}, rh_asistencia:{view:true,edit:false}, rh_solicitudes:{view:true,edit:false}, rh_capacitacion:{view:true,edit:false}, rh_prenomina:{view:true,edit:false}, rh_personal:{view:true,edit:false}, configuracion:{view:false,edit:false} },
-                GER_PRODUCCION: { dashboard:{view:true,edit:false}, ingenieria:{view:true,edit:false}, planeacion:{view:true,edit:false}, calidad:{view:true,edit:false}, wms:{view:true,edit:false}, compras:{view:false,edit:false}, produccion:{view:true,edit:true}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:false,edit:false}, rh_personal:{view:true,edit:false}, configuracion:{view:false,edit:false} },
-                GER_MATERIALES: { dashboard:{view:true,edit:false}, ingenieria:{view:true,edit:false}, planeacion:{view:true,edit:true}, calidad:{view:true,edit:false}, wms:{view:true,edit:true}, compras:{view:true,edit:true}, produccion:{view:true,edit:false}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:false,edit:false}, rh_personal:{view:true,edit:false}, configuracion:{view:false,edit:false} },
-                GER_CALIDAD: { dashboard:{view:true,edit:false}, ingenieria:{view:true,edit:false}, planeacion:{view:true,edit:false}, calidad:{view:true,edit:true}, wms:{view:true,edit:false}, compras:{view:false,edit:false}, produccion:{view:true,edit:false}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:false,edit:false}, rh_personal:{view:true,edit:false}, configuracion:{view:false,edit:false} },
-                GER_MANTENIMIENTO: { dashboard:{view:true,edit:false}, ingenieria:{view:true,edit:true}, planeacion:{view:true,edit:false}, calidad:{view:true,edit:false}, wms:{view:true,edit:false}, compras:{view:false,edit:false}, produccion:{view:true,edit:false}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:false,edit:false}, rh_personal:{view:true,edit:false}, configuracion:{view:false,edit:false} },
+                GER_PRODUCCION: { dashboard:{view:true,edit:false}, ingenieria:{view:true,edit:false}, planeacion:{view:true,edit:false}, calidad:{view:true,edit:false}, wms:{view:true,edit:false}, compras:{view:false,edit:false}, produccion:{view:true,edit:true,approve:true}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true,approve:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:false,edit:false}, rh_personal:{view:true,edit:false}, configuracion:{view:false,edit:false} },
+                GER_MATERIALES: { dashboard:{view:true,edit:false}, ingenieria:{view:true,edit:false}, planeacion:{view:true,edit:true,approve:true}, calidad:{view:true,edit:false}, wms:{view:true,edit:true,approve:true}, compras:{view:true,edit:true,approve:true}, produccion:{view:true,edit:false}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true,approve:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:false,edit:false}, rh_personal:{view:true,edit:false}, configuracion:{view:false,edit:false} },
+                GER_CALIDAD: { dashboard:{view:true,edit:false}, ingenieria:{view:true,edit:false}, planeacion:{view:true,edit:false}, calidad:{view:true,edit:true,approve:true}, wms:{view:true,edit:false}, compras:{view:false,edit:false}, produccion:{view:true,edit:false}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true,approve:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:false,edit:false}, rh_personal:{view:true,edit:false}, configuracion:{view:false,edit:false} },
+                GER_MANTENIMIENTO: { dashboard:{view:true,edit:false}, ingenieria:{view:true,edit:true,approve:true}, planeacion:{view:true,edit:false}, calidad:{view:true,edit:false}, wms:{view:true,edit:false}, compras:{view:false,edit:false}, produccion:{view:true,edit:false}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true,approve:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:false,edit:false}, rh_personal:{view:true,edit:false}, configuracion:{view:false,edit:false} },
                 SUP_PRODUCCION: { dashboard:{view:true,edit:false}, ingenieria:{view:true,edit:false}, planeacion:{view:true,edit:false}, calidad:{view:true,edit:false}, wms:{view:true,edit:false}, compras:{view:false,edit:false}, produccion:{view:true,edit:true}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:false,edit:false}, rh_personal:{view:true,edit:false}, configuracion:{view:false,edit:false} },
                 SUP_MATERIALES: { dashboard:{view:true,edit:false}, ingenieria:{view:true,edit:false}, planeacion:{view:true,edit:false}, calidad:{view:true,edit:false}, wms:{view:true,edit:true}, compras:{view:true,edit:true}, produccion:{view:true,edit:false}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:false,edit:false}, rh_personal:{view:true,edit:false}, configuracion:{view:false,edit:false} },
                 SUP_CALIDAD: { dashboard:{view:true,edit:false}, ingenieria:{view:true,edit:false}, planeacion:{view:true,edit:false}, calidad:{view:true,edit:true}, wms:{view:true,edit:false}, compras:{view:false,edit:false}, produccion:{view:true,edit:false}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:false,edit:false}, rh_personal:{view:true,edit:false}, configuracion:{view:false,edit:false} },
@@ -3361,7 +3411,7 @@ window.KraemSettings = (function () {
                 COMPRAS: { dashboard:{view:true,edit:false}, ingenieria:{view:true,edit:false}, planeacion:{view:true,edit:false}, calidad:{view:false,edit:false}, wms:{view:true,edit:false}, compras:{view:true,edit:true}, produccion:{view:false,edit:false}, rh_5s:{view:false,edit:false}, rh_asistencia:{view:false,edit:false}, rh_solicitudes:{view:false,edit:false}, rh_capacitacion:{view:false,edit:false}, rh_prenomina:{view:false,edit:false}, rh_personal:{view:false,edit:false}, configuracion:{view:false,edit:false} },
                 VENTAS: { dashboard:{view:true,edit:false}, ingenieria:{view:true,edit:false}, planeacion:{view:true,edit:true}, calidad:{view:false,edit:false}, wms:{view:true,edit:false}, compras:{view:false,edit:false}, produccion:{view:true,edit:false}, rh_5s:{view:false,edit:false}, rh_asistencia:{view:false,edit:false}, rh_solicitudes:{view:false,edit:false}, rh_capacitacion:{view:false,edit:false}, rh_prenomina:{view:false,edit:false}, rh_personal:{view:false,edit:false}, configuracion:{view:false,edit:false} },
                 CONTABILIDAD: { dashboard:{view:true,edit:false}, ingenieria:{view:false,edit:false}, planeacion:{view:true,edit:false}, calidad:{view:false,edit:false}, wms:{view:true,edit:false}, compras:{view:true,edit:false}, produccion:{view:true,edit:false}, rh_5s:{view:false,edit:false}, rh_asistencia:{view:false,edit:false}, rh_solicitudes:{view:false,edit:false}, rh_capacitacion:{view:false,edit:false}, rh_prenomina:{view:true,edit:false}, rh_personal:{view:true,edit:false}, configuracion:{view:false,edit:false} },
-                RH: { dashboard:{view:true,edit:false}, ingenieria:{view:false,edit:false}, planeacion:{view:false,edit:false}, calidad:{view:false,edit:false}, wms:{view:false,edit:false}, compras:{view:false,edit:false}, produccion:{view:false,edit:false}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:true,edit:true}, rh_personal:{view:true,edit:true}, configuracion:{view:false,edit:false} },
+                RH: { dashboard:{view:true,edit:false}, ingenieria:{view:false,edit:false}, planeacion:{view:false,edit:false}, calidad:{view:false,edit:false}, wms:{view:false,edit:false}, compras:{view:false,edit:false}, produccion:{view:false,edit:false}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:true,edit:true}, rh_solicitudes:{view:true,edit:true,approve:true}, rh_capacitacion:{view:true,edit:true}, rh_prenomina:{view:true,edit:true,approve:true}, rh_personal:{view:true,edit:true,approve:true}, configuracion:{view:false,edit:false} },
                 ALMACENISTA: { dashboard:{view:true,edit:false}, ingenieria:{view:false,edit:false}, planeacion:{view:true,edit:false}, calidad:{view:false,edit:false}, wms:{view:true,edit:true}, compras:{view:true,edit:true}, produccion:{view:true,edit:false}, rh_5s:{view:false,edit:false}, rh_asistencia:{view:false,edit:false}, rh_solicitudes:{view:false,edit:false}, rh_capacitacion:{view:false,edit:false}, rh_prenomina:{view:false,edit:false}, rh_personal:{view:false,edit:false}, configuracion:{view:false,edit:false} },
                 MATERIALISTA: { dashboard:{view:true,edit:false}, ingenieria:{view:false,edit:false}, planeacion:{view:true,edit:false}, calidad:{view:false,edit:false}, wms:{view:true,edit:true}, compras:{view:false,edit:false}, produccion:{view:true,edit:false}, rh_5s:{view:false,edit:false}, rh_asistencia:{view:false,edit:false}, rh_solicitudes:{view:false,edit:false}, rh_capacitacion:{view:false,edit:false}, rh_prenomina:{view:false,edit:false}, rh_personal:{view:false,edit:false}, configuracion:{view:false,edit:false} },
                 TECNICO_MTTO: { dashboard:{view:true,edit:false}, ingenieria:{view:true,edit:false}, planeacion:{view:true,edit:false}, calidad:{view:true,edit:false}, wms:{view:false,edit:false}, compras:{view:false,edit:false}, produccion:{view:true,edit:false}, rh_5s:{view:true,edit:true}, rh_asistencia:{view:false,edit:false}, rh_solicitudes:{view:false,edit:false}, rh_capacitacion:{view:false,edit:false}, rh_prenomina:{view:false,edit:false}, rh_personal:{view:false,edit:false}, configuracion:{view:false,edit:false} },
@@ -3387,12 +3437,28 @@ window.KraemSettings = (function () {
                 merged[cat] = Object.assign({}, merged[cat], saved[cat]);
             }
         });
+        function normalizePerm(obj) {
+            const view = Boolean(obj && obj.view);
+            const approve = Boolean(obj && obj.approve === true && view);
+            const edit = Boolean((obj && obj.edit === true && view) || approve);
+            const out = { view, edit, approve };
+            if (obj && obj.actions && typeof obj.actions === 'object') {
+                out.actions = deepClone(obj.actions);
+            }
+            return out;
+        }
         if (saved.seguridad) {
             const hr = Array.isArray(saved.seguridad.high_rank_roles)
                 ? saved.seguridad.high_rank_roles.map(r => String(r || '').trim().toUpperCase()).filter(Boolean)
                 : deepClone(DEFAULTS.seguridad.high_rank_roles);
             if (!hr.includes('SUPERADMIN')) hr.unshift('SUPERADMIN');
             merged.seguridad.high_rank_roles = Array.from(new Set(hr));
+            merged.seguridad.role_meta = (saved.seguridad.role_meta && typeof saved.seguridad.role_meta === 'object')
+                ? deepClone(saved.seguridad.role_meta)
+                : {};
+            merged.seguridad.role_history = Array.isArray(saved.seguridad.role_history)
+                ? deepClone(saved.seguridad.role_history).slice(0, 50)
+                : [];
         }
         if (saved.seguridad && saved.seguridad.role_matrix && Object.keys(saved.seguridad.role_matrix).length > 0) {
             const defMatrix = DEFAULTS.seguridad.role_matrix;
@@ -3405,16 +3471,16 @@ window.KraemSettings = (function () {
                 const base = {};
                 allMods.forEach(mod => {
                     if (sRole[mod] && typeof sRole[mod] === 'object') {
-                        base[mod] = { view: !!sRole[mod].view, edit: !!sRole[mod].edit };
+                        base[mod] = normalizePerm(sRole[mod]);
                     } else if (defMatrix[role] && defMatrix[role][mod]) {
-                        base[mod] = deepClone(defMatrix[role][mod]);
+                        base[mod] = normalizePerm(defMatrix[role][mod]);
                     } else {
-                        base[mod] = { view: mod === 'dashboard', edit: false };
+                        base[mod] = { view: mod === 'dashboard', edit: false, approve: false };
                     }
                 });
                 Object.keys(sRole).forEach(k => {
                     if (k !== 'rh' && !base[k] && sRole[k] && typeof sRole[k] === 'object') {
-                        base[k] = { view: !!sRole[k].view, edit: !!sRole[k].edit };
+                        base[k] = normalizePerm(sRole[k]);
                     }
                 });
                 resMatrix[role] = base;
@@ -3492,6 +3558,8 @@ window.KraemSettings = (function () {
                 nextMatrix.ADMIN = prevAdmin;
             }
             nextCat.role_matrix = nextMatrix;
+            nextCat.role_meta = (nextCat.role_meta && typeof nextCat.role_meta === 'object') ? deepClone(nextCat.role_meta) : {};
+            nextCat.role_history = Array.isArray(nextCat.role_history) ? deepClone(nextCat.role_history).slice(0, 50) : [];
         }
         cache[category] = nextCat;
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cache)); } catch (_) {}
