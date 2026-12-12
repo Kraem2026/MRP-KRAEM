@@ -13,7 +13,9 @@ CREATE TABLE IF NOT EXISTS public.calidad_alertas (
     part_name text,
     cliente text,
     lot_number text,
+    area text,
     maquina text,
+    wms_location text,
     defecto text NOT NULL,
     severidad text NOT NULL DEFAULT 'ALTA'
         CHECK (severidad IN ('CRITICA', 'ALTA', 'MEDIA')),
@@ -27,6 +29,8 @@ CREATE TABLE IF NOT EXISTS public.calidad_alertas (
     fecha_vigencia date,
     estatus text NOT NULL DEFAULT 'ACTIVA'
         CHECK (estatus IN ('ACTIVA', 'VENCIDA', 'CERRADA')),
+    foto_ok_url text,
+    foto_nok_url text,
     emitida_por text,
     created_by uuid,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -56,6 +60,9 @@ CREATE TABLE IF NOT EXISTS public.calidad_desviaciones (
     especificacion_temporal text NOT NULL,
     cantidad_limite integer,
     lot_number text,
+    area text,
+    maquina text,
+    wms_location text,
     fecha_inicio date NOT NULL DEFAULT current_date,
     fecha_vencimiento date NOT NULL,
     estatus text NOT NULL DEFAULT 'PENDIENTE'
@@ -90,7 +97,9 @@ CREATE TABLE IF NOT EXISTS public.calidad_ncr_8d (
     part_name text,
     cliente text,
     lot_number text,
+    area text,
     maquina text,
+    wms_location text,
     defecto text NOT NULL,
     cantidad_afectada numeric(12, 2) DEFAULT 0,
     estatus text NOT NULL DEFAULT 'ABIERTA'
@@ -106,6 +115,8 @@ CREATE TABLE IF NOT EXISTS public.calidad_ncr_8d (
     d7_prevencion text,
     d8_cierre text,
     acciones_json jsonb NOT NULL DEFAULT '[]'::jsonb,
+    foto_ok_url text,
+    foto_nok_url text,
     cerrada_por text,
     cerrada_at timestamptz,
     created_by uuid,

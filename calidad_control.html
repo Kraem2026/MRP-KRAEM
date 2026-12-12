@@ -311,13 +311,19 @@
 
                 <div class="row-3">
                     <div>
-                        <label class="fld" for="machineInput">Máquina (MES)</label>
-                        <select id="machineInput"><option value="">-- Seleccione máquina --</option></select>
+                        <label class="fld" for="areaMachFilter">Área / Nave (Opcional)</label>
+                        <select id="areaMachFilter" onchange="renderMachinesByArea()"><option value="">Todas las áreas</option></select>
+                    </div>
+                    <div>
+                        <label class="fld" for="machineInput">Máquina MES (Opcional)</label>
+                        <select id="machineInput"><option value="">-- N/A / Sin máquina --</option></select>
                     </div>
                     <div>
                         <label class="fld">Peso Nominal Ficha</label>
                         <div id="partWeightTargetBadge" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-weight:700;font-size:13px" class="num">- g</div>
                     </div>
+                </div>
+                <div class="row-2" style="margin-top:2px;">
                     <div>
                         <label class="fld" for="verdictInput">Veredicto Calidad *</label>
                         <select id="verdictInput">
@@ -1125,6 +1131,17 @@
         renderPartControlPlanUi();
     }
 
+    function renderMachinesByArea() {
+        const agId = document.getElementById('areaMachFilter')?.value || '';
+        const sel = document.getElementById('machineInput');
+        if (!sel) return;
+        const prev = sel.value;
+        const list = agId ? machines.filter(m => String(m.area_general_id || '') === String(agId)) : machines;
+        sel.innerHTML = '<option value="">-- N/A / Sin máquina --</option>'
+            + list.map(m => `<option value="${m.id}">${esc(m.machine_code)} - ${esc(m.machine_name)}</option>`).join('');
+        if (prev && list.some(m => String(m.id) === String(prev))) sel.value = prev;
+    }
+
     function onPartSelect() {
         const valStr = (document.getElementById('partInput').value || '').trim().toUpperCase();
         selectedPart = parts.find(p => String(p.part_number || '').toUpperCase() === valStr) || null;
@@ -1145,7 +1162,7 @@
         const [rawParts, rMach, rAreasGen, rPo, rChk, rItems] = await Promise.all([
             cargarPartesCanonicas(),
             client.from('mes_machines').select('id, machine_code, machine_name, area_general_id, active').eq('active', true).order('machine_code'),
-            client.from('areas_generales').select('id, planta_id, active').eq('active', true),
+            client.from('areas_generales').select('id, nombre, planta_id, active').eq('active', true).order('nombre'),
             client.from('production_orders').select('id, folio, part_id, machine_id').order('id', { ascending: false }).limit(50),
             client.from('checklists').select('*').eq('activo', true).order('codigo'),
             client.from('checklist_items').select('*').neq('activo', false).order('orden')
@@ -1165,8 +1182,12 @@
 
         document.getElementById('dlCalParts').innerHTML = parts.map(p => `<option value="${esc(p.part_number)}">${esc(p.part_name || '')}</option>`).join('');
         document.getElementById('dlCalWos').innerHTML = productionOrders.map(w => `<option value="${esc(w.folio || ('OP-' + w.id))}"></option>`).join('');
-        document.getElementById('machineInput').innerHTML = '<option value="">-- Seleccione máquina --</option>'
-            + machines.map(m => `<option value="${m.id}">${esc(m.machine_code)} - ${esc(m.machine_name)}</option>`).join('');
+        const areaFilterEl = document.getElementById('areaMachFilter');
+        if (areaFilterEl) {
+            areaFilterEl.innerHTML = '<option value="">Todas las áreas</option>'
+                + agFiltered.map(a => `<option value="${a.id}">${esc(a.nombre)}</option>`).join('');
+        }
+        renderMachinesByArea();
 
         activeChecklist = checklists.find(c => c.codigo === 'CHK-ARR-01')
             || checklists.find(c => c.tipo === 'ARRANQUE_PRIMERA_PIEZA')

@@ -213,9 +213,16 @@
         </div>
     </div>
 
-    <div class="tag"><span>PERSONAL Y ÁREA</span></div>
+    <div class="tag"><span>LOTE WMS &amp; PERSONAL / ÁREA</span></div>
+    <div class="group" style="padding:9px 11px;border:1px dashed rgba(37,99,235,0.45);border-radius:8px;background:rgba(37,99,235,0.06);margin-bottom:12px;">
+        <label style="color:var(--accent);"><i class="fas fa-warehouse"></i> Jalar Lote Sospechoso / Existente de WMS (Opcional)</label>
+        <select id="wms_lot_select" onchange="onWmsLotPicked(this.value)">
+            <option value="">-- Opcional: seleccionar lote de inventario WMS --</option>
+        </select>
+    </div>
+
     <div class="grid-3">
-        <div class="group"><label>Área *</label><select id="area_select"></select></div>
+        <div class="group"><label>Área / Nave *</label><select id="area_select" onchange="onAreaChange()"></select></div>
         <div class="group"><label>Turno</label><select id="turno"><option value="1">Turno 1</option><option value="2">Turno 2</option></select></div>
         <div class="group"><label>Lote WMS (Opcional)</label><input type="text" id="lot_number" placeholder="Ej. 20261212 o C-14"></div>
     </div>
@@ -241,9 +248,8 @@
             <div id="part_box" class="autobox"></div>
         </div>
         <div class="group">
-            <label>Máquina / Estación *</label>
-            <input type="text" id="maquina" list="dlMachines" placeholder="Ej. LS-01, PRENSA-05">
-            <datalist id="dlMachines"></datalist>
+            <label>Máquina / Estación (Opcional)</label>
+            <select id="maquina"><option value="">-- N/A / Sin máquina --</option></select>
         </div>
     </div>
     <div class="group"><label>Descripción</label><input type="text" id="desc_display" class="readonly" readonly></div>
@@ -292,7 +298,7 @@
 </div>
 
 <script>
-    let db_parts = [], db_personal = [];
+    let db_parts = [], db_personal = [], db_wms_inv = [], db_machines = [];
     let selectedPartObj = null;
     let cpItems = [];
 
@@ -334,23 +340,20 @@
             return activePlantId === 1;
         });
         const sArea = document.getElementById('area_select');
-        sArea.innerHTML = '<option value="">-- Selección --</option>';
+        sArea.innerHTML = '<option value="" data-agid="">-- Selección --</option>';
         if (areasFiltradas.length) {
-            areasFiltradas.forEach(a => sArea.innerHTML += `<option value="${esc(a.area_name)}">${esc(a.area_name)}</option>`);
+            areasFiltradas.forEach(a => sArea.innerHTML += `<option value="${esc(a.area_name)}" data-agid="${a.area_general_id || ''}">${esc(a.area_name)}</option>`);
         } else {
-            agFiltered.forEach(a => sArea.innerHTML += `<option value="${esc(a.nombre)}">${esc(a.nombre)}</option>`);
+            agFiltered.forEach(a => sArea.innerHTML += `<option value="${esc(a.nombre)}" data-agid="${a.id}">${esc(a.nombre)}</option>`);
         }
 
-        // Máquinas para datalist
+        // Máquinas filtrables por Área General
         const { data: machs } = await client.from('mes_machines').select('machine_code, machine_name, area_general_id, active').eq('active', true).order('machine_code');
-        const machsFil = (machs || []).filter(m => {
+        db_machines = (machs || []).filter(m => {
             if (m.area_general_id != null) return activeAgIds.size === 0 || activeAgIds.has(Number(m.area_general_id));
             return activePlantId === 1;
         });
-        const dlMach = document.getElementById('dlMachines');
-        if (dlMach) {
-            dlMach.innerHTML = machsFil.map(m => `<option value="${esc(m.machine_code)}">${esc(m.machine_name || '')}</option>`).join('');
-        }
+        onAreaChange();
 
         // Turnos desde catálogo `rh_turnos` preservando número entero compatible con `inspeccion_produccion.turno`
         const { data: turnos } = await client.from('rh_turnos').select('id, nombre').order('nombre');
@@ -387,6 +390,50 @@
             ? await window.fetchAllRows('parts', { select: 'id, part_number, part_name, part_weight_gr', filter: q => q.eq('obsolete', false).eq('is_archived_duplicate', false), orderBy: 'part_number' })
             : ((await client.from('parts').select('id, part_number, part_name, part_weight_gr').eq('obsolete', false).eq('is_archived_duplicate', false)).data || []);
         db_parts = parts || [];
+
+        try {
+            const inv = await window.fetchAllRows('v_inventory_by_location', { filter: q => q.gt('quantity', 0), orderBy: 'part_number' });
+            db_wms_inv = Array.isArray(inv) ? inv : [];
+        } catch (_) {
+            db_wms_inv = [];
+        }
+        populateWmsLotSelect('');
+    }
+
+    function onAreaChange() {
+        const sArea = document.getElementById('area_select');
+        const selMach = document.getElementById('maquina');
+        if (!sArea || !selMach) return;
+        const agId = sArea.selectedOptions[0]?.dataset?.agid || '';
+        const list = agId
+            ? db_machines.filter(m => String(m.area_general_id || '') === String(agId))
+            : db_machines;
+        selMach.innerHTML = `<option value="">-- N/A / Sin máquina (${list.length} disp.) --</option>` +
+            list.map(m => `<option value="${esc(m.machine_code)}">${esc(m.machine_code)}${m.machine_name ? ' · ' + esc(m.machine_name) : ''}</option>`).join('');
+    }
+
+    function populateWmsLotSelect(filterPartStr = '') {
+        const sel = document.getElementById('wms_lot_select');
+        if (!sel) return;
+        const up = String(filterPartStr || '').trim().toUpperCase();
+        const list = (up ? db_wms_inv.filter(r => String(r.part_number || '').toUpperCase().includes(up)) : db_wms_inv).slice(0, 120);
+        sel.innerHTML = `<option value="">-- Opcional: seleccionar lote de inventario WMS (${list.length} disp.) --</option>` +
+            list.map(r => {
+                const idx = db_wms_inv.indexOf(r);
+                const qty = Number(r.quantity || 0).toLocaleString('es-MX', { maximumFractionDigits: 2 });
+                return `<option value="${idx}">[${esc(r.location || '-')}] ${esc(r.part_number)} · Lote: ${esc(r.lot_number || 'S/L')} · Stock: ${qty}</option>`;
+            }).join('');
+    }
+
+    function onWmsLotPicked(idxStr) {
+        if (idxStr === '' || idxStr === null) return;
+        const row = db_wms_inv[Number(idxStr)];
+        if (!row) return;
+        document.getElementById('part_input').value = row.part_number || '';
+        document.getElementById('lot_number').value = row.lot_number || '';
+        const foundPart = db_parts.find(p => String(p.part_number || '').toUpperCase() === String(row.part_number || '').toUpperCase())
+            || { id: row.part_id, part_number: row.part_number, part_name: row.part_name || '' };
+        onPartSelected(foundPart);
     }
 
     function setupSearch(inputId, boxId, data, key, callback) {
@@ -612,7 +659,7 @@
             operador: document.getElementById('ope_input').value.trim(),
             num_parte: document.getElementById('part_input').value.trim(),
             nombre_pieza: document.getElementById('desc_display').value,
-            maquina: document.getElementById('maquina').value.trim().toUpperCase(),
+            maquina: (document.getElementById('maquina').value || '').trim().toUpperCase() || 'N/A',
             cant_inspeccionada: parseFloat(document.getElementById('c_total').value) || 0,
             cant_defectuosa: parseFloat(document.getElementById('c_def').value) || 0,
             tipo_defecto: document.getElementById('defect_select').value,
@@ -622,7 +669,7 @@
             control_plan_conforme: cpConforme
         };
 
-        if (!d.area || !d.num_parte || !d.inspector || !d.operador || !d.maquina) return alert("⚠️ Llena los campos obligatorios (incluyendo máquina).");
+        if (!d.area || !d.num_parte || !d.inspector || !d.operador) return alert("⚠️ Llena los campos obligatorios (Área, Inspector, Operador y N/P).");
         if (!(d.cant_inspeccionada > 0)) return alert("⚠️ La cantidad inspeccionada debe ser mayor a cero.");
         if (d.cant_defectuosa < 0 || d.cant_defectuosa > d.cant_inspeccionada) {
             return alert("⚠️ La cantidad defectuosa no puede ser negativa ni mayor a la cantidad inspeccionada.");
