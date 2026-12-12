@@ -84,6 +84,22 @@
 
         .modal-back { position: fixed; inset: 0; background: rgba(0,0,0,0.65); display: none; align-items: center; justify-content: center; z-index: 1200; padding: 16px; }
         .modal-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; width: 100%; max-width: 520px; max-height: 90vh; overflow-y: auto; }
+
+        /* Plan de Control en Vivo */
+        .cp-section { margin-top: 14px; border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--surface); }
+        .cp-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+        .cp-item { border: 1px solid var(--border); border-radius: 9px; padding: 10px; margin-bottom: 8px; background: var(--card); }
+        .cp-item-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+        .cp-crit { padding: 2px 6px; border-radius: 5px; font-size: 10px; font-weight: 800; text-transform: uppercase; }
+        .crit-cc { background: rgba(220, 38, 38, 0.16); color: var(--danger); }
+        .crit-sc { background: rgba(217, 119, 6, 0.18); color: var(--warning); }
+        .crit-mayor { background: rgba(37, 99, 235, 0.14); color: var(--primary); }
+        .crit-menor { background: rgba(100, 116, 139, 0.15); color: var(--muted); }
+        .cp-eval-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+        .cp-btn-toggle { padding: 5px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 11.5px; font-weight: 700; cursor: pointer; }
+        .cp-btn-toggle.ok-active { background: var(--success); border-color: var(--success); color: #fff; }
+        .cp-btn-toggle.nok-active { background: var(--danger); border-color: var(--danger); color: #fff; }
+        .cp-react-alert { display: none; margin-top: 8px; padding: 7px 10px; border-radius: 7px; border-left: 3px solid var(--danger); background: rgba(220, 38, 38, 0.1); color: var(--danger); font-size: 11.5px; font-weight: 600; }
     </style>
 </head>
 <body>
@@ -104,6 +120,7 @@
             <button class="lang-btn" id="langKo" onclick="setLang('ko')">KO</button>
             <button class="lang-btn" id="langEn" onclick="setLang('en')">EN</button>
             <a href="produccion_inspeccion_captura.html" class="btn btn-primary"><i class="fas fa-plus"></i> Captura FPY</a>
+            <a href="calidad_plan_control.html" id="btnHeaderPlanControl" class="btn"><i class="fas fa-ruler-combined"></i> Plan de Control</a>
             <a href="admin_defectos.html" class="btn"><i class="fas fa-bug"></i> Defectos</a>
             <a href="catalogo_checklists.html?codigo=CHK-ARR-01" class="btn"><i class="fas fa-clipboard-check"></i> Checklists</a>
             <a href="control_documental_iso.html" class="btn"><i class="fas fa-folder-open"></i> ISO 9001</a>
@@ -305,6 +322,17 @@
                     </div>
                 </div>
 
+                <div class="cp-section" id="controlPlanSection">
+                    <div class="cp-head">
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                            <strong style="font-size:12px;text-transform:uppercase;letter-spacing:0.4px;"><i class="fas fa-ruler-combined" style="color:var(--primary)"></i> Plan de Control del N/P (Validación en Vivo)</strong>
+                            <span id="cpSummaryPill" class="status-badge bg-info">Selecciona un N/P</span>
+                        </div>
+                        <a href="calidad_plan_control.html" id="btnConfigPlanInline" class="btn btn-sm"><i class="fas fa-sliders-h"></i> Configurar Plan →</a>
+                    </div>
+                    <div id="cpItemsContainer" style="font-size:12px;color:var(--muted);">Selecciona un Número de Parte para cargar sus características críticas (CC/SC) y tolerancias.</div>
+                </div>
+
                 <label class="fld" style="margin-top:14px;">Puntos de Inspección</label>
                 <div id="checkItemsContainer"></div>
 
@@ -365,9 +393,15 @@
     let currentLang = localStorage.getItem('lang') || localStorage.getItem('kraem_lang') || 'es';
     let parts = [], machines = [], productionOrders = [], checklists = [], checkItems = [];
     let locations = [], defectsList = [], invRows = [], fpyRows = [];
-    let selectedPart = null, activeChecklist = null, renderedChecks = [];
+    let selectedPart = null, activeChecklist = null, renderedChecks = [], partControlPlan = [];
     let canEditCalidad = true;
     let dispContext = null;
+
+    function isMissingSchemaError(err) {
+        if (!err) return false;
+        const msg = String(err.message || err.details || '').toLowerCase();
+        return err.code === '42P01' || err.code === 'PGRST205' || msg.includes('does not exist') || msg.includes('could not find the table');
+    }
 
     const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const sameId = (a, b) => String(a ?? '') === String(b ?? '');
@@ -832,6 +866,9 @@
                 const cd = Number(r.cant_defectuosa ?? r.cantidad_defectuosa ?? 0);
                 const dest = String(r.destino || r.disposicion || 'LIBERADO').toUpperCase();
                 const dBadge = dest === 'SCRAP' ? 'bg-danger' : (dest === 'RETRABAJO' ? 'bg-warn' : 'bg-success');
+                const cpTag = r.control_plan_conforme === true
+                    ? ' <span class="status-badge bg-success" title="Plan de Control OK">CP OK</span>'
+                    : (r.control_plan_conforme === false ? ' <span class="status-badge bg-danger" title="Plan de Control Fuera de Spec">CP NOK</span>' : '');
                 return `<tr>
                     <td class="num" style="white-space:nowrap;">${esc(r.fecha || '-')}</td>
                     <td><b>${esc(r.num_parte || '-')}</b></td>
@@ -839,7 +876,7 @@
                     <td class="num">${fmt(ci)}</td>
                     <td class="num" style="color:${cd > 0 ? 'var(--danger)' : 'inherit'};font-weight:${cd > 0 ? '800' : '400'}">${fmt(cd)}</td>
                     <td>${esc(r.tipo_defecto || '-')}</td>
-                    <td><span class="status-badge ${dBadge}">${esc(dest)}</span></td>
+                    <td style="white-space:nowrap;"><span class="status-badge ${dBadge}">${esc(dest)}</span>${cpTag}</td>
                 </tr>`;
             }).join('')
             : '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:18px;">Sin inspecciones registradas en este filtro.</td></tr>';
@@ -893,10 +930,200 @@
         }).join('');
     }
 
+    async function loadPartControlPlan(partId) {
+        const box = document.getElementById('cpItemsContainer');
+        const pill = document.getElementById('cpSummaryPill');
+        const cfgBtn = document.getElementById('btnConfigPlanInline');
+        const hdrBtn = document.getElementById('btnHeaderPlanControl');
+        const urlPlan = partId ? `calidad_plan_control.html?part_id=${partId}` : 'calidad_plan_control.html';
+        if (cfgBtn) cfgBtn.href = urlPlan;
+        if (hdrBtn) hdrBtn.href = urlPlan;
+
+        if (!partId) {
+            partControlPlan = [];
+            if (pill) { pill.className = 'status-badge bg-info'; pill.textContent = 'Selecciona un N/P'; }
+            if (box) box.innerHTML = '<div style="font-size:12px;color:var(--muted);">Selecciona un Número de Parte para cargar sus características críticas (CC/SC) y tolerancias.</div>';
+            return;
+        }
+
+        try {
+            const { data, error } = await client
+                .from('calidad_control_plan')
+                .select('*')
+                .eq('part_id', Number(partId))
+                .eq('activo', true)
+                .eq('aplica_primera_pieza', true)
+                .order('orden', { ascending: true })
+                .order('id', { ascending: true });
+
+            if (error) {
+                partControlPlan = [];
+                if (isMissingSchemaError(error)) {
+                    if (pill) { pill.className = 'status-badge bg-warn'; pill.textContent = 'SQL pendiente'; }
+                    if (box) box.innerHTML = '<div style="font-size:12px;color:var(--warning);">Ejecuta <code>calidad_fase1_plan_control.sql</code> en Supabase para activar el Plan de Control por N/P.</div>';
+                    return;
+                }
+                throw error;
+            }
+
+            partControlPlan = (data || []).map(r => ({
+                ...r,
+                eval_val: '',
+                eval_text: '',
+                conforme: null
+            }));
+            renderPartControlPlanUi();
+        } catch (err) {
+            console.warn('Error cargando Plan de Control del N/P:', err);
+            partControlPlan = [];
+            if (pill) { pill.className = 'status-badge bg-warn'; pill.textContent = 'Sin conexión'; }
+        }
+    }
+
+    function renderPartControlPlanUi() {
+        const box = document.getElementById('cpItemsContainer');
+        if (!box) return;
+        if (!partControlPlan.length) {
+            updateCpSummary();
+            box.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:4px 0;">
+                Este N/P aún no tiene características configuradas para 1ª Pieza. <a href="calidad_plan_control.html?part_id=${selectedPart?.id || ''}" style="color:var(--primary);font-weight:700;">Configurar ahora →</a>
+            </div>`;
+            return;
+        }
+
+        box.innerHTML = partControlPlan.map((cp, idx) => {
+            const critCls = cp.criticidad === 'CC' ? 'crit-cc' : (cp.criticidad === 'SC' ? 'crit-sc' : (cp.criticidad === 'MENOR' ? 'crit-menor' : 'crit-mayor'));
+            let specTxt = cp.criterio_visual || 'Validación visual OK / NOK';
+            if (cp.tipo_evaluacion === 'NUMERICO') {
+                const mn = cp.tol_min != null ? cp.tol_min : '-';
+                const mx = cp.tol_max != null ? cp.tol_max : '-';
+                specTxt = `Rango: ${mn} a ${mx} ${cp.unidad || ''}${cp.nominal != null ? ` (Nom: ${cp.nominal})` : ''}`;
+            }
+
+            let controlHtml = '';
+            if (cp.tipo_evaluacion === 'NUMERICO') {
+                controlHtml = `<input type="number" step="any" class="chk-val" style="width:140px;" placeholder="Valor (${esc(cp.unidad || '')})" value="${esc(cp.eval_val)}" oninput="setCpNumeric(${idx}, this.value)">`;
+            } else if (cp.tipo_evaluacion === 'OK_NOK') {
+                controlHtml = `
+                    <button type="button" class="cp-btn-toggle ${cp.conforme === true ? 'ok-active' : ''}" onclick="setCpOkNok(${idx}, true)">✅ OK</button>
+                    <button type="button" class="cp-btn-toggle ${cp.conforme === false ? 'nok-active' : ''}" onclick="setCpOkNok(${idx}, false)">❌ NOK</button>
+                `;
+            } else {
+                controlHtml = `
+                    <input type="text" class="chk-val" style="width:170px;" placeholder="Registro..." value="${esc(cp.eval_text)}" oninput="setCpText(${idx}, this.value, partControlPlan[${idx}].conforme)">
+                    <button type="button" class="cp-btn-toggle ${cp.conforme === true ? 'ok-active' : ''}" onclick="setCpText(${idx}, partControlPlan[${idx}].eval_text, true)">✅ OK</button>
+                    <button type="button" class="cp-btn-toggle ${cp.conforme === false ? 'nok-active' : ''}" onclick="setCpText(${idx}, partControlPlan[${idx}].eval_text, false)">❌ NOK</button>
+                `;
+            }
+
+            return `<div class="cp-item">
+                <div class="cp-item-top">
+                    <div style="min-width:0;flex:1;">
+                        <div style="font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                            <span>${cp.orden}. ${esc(cp.caracteristica)}</span>
+                            <span class="cp-crit ${critCls}">${esc(cp.criticidad)}</span>
+                        </div>
+                        <div style="font-size:11px;color:var(--muted);margin-top:2px;">
+                            <span class="mono">${esc(specTxt)}</span> · ${esc(cp.metodo_medicion)} (${esc(cp.tamano_muestra)})
+                        </div>
+                    </div>
+                    <span id="cpRowStatus-${idx}" class="status-badge bg-info">Pendiente</span>
+                </div>
+                <div class="cp-eval-row">${controlHtml}</div>
+                <div class="cp-react-alert" id="cpReact-${idx}">
+                    <i class="fas fa-triangle-exclamation"></i> Plan de Reacción: ${esc(cp.plan_reaccion)}
+                </div>
+            </div>`;
+        }).join('');
+
+        partControlPlan.forEach((_, idx) => refreshCpRowBadge(idx));
+        updateCpSummary();
+    }
+
+    function refreshCpRowBadge(idx) {
+        const cp = partControlPlan[idx];
+        const badge = document.getElementById(`cpRowStatus-${idx}`);
+        const react = document.getElementById(`cpReact-${idx}`);
+        if (!cp || !badge) return;
+        if (cp.conforme === true) {
+            badge.className = 'status-badge bg-success';
+            badge.textContent = '✅ EN SPEC';
+            if (react) react.style.display = 'none';
+        } else if (cp.conforme === false) {
+            badge.className = 'status-badge bg-danger';
+            badge.textContent = '❌ FUERA SPEC';
+            if (react) react.style.display = 'block';
+        } else {
+            badge.className = 'status-badge bg-info';
+            badge.textContent = 'Pendiente';
+            if (react) react.style.display = 'none';
+        }
+    }
+
+    function updateCpSummary() {
+        const pill = document.getElementById('cpSummaryPill');
+        if (!pill) return;
+        if (!partControlPlan.length) {
+            pill.className = 'status-badge bg-info';
+            pill.textContent = 'Sin Plan configurado';
+            return;
+        }
+        const total = partControlPlan.length;
+        const okCnt = partControlPlan.filter(c => c.conforme === true).length;
+        const nokCnt = partControlPlan.filter(c => c.conforme === false).length;
+        if (nokCnt > 0) {
+            pill.className = 'status-badge bg-danger';
+            pill.textContent = `${okCnt}/${total} EN SPEC · ${nokCnt} FUERA SPEC`;
+        } else if (okCnt === total) {
+            pill.className = 'status-badge bg-success';
+            pill.textContent = `${okCnt}/${total} EN SPEC`;
+        } else {
+            pill.className = 'status-badge bg-warn';
+            pill.textContent = `${okCnt}/${total} evaluados`;
+        }
+    }
+
+    function setCpNumeric(idx, rawVal) {
+        const cp = partControlPlan[idx];
+        if (!cp) return;
+        cp.eval_val = rawVal;
+        if (rawVal === '' || rawVal === null) {
+            cp.conforme = null;
+        } else {
+            const num = parseFloat(rawVal);
+            if (Number.isNaN(num)) {
+                cp.conforme = null;
+            } else {
+                const minOk = cp.tol_min === null || cp.tol_min === undefined || num >= Number(cp.tol_min);
+                const maxOk = cp.tol_max === null || cp.tol_max === undefined || num <= Number(cp.tol_max);
+                cp.conforme = minOk && maxOk;
+            }
+        }
+        refreshCpRowBadge(idx);
+        updateCpSummary();
+    }
+
+    function setCpOkNok(idx, isOk) {
+        const cp = partControlPlan[idx];
+        if (!cp) return;
+        cp.conforme = isOk;
+        cp.eval_text = isOk ? 'OK' : 'NOK';
+        renderPartControlPlanUi();
+    }
+
+    function setCpText(idx, textVal, isOk) {
+        const cp = partControlPlan[idx];
+        if (!cp) return;
+        cp.eval_text = textVal;
+        if (isOk !== undefined && isOk !== null) cp.conforme = isOk;
+        renderPartControlPlanUi();
+    }
+
     function onPartSelect() {
         const valStr = (document.getElementById('partInput').value || '').trim().toUpperCase();
         selectedPart = parts.find(p => String(p.part_number || '').toUpperCase() === valStr) || null;
         renderChecklistUi();
+        loadPartControlPlan(selectedPart?.id || null);
     }
 
     async function init() {
@@ -959,6 +1186,7 @@
         if (qMachId) document.getElementById('machineInput').value = String(qMachId);
 
         renderChecklistUi();
+        await loadPartControlPlan(selectedPart?.id || null);
         await Promise.all([loadInspections(), loadWmsQuality(), loadFpyMonitor()]);
     }
 
@@ -985,6 +1213,19 @@
                 return false;
             });
             if (missing) return alert('Completa todos los puntos obligatorios de inspección (incluyendo mediciones numéricas/texto).');
+
+            if (partControlPlan.length) {
+                const cpPending = partControlPlan.some(c => c.conforme === null);
+                if (cpPending) return alert('Evalúa todas las características del Plan de Control del N/P antes de aprobar la Primera Pieza.');
+                const cpCriticalFail = partControlPlan.find(c => c.conforme === false && (c.criticidad === 'CC' || c.criticidad === 'SC'));
+                if (cpCriticalFail) {
+                    return alert(`❌ No se puede APROBAR: la característica crítica "${cpCriticalFail.caracteristica}" (${cpCriticalFail.criticidad}) está FUERA DE ESPECIFICACIÓN.\n\nPlan de Reacción: ${cpCriticalFail.plan_reaccion}`);
+                }
+                const cpAnyFail = partControlPlan.find(c => c.conforme === false);
+                if (cpAnyFail && !confirm(`⚠️ "${cpAnyFail.caracteristica}" está FUERA DE SPEC. ¿Deseas guardar como APROBADO de todos modos?`)) {
+                    return;
+                }
+            }
         } else if (!notes) {
             return alert('Cuando el veredicto es RECHAZADO, captura el motivo en Observaciones.');
         }
@@ -994,9 +1235,25 @@
         const woFolio = (document.getElementById('woInput').value || '').trim() || null;
         const poObj = woFolio ? productionOrders.find(po => String(po.folio || '').toUpperCase() === woFolio.toUpperCase()) : null;
         const userEmail = window.KraemAuth?.user?.email || 'Calidad';
+        const evaluatedCp = partControlPlan.filter(c => c.conforme !== null);
+        let checklistExecId = null;
 
         if (activeChecklist?.id) {
-            const { error: exErr } = await client.from('checklist_executions').insert([{
+            const responsesPayload = renderedChecks.map(c => ({ orden: c.orden, item_id: c.item_id || null, texto: c.texto, tipo: c.tipo_respuesta, done: !!c.done, valor: c.val || null }));
+            if (evaluatedCp.length) {
+                responsesPayload.push({
+                    tipo: 'CONTROL_PLAN_SUMMARY',
+                    control_plan_results: evaluatedCp.map(c => ({
+                        control_plan_id: c.id,
+                        caracteristica: c.caracteristica,
+                        criticidad: c.criticidad,
+                        valor_medido: c.tipo_evaluacion === 'NUMERICO' && c.eval_val !== '' ? Number(c.eval_val) : null,
+                        valor_texto: c.eval_text || null,
+                        conforme: c.conforme
+                    }))
+                });
+            }
+            const { data: exData, error: exErr } = await client.from('checklist_executions').insert([{
                 checklist_id: activeChecklist.id,
                 production_order_id: poObj?.id || null,
                 wo_folio: woFolio,
@@ -1004,11 +1261,39 @@
                 machine_id: machId ? Number(machId) : null,
                 execution_type: 'ARRANQUE_PRIMERA_PIEZA',
                 status: verdict,
-                responses: renderedChecks.map(c => ({ orden: c.orden, item_id: c.item_id || null, texto: c.texto, tipo: c.tipo_respuesta, done: !!c.done, valor: c.val || null })),
+                responses: responsesPayload,
                 notes: notes || null,
                 executed_by_email: userEmail
-            }]);
+            }]).select('id').single();
             if (exErr) return alert('Error guardando ejecución de checklist: ' + exErr.message);
+            checklistExecId = exData?.id || null;
+        }
+
+        if (evaluatedCp.length) {
+            const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
+            const medRows = evaluatedCp.map(c => ({
+                planta_id: activePlantId,
+                origen: 'PRIMERA_PIEZA',
+                checklist_execution_id: checklistExecId,
+                part_id: selectedPart.id,
+                control_plan_id: c.id,
+                maquina: machObj ? machObj.machine_code : null,
+                caracteristica: c.caracteristica,
+                criticidad: c.criticidad,
+                tipo_evaluacion: c.tipo_evaluacion,
+                nominal: c.nominal,
+                tol_min: c.tol_min,
+                tol_max: c.tol_max,
+                unidad: c.unidad,
+                valor_medido: c.tipo_evaluacion === 'NUMERICO' && c.eval_val !== '' ? Number(c.eval_val) : null,
+                valor_texto: c.tipo_evaluacion !== 'NUMERICO' ? (c.eval_text || (c.conforme ? 'OK' : 'NOK')) : null,
+                conforme: !!c.conforme,
+                plan_reaccion_aplicado: c.conforme === false ? c.plan_reaccion : null,
+                inspector_email: userEmail,
+                inspector_nombre: userEmail
+            }));
+            const { error: medErr } = await client.from('calidad_inspeccion_mediciones').insert(medRows);
+            if (medErr) console.warn('Aviso calidad_inspeccion_mediciones:', medErr.message);
         }
 
         const { error: qiErr } = await client.from('quality_inspections').insert([{
