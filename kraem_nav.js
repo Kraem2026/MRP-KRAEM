@@ -89,7 +89,8 @@
       'admin_areas.html': { parent: 'dashboard.html', title: 'Subáreas Operativas', group: '5.1 Gobernanza' },
       'configuracion_sistema.html': { parent: 'dashboard.html', title: 'Configuración del Sistema', group: '5.1 Gobernanza' },
       'apex_clientes_admin.html': { parent: 'configuracion_sistema.html', title: 'Clientes GO·ON & Cobranza', group: '5.1 Gobernanza' },
-      'dashboard.html': { parent: null, title: 'Dashboard Operativo', group: 'General' }
+      'dashboard.html': { parent: null, title: 'Dashboard Operativo', group: 'General' },
+      'mis_tareas.html': { parent: 'dashboard.html', title: 'Mis Tareas & Contramedidas', group: 'Flujo Operativo' }
     },
 
     isInsideShell: function () {

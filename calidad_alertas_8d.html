@@ -222,6 +222,7 @@
       <a href="calidad_control.html" class="btn"><i class="fas fa-shield-check"></i> Control Calidad</a>
       <a href="calidad_plan_control.html" class="btn"><i class="fas fa-ruler-combined"></i> Plan de Control</a>
       <a href="calidad_ppms_tablero.html" class="btn"><i class="fas fa-chart-line"></i> PPMs &amp; Scrap</a>
+      <a href="mis_tareas.html" class="btn btn-warn"><i class="fas fa-tasks"></i> Mis Tareas &amp; SLA</a>
       <button class="btn" onclick="cargarTodo()" title="Actualizar"><i class="fas fa-rotate"></i></button>
       <button class="btn" onclick="toggleTheme()" title="Tema"><i id="themeIcon" class="fas fa-moon"></i></button>
     </div>
@@ -646,8 +647,60 @@
   </div>
 </div>
 
+<!-- MODAL ASIGNAR CONTRAMEDIDA / TAREA A PERSONAL -->
+<div class="modal-backdrop" id="assignTaskModal" onclick="if(event.target===this) closeModal('assignTaskModal')">
+  <div class="modal-box" style="max-width:620px;">
+    <div class="modal-head">
+      <h3 id="assignModalTitle"><i class="fas fa-user-plus" style="color:var(--primary)"></i> Asignar Contramedida al Personal</h3>
+      <button type="button" class="btn btn-sm" onclick="closeModal('assignTaskModal')"><i class="fas fa-times"></i></button>
+    </div>
+    <form onsubmit="event.preventDefault(); saveAssignedTask();">
+      <div class="form-grid-3">
+        <div class="fg"><label>Referencia</label><input id="atRef" class="mono" readonly></div>
+        <div class="fg"><label>N/P</label><input id="atPart" class="mono" readonly></div>
+        <div class="fg">
+          <label>Prioridad</label>
+          <select id="atPrioridad">
+            <option value="CRITICA">CRÍTICA</option>
+            <option value="ALTA" selected>ALTA</option>
+            <option value="MEDIA">MEDIA</option>
+            <option value="BAJA">BAJA</option>
+          </select>
+        </div>
+      </div>
+      <div class="fg" style="margin-top:8px;">
+        <label>Asignar a Personal (Lista RH / Usuarios del Sistema) *</label>
+        <select id="atAssignee" required></select>
+      </div>
+      <div class="fg" style="margin-top:8px;">
+        <label>Título de la Contramedida / Tarea *</label>
+        <input id="atTitulo" required placeholder="Ej. Contener lote sospechoso y ejecutar análisis 8D">
+      </div>
+      <div class="fg" style="margin-top:8px;">
+        <label>Instrucciones / Qué debe contestar *</label>
+        <textarea id="atDesc" rows="3" required></textarea>
+      </div>
+      <div class="form-grid" style="margin-top:8px;">
+        <div class="fg">
+          <label>Fecha y Hora Máxima para Iniciar Contramedida *</label>
+          <input type="datetime-local" id="atMaxInit" required>
+        </div>
+        <div class="fg">
+          <label>Fecha Compromiso de Cierre *</label>
+          <input type="date" id="atDue" required>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button type="button" class="btn" onclick="closeModal('assignTaskModal')">Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="btnSaveAssignTask"><i class="fas fa-paper-plane"></i> Asignar Contramedida</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <script>
-  let partsList = [], defectsList = [], wmsInvRows = [], macroAreas = [], mesMachines = [];
+  let partsList = [], defectsList = [], wmsInvRows = [], macroAreas = [], mesMachines = [], staffAssignList = [];
+  let assignContext = null;
   let alertasRows = [], ncrRows = [], desvRows = [];
   let editAlertaId = null, edit8dId = null, editDesvId = null;
   let ncrActionsTmp = [];
@@ -887,7 +940,7 @@
     }
     const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
 
-    const [partsData, defRes, invData, rAreasGen, rMach] = await Promise.all([
+    const [partsData, defRes, invData, rAreasGen, rMach, rEmp, rProf] = await Promise.all([
       window.fetchAllRows('parts', {
         select: 'id, part_number, part_name, client, obsolete, is_archived_duplicate',
         filter: q => q.eq('obsolete', false).eq('is_archived_duplicate', false),
@@ -896,8 +949,12 @@
       client.from('defects').select('Defect_name, activo').order('Defect_name'),
       window.fetchAllRows('v_inventory_by_location', { filter: q => q.gt('quantity', 0), orderBy: 'part_number' }).catch(() => []),
       client.from('areas_generales').select('id, nombre, planta_id, active').eq('active', true).order('nombre'),
-      client.from('mes_machines').select('id, machine_code, machine_name, area_general_id, active').eq('active', true).order('machine_code')
+      client.from('mes_machines').select('id, machine_code, machine_name, area_general_id, active').eq('active', true).order('machine_code'),
+      client.from('rh_empleados').select('id, nombre_completo, estatus').eq('estatus', 'ACTIVO').order('nombre_completo'),
+      client.from('user_profiles').select('user_id, email, full_name, role, empleado_id, active').eq('active', true).order('full_name')
     ]);
+
+    buildStaffAssignList(rEmp.data || [], rProf.data || []);
 
     partsList = Array.isArray(partsData) ? partsData : [];
     defectsList = (defRes.data || []).filter(d => d.activo !== false && d.Defect_name);
@@ -988,6 +1045,7 @@
         <td style="text-align:right;white-space:nowrap;">
           <button type="button" class="btn btn-sm" onclick="pdfAlerta(${r.id})" title="Imprimir Poster Alerta"><i class="fas fa-file-pdf" style="color:var(--danger)"></i> PDF Piso</button>
           ${canEditCalidad ? `
+            <button type="button" class="btn btn-sm btn-primary" onclick="openAssignTaskModal('ALERTA', ${r.id})" title="Asignar contramedida a personal"><i class="fas fa-user-plus"></i> Asignar</button>
             <button type="button" class="btn btn-sm" onclick="openAlertaModal(${r.id})"><i class="fas fa-pen"></i></button>
             <button type="button" class="btn btn-sm btn-warn" onclick="escalarAlertaA8d(${r.id})" title="Escalar a 8D"><i class="fas fa-arrow-up-right-from-square"></i> 8D</button>
             ${r.estatus === 'ACTIVA' ? `<button type="button" class="btn btn-sm btn-success" onclick="cerrarAlerta(${r.id})"><i class="fas fa-check"></i></button>` : ''}
@@ -1338,6 +1396,7 @@
         <td><span class="chip ${stCls}">${esc(r.estatus)}</span></td>
         <td style="text-align:right;white-space:nowrap;">
           <button type="button" class="btn btn-sm" onclick="pdf8d(${r.id})" title="PDF Oficial 8D"><i class="fas fa-file-pdf" style="color:var(--danger)"></i> PDF 8D</button>
+          ${canEditCalidad ? `<button type="button" class="btn btn-sm btn-warn" onclick="openAssignTaskModal('8D', ${r.id})" title="Asignar respuesta 8D a personal"><i class="fas fa-user-plus"></i> Asignar</button>` : ''}
           <button type="button" class="btn btn-sm btn-primary" onclick="open8dModal(${r.id})"><i class="fas fa-folder-open"></i> Abrir 8D</button>
         </td>
       </tr>`;
@@ -1745,6 +1804,128 @@
 
     drawPdfSignatures(doc, Math.max(doc.lastAutoTable.finalY + 28, 246), ['Solicitó: ' + (r.solicitado_por || 'Calidad'), 'Ing. / Calidad', 'Aprobó: ' + (r.aprobado_por || 'Gerencia')]);
     doc.save(`Desviacion_${r.folio}.pdf`);
+  }
+
+  function buildStaffAssignList(emps, profs) {
+    const byEmpId = {};
+    const usedUsers = new Set();
+    profs.forEach(p => { if (p.empleado_id) byEmpId[String(p.empleado_id)] = p; });
+
+    staffAssignList = [];
+    emps.forEach(e => {
+      const p = byEmpId[String(e.id)] || null;
+      if (p?.user_id) usedUsers.add(String(p.user_id));
+      staffAssignList.push({
+        empleado_id: e.id,
+        user_id: p?.user_id || null,
+        email: p?.email || null,
+        nombre: e.nombre_completo,
+        hasAccount: !!p?.user_id,
+        role: p?.role || ''
+      });
+    });
+    profs.forEach(p => {
+      if (!usedUsers.has(String(p.user_id))) {
+        staffAssignList.push({
+          empleado_id: p.empleado_id || null,
+          user_id: p.user_id,
+          email: p.email,
+          nombre: p.full_name || p.email,
+          hasAccount: true,
+          role: p.role || ''
+        });
+      }
+    });
+
+    const sel = document.getElementById('atAssignee');
+    if (sel) {
+      sel.innerHTML = '<option value="">-- Selecciona responsable de RH / Usuario --</option>' +
+        staffAssignList.map((s, i) => `<option value="${i}">${esc(s.nombre)}${s.hasAccount ? ` [Usuario en sistema: ${esc(s.role || s.email)}]` : ' (RH sin cuenta web)'}</option>`).join('');
+    }
+  }
+
+  function openAssignTaskModal(sourceType, rowId) {
+    if (!canEditCalidad) return;
+    const isAlert = sourceType === 'ALERTA';
+    const row = isAlert
+      ? alertasRows.find(x => sameId(x.id, rowId))
+      : ncrRows.find(x => sameId(x.id, rowId));
+    if (!row) return;
+
+    assignContext = { sourceType, row };
+    document.getElementById('atRef').value = row.folio;
+    document.getElementById('atPart').value = row.part_number || '-';
+    document.getElementById('atPrioridad').value = row.severidad === 'CRITICA' ? 'CRITICA' : 'ALTA';
+    document.getElementById('atTitulo').value = isAlert
+      ? `Contramedida ${row.folio}: ${row.defecto} (${row.part_number})`
+      : `Responder 8D ${row.folio}: ${row.defecto} (${row.part_number})`;
+    document.getElementById('atDesc').value = isAlert
+      ? `${row.descripcion_falla}\nContención solicitada: ${row.accion_contencion}`
+      : `${row.d2_problema}\n${row.d3_contencion ? 'Contención: ' + row.d3_contencion : ''}`;
+
+    const plus4 = new Date(Date.now() + 4 * 3600000);
+    document.getElementById('atMaxInit').value = new Date(plus4.getTime() - plus4.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    const plus7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    document.getElementById('atDue').value = (!isAlert && row.fecha_compromiso) ? row.fecha_compromiso : plus7;
+    document.getElementById('atAssignee').value = '';
+    document.getElementById('assignTaskModal').classList.add('open');
+  }
+
+  async function saveAssignedTask() {
+    if (!assignContext) return;
+    const idx = document.getElementById('atAssignee').value;
+    if (idx === '') return alert('Selecciona a un responsable.');
+    const person = staffAssignList[Number(idx)];
+    if (!person) return;
+
+    const { sourceType, row } = assignContext;
+    const isAlert = sourceType === 'ALERTA';
+    const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
+    const year = new Date().getFullYear();
+    const folio = `TAR-${year}-${String(Math.floor(100 + Math.random() * 900))}-${String(Date.now()).slice(-3)}`;
+
+    const btn = document.getElementById('btnSaveAssignTask');
+    btn.disabled = true;
+    try {
+      const { error } = await client.from('erp_tareas').insert([{
+        folio,
+        planta_id: activePlantId,
+        modulo: 'CALIDAD',
+        tipo: isAlert ? 'CONTRAMEDIDA_ALERTA' : 'RESPUESTA_8D',
+        alerta_id: isAlert ? row.id : null,
+        ncr_8d_id: !isAlert ? row.id : null,
+        referencia_folio: row.folio,
+        part_id: row.part_id || null,
+        part_number: row.part_number || null,
+        area: row.area || null,
+        maquina: row.maquina || null,
+        titulo: document.getElementById('atTitulo').value.trim(),
+        descripcion: document.getElementById('atDesc').value.trim(),
+        prioridad: document.getElementById('atPrioridad').value,
+        asignado_empleado_id: person.empleado_id,
+        asignado_user_id: person.user_id,
+        asignado_nombre: person.nombre,
+        asignado_email: person.email,
+        asignado_por_user_id: window.KraemAuth?.user?.id || null,
+        asignado_por_email: window.KraemAuth?.user?.email || null,
+        asignado_por_nombre: window.KraemAuth?.profile?.full_name || window.KraemAuth?.user?.email || 'Calidad',
+        fecha_max_inicio: new Date(document.getElementById('atMaxInit').value).toISOString(),
+        fecha_compromiso: document.getElementById('atDue').value
+      }]);
+
+      if (error) {
+        if (isMissingSchemaError(error)) {
+          return alert('Primero ejecuta calidad_fase4_tareas_contramedidas.sql en Supabase para activar la asignación de tareas.');
+        }
+        throw error;
+      }
+      closeModal('assignTaskModal');
+      alert(`✅ Contramedida ${folio} asignada a ${person.nombre}. Aparecerá en su pantalla "Mis Tareas".`);
+    } catch (e) {
+      alert('Error asignando contramedida: ' + (e.message || e));
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   document.addEventListener('DOMContentLoaded', async () => {

@@ -1911,6 +1911,10 @@
         <div class="link-left"><i class="fas fa-chart-pie" style="color:#10b981;"></i> <span>Métricas & Gerencia</span></div>
         <span class="link-badge">KPI</span>
       </div>
+      <a href="mis_tareas.html" class="sidebar-link" style="text-decoration:none;">
+        <div class="link-left"><i class="fas fa-tasks" style="color:#f59e0b;"></i> <span>Mis Tareas</span></div>
+        <span class="link-badge" id="sideTasksBadge">0</span>
+      </a>
 
       <div class="menu-cat">1. Operaciones & Planta</div>
       <div class="sidebar-tree-group" data-section="sec-ingenieria">
@@ -2058,6 +2062,11 @@
           <span class="role-tag" id="userRoleTxt">ADMIN</span>
         </div>
 
+        <a href="mis_tareas.html" class="btn-top" id="btnTopMisTareas" title="Mis Tareas y Contramedidas Asignadas" style="text-decoration:none;">
+          <i class="fas fa-tasks" style="color:#f59e0b;"></i>
+          <span>Mis Tareas</span>
+          <span id="topTasksBadge" style="display:none;background:#f43f5e;color:#fff;font-size:0.62rem;font-weight:800;padding:1px 6px;border-radius:999px;">0</span>
+        </a>
         <button class="btn-top" onclick="toggleInspectorDrawer()" title="Panel Inspector de Planta">
           <i class="fas fa-sliders-h" style="color:var(--primary);"></i>
           <span>Inspector</span>
@@ -4200,6 +4209,11 @@ window.addEventListener('keydown', (e) => {
           <span class="cmd-name">Alertas, Desviaciones &amp; 8D (NCR)</span>
           <span class="cmd-path">1.6 Calidad · Quality Alerts y Concesiones</span>
         </a>
+        <a href="mis_tareas.html" class="cmd-item">
+          <i class="fas fa-tasks text-amber"></i>
+          <span class="cmd-name">Mis Tareas &amp; Contramedidas SLA</span>
+          <span class="cmd-path">Personal · Alertas, 8D y Tiempos</span>
+        </a>
         <a href="configuracion_sistema.html" class="cmd-item">
           <i class="fas fa-sliders-h text-blue"></i>
           <span class="cmd-name">Configuración del Sistema GO·ON</span>
@@ -4232,10 +4246,49 @@ async function cargarPendientesAutorizacionSgc() {
     document.getElementById('sgcPendingList').textContent = data.map(d => `${d.doc_codigo} (Rev. ${d.revision})`).join(' · ');
   } catch (e) { console.warn('cargarPendientesAutorizacionSgc:', e); }
 }
+async function cargarContadorMisTareas() {
+  try {
+    if (!window.supabaseClient) return;
+    const auth = window.KraemAuth || {};
+    const uid = auth.user?.id || null;
+    const empId = auth.profile?.empleado_id || null;
+    const email = (auth.user?.email || auth.profile?.email || '').toLowerCase();
+    const { data, error } = await window.supabaseClient
+      .from('erp_tareas')
+      .select('id, asignado_user_id, asignado_empleado_id, asignado_email, estatus')
+      .neq('estatus', 'COMPLETADA');
+    if (error) return;
+    const mine = (data || []).filter(t => {
+      if (uid && t.asignado_user_id === uid) return true;
+      if (empId && t.asignado_empleado_id === empId) return true;
+      if (email && t.asignado_email && t.asignado_email.toLowerCase() === email) return true;
+      return false;
+    });
+    const count = mine.length;
+    const topB = document.getElementById('topTasksBadge');
+    const sideB = document.getElementById('sideTasksBadge');
+    if (topB) {
+      topB.textContent = count;
+      topB.style.display = count > 0 ? 'inline-block' : 'none';
+    }
+    if (sideB) {
+      sideB.textContent = count;
+      if (count > 0) {
+        sideB.style.background = 'rgba(244, 63, 94, 0.18)';
+        sideB.style.color = '#fda4af';
+        sideB.style.borderColor = 'rgba(244, 63, 94, 0.35)';
+      }
+    }
+  } catch (e) { /* erp_tareas opcional antes de ejecutar migración */ }
+}
 if (window.KraemAuth && window.KraemAuth.ready) {
   cargarPendientesAutorizacionSgc();
+  cargarContadorMisTareas();
 } else {
-  document.addEventListener('kraem:authready', cargarPendientesAutorizacionSgc, { once: true });
+  document.addEventListener('kraem:authready', () => {
+    cargarPendientesAutorizacionSgc();
+    cargarContadorMisTareas();
+  }, { once: true });
 }
 </script>
 </body>

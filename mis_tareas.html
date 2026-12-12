@@ -1,0 +1,1144 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Mis Tareas, Contramedidas &amp; Métricas SLA | KRAEM by GO·ON</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="kraem_plantas.js"></script>
+  <script src="kraem_nav.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <style>
+    :root {
+      --bg: #f8fafc; --card: #ffffff; --surface: #f1f5f9;
+      --text: #0f172a; --muted: #475569; --dim: #64748b;
+      --border: #cbd5e1; --primary: #2563eb; --primary-soft: rgba(37, 99, 235, 0.08);
+      --success: #16a34a; --success-soft: rgba(22, 163, 74, 0.12);
+      --warning: #d97706; --warning-soft: rgba(217, 119, 6, 0.12);
+      --danger: #dc2626; --danger-soft: rgba(220, 38, 38, 0.12);
+    }
+    [data-theme="dark"] {
+      --bg: #090d16; --card: #0f1629; --surface: #151e34;
+      --text: #f8fafc; --muted: #94a3b8; --dim: #64748b;
+      --border: rgba(255, 255, 255, 0.09); --primary: #3b82f6; --primary-soft: rgba(59, 130, 246, 0.14);
+      --success: #10b981; --success-soft: rgba(16, 185, 129, 0.14);
+      --warning: #f59e0b; --warning-soft: rgba(245, 158, 11, 0.14);
+      --danger: #f43f5e; --danger-soft: rgba(244, 63, 94, 0.14);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 16px;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: var(--bg); color: var(--text); font-size: 13px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .wrap { max-width: 1560px; margin: 0 auto; }
+    .mono, .num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums; font-feature-settings: "tnum";
+    }
+
+    .topbar {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 10px; margin-bottom: 12px; padding: 10px 14px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    }
+    .top-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .top-title h1 { margin: 0; font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .top-title p { margin: 2px 0 0; font-size: 11.5px; color: var(--muted); }
+    .top-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    .btn {
+      padding: 7px 11px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font-size: 12px; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+      text-decoration: none; transition: 0.14s; white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--primary); color: var(--primary); }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff !important; }
+    .btn-success { background: var(--success); border-color: var(--success); color: #fff !important; }
+    .btn-warn { background: var(--warning); border-color: var(--warning); color: #fff !important; }
+    .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff !important; }
+    .btn-sm { padding: 4px 8px; font-size: 11px; border-radius: 6px; }
+
+    .setup-banner {
+      display: none; margin-bottom: 12px; padding: 12px 14px; border-radius: 10px;
+      border: 1px solid rgba(245, 158, 11, 0.45); border-left: 4px solid var(--warning);
+      background: var(--warning-soft); font-size: 12.5px; line-height: 1.45;
+    }
+    .setup-banner strong { color: var(--warning); }
+
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px; margin-bottom: 12px;
+    }
+    @media (max-width: 900px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .kpi-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 11px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .kpi-lbl { font-size: 10.5px; font-weight: 800; text-transform: uppercase; color: var(--muted); letter-spacing: 0.4px; }
+    .kpi-val { font-size: 21px; font-weight: 900; margin-top: 2px; }
+    .kpi-sub { font-size: 11px; color: var(--dim); margin-top: 1px; }
+    .kpi-ico { width: 34px; height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 14px; flex-shrink: 0; }
+
+    .chip {
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px;
+      border-radius: 5px; font-size: 10.5px; font-weight: 800; border: 1px solid transparent; white-space: nowrap;
+    }
+    .chip-ok { background: var(--success-soft); color: var(--success); border-color: rgba(16, 185, 129, 0.35); }
+    .chip-warn { background: var(--warning-soft); color: var(--warning); border-color: rgba(245, 158, 11, 0.35); }
+    .chip-bad { background: var(--danger-soft); color: var(--danger); border-color: rgba(244, 63, 94, 0.35); }
+    .chip-info { background: var(--primary-soft); color: var(--primary); border-color: rgba(59, 130, 246, 0.35); }
+    .chip-muted { background: var(--surface); color: var(--muted); border-color: var(--border); }
+
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 12px; }
+    .tabs-bar {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+      gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface);
+    }
+    .tab-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab-btn {
+      padding: 7px 12px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--card); color: var(--muted); font-size: 12px; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .tab-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    .toolbar {
+      padding: 10px 14px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    }
+    .input-sm {
+      padding: 6px 10px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font-size: 12px; outline: none;
+    }
+    .input-sm:focus { border-color: var(--primary); }
+
+    .table-scroll { overflow-x: auto; max-height: 520px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th {
+      background: var(--surface); color: var(--muted); font-size: 10.5px; font-weight: 800;
+      text-transform: uppercase; letter-spacing: 0.4px; padding: 8px 10px;
+      border-bottom: 1px solid var(--border); text-align: left; position: sticky; top: 0; z-index: 2; white-space: nowrap;
+    }
+    td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tr:hover td { background: rgba(148, 163, 184, 0.05); }
+    .text-right { text-align: right; }
+
+    .charts-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; padding: 14px; }
+    @media (max-width: 1024px) { .charts-grid { grid-template-columns: 1fr; } }
+    .chart-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .chart-card h4 { margin: 0 0 8px; font-size: 12px; font-weight: 800; text-transform: uppercase; color: var(--muted); }
+    .chart-box { height: 270px; position: relative; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(3, 7, 18, 0.72); backdrop-filter: blur(4px);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 2000;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      width: 100%; max-width: 680px; max-height: 92vh; overflow-y: auto; padding: 18px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
+    }
+    .modal-head {
+      display: flex; justify-content: space-between; align-items: center;
+      padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .modal-head h3 { margin: 0; font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .form-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 640px) { .form-grid, .form-grid-3 { grid-template-columns: 1fr; } }
+    .fg { display: flex; flex-direction: column; gap: 4px; }
+    .fg label { font-size: 10.5px; font-weight: 800; text-transform: uppercase; color: var(--muted); }
+    .fg input, .fg select, .fg textarea {
+      width: 100%; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font-size: 12.5px; font-family: inherit;
+    }
+    .info-box {
+      padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--surface); font-size: 12px; line-height: 1.45; margin-bottom: 10px;
+    }
+    .evid-img-box {
+      margin-top: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 8px;
+      background: var(--surface); text-align: center;
+    }
+    .evid-img-box img { max-width: 100%; max-height: 220px; border-radius: 6px; object-fit: contain; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div class="top-left">
+      <button class="btn" onclick="KraemNav.back('dashboard.html')"><i class="fas fa-arrow-left"></i> <span>Dashboard</span></button>
+      <div class="top-title">
+        <h1>
+          <i class="fas fa-tasks" style="color:var(--warning)"></i>
+          <span>Mis Tareas, Contramedidas &amp; Métricas SLA</span>
+          <span class="chip chip-info" id="userBadgeChip"><i class="fas fa-user"></i> <span id="lblActiveUser">Cargando...</span></span>
+        </h1>
+        <p>Bandeja personal de contramedidas asignadas, respuesta directa a Alertas/8D y medición de tiempos de respuesta y cierre</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <a href="calidad_alertas_8d.html" class="btn"><i class="fas fa-bell"></i> Alertas &amp; 8D</a>
+      <a href="calidad_control.html" class="btn"><i class="fas fa-shield-check"></i> Control Calidad</a>
+      <button type="button" class="btn btn-primary" onclick="openNewTaskModal()"><i class="fas fa-plus"></i> Asignar Tarea</button>
+      <button class="btn" onclick="cargarTodo()" title="Actualizar"><i class="fas fa-rotate"></i></button>
+      <button class="btn" onclick="toggleTheme()" title="Tema"><i id="themeIcon" class="fas fa-moon"></i></button>
+    </div>
+  </header>
+
+  <div class="setup-banner" id="setupBanner">
+    <strong><i class="fas fa-triangle-exclamation"></i> Tabla pendiente en Supabase:</strong>
+    La tabla <code>erp_tareas</code> aún no existe en la base de datos.
+    Ejecuta <code>calidad_fase4_tareas_contramedidas.sql</code> en <strong>Supabase → SQL Editor</strong> para activar la bandeja de tareas y gráficas SLA.
+  </div>
+
+  <!-- 4 KPIs -->
+  <section class="kpi-grid">
+    <div class="kpi-card">
+      <div>
+        <div class="kpi-lbl">Mis Tareas Activas</div>
+        <div class="kpi-val num" id="kpiMyOpen">0</div>
+        <div class="kpi-sub" id="kpiMyOpenSub">0 abiertas en planta</div>
+      </div>
+      <div class="kpi-ico" style="background:var(--primary-soft);color:var(--primary);"><i class="fas fa-inbox"></i></div>
+    </div>
+    <div class="kpi-card">
+      <div>
+        <div class="kpi-lbl">Contramedidas Atrasadas</div>
+        <div class="kpi-val num" id="kpiOverdue" style="color:var(--danger);">0</div>
+        <div class="kpi-sub" id="kpiOverdueSub">0 por iniciar · 0 por cerrar</div>
+      </div>
+      <div class="kpi-ico" style="background:var(--danger-soft);color:var(--danger);"><i class="fas fa-clock"></i></div>
+    </div>
+    <div class="kpi-card">
+      <div>
+        <div class="kpi-lbl">Prom. Respuesta (Inicio)</div>
+        <div class="kpi-val num" id="kpiAvgResp">-- hrs</div>
+        <div class="kpi-sub" id="kpiAvgRespSub">Asignación → 1ª acción</div>
+      </div>
+      <div class="kpi-ico" style="background:var(--warning-soft);color:var(--warning);"><i class="fas fa-stopwatch"></i></div>
+    </div>
+    <div class="kpi-card">
+      <div>
+        <div class="kpi-lbl">Prom. Tiempo de Cierre</div>
+        <div class="kpi-val num" id="kpiAvgClose">-- hrs</div>
+        <div class="kpi-sub" id="kpiSlaPct">0% cerradas a tiempo</div>
+      </div>
+      <div class="kpi-ico" style="background:var(--success-soft);color:var(--success);"><i class="fas fa-check-double"></i></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="tabs-bar">
+      <div class="tab-btns">
+        <button type="button" class="tab-btn active" id="tabBtn-mis" onclick="switchTab('mis')"><i class="fas fa-user-check"></i> 1. Mis Tareas Asignadas <span class="chip chip-info num" id="badgeTabMis">0</span></button>
+        <button type="button" class="tab-btn" id="tabBtn-planta" onclick="switchTab('planta')"><i class="fas fa-sitemap"></i> 2. Seguimiento Planta &amp; Validación <span class="chip chip-warn num" id="badgeTabVal">0</span></button>
+        <button type="button" class="tab-btn" id="tabBtn-metricas" onclick="switchTab('metricas')"><i class="fas fa-chart-bar"></i> 3. Métricas &amp; Gráficas SLA</button>
+      </div>
+    </div>
+
+    <!-- TAB 1: MIS TAREAS -->
+    <div class="tab-pane active" id="pane-mis">
+      <div class="toolbar">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input type="text" id="qMySearch" class="input-sm" placeholder="Buscar folio, N/P, título, referencia..." style="width:240px;" oninput="renderMyTasks()">
+          <select id="qMyFilter" class="input-sm" onchange="renderMyTasks()">
+            <option value="OPEN" selected>Pendientes / En Proceso / Rechazadas</option>
+            <option value="OVERDUE">Solo Atrasadas</option>
+            <option value="EN_VALIDACION">Enviadas (En Validación)</option>
+            <option value="COMPLETADA">Completadas</option>
+            <option value="ALL">Todas Mis Tareas</option>
+          </select>
+        </div>
+        <span style="font-size:11.5px;color:var(--muted);">Cada inicio y respuesta registra marca de tiempo real para el cálculo de SLA.</span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Folio / SLA</th>
+              <th>Referencia &amp; N/P</th>
+              <th>Tarea / Contramedida</th>
+              <th>Área / Máq.</th>
+              <th>Máx. Iniciar</th>
+              <th>Compromiso</th>
+              <th>Estatus</th>
+              <th class="text-right">Accionar</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyMyTasks"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB 2: SEGUIMIENTO PLANTA & VALIDACION -->
+    <div class="tab-pane" id="pane-planta">
+      <div class="toolbar">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input type="text" id="qAllSearch" class="input-sm" placeholder="Buscar folio, responsable, N/P..." style="width:230px;" oninput="renderAllTasks()">
+          <select id="qAllFilter" class="input-sm" onchange="renderAllTasks()">
+            <option value="ALL">Todas</option>
+            <option value="OVERDUE">🔴 Solo Atrasadas</option>
+            <option value="EN_VALIDACION">🔵 Por Validar (Calidad)</option>
+            <option value="PENDIENTE">Pendientes</option>
+            <option value="EN_PROCESO">En Proceso</option>
+            <option value="COMPLETADA">Completadas</option>
+          </select>
+          <select id="qAllOwner" class="input-sm" onchange="renderAllTasks()">
+            <option value="">Todos los responsables</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Folio / SLA</th>
+              <th>Responsable</th>
+              <th>Referencia &amp; N/P</th>
+              <th>Contramedida / Título</th>
+              <th>Máx. Iniciar</th>
+              <th>Compromiso</th>
+              <th>Tiempos (Resp / Cierre)</th>
+              <th>Estatus</th>
+              <th class="text-right">Revisar</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyAllTasks"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB 3: METRICAS & GRAFICAS SLA -->
+    <div class="tab-pane" id="pane-metricas">
+      <div class="charts-grid">
+        <div class="chart-card">
+          <h4><i class="fas fa-stopwatch" style="color:var(--primary)"></i> Tiempo Promedio de Inicio vs Cierre por Responsable (Horas)</h4>
+          <div class="chart-box"><canvas id="chartSlaTimes"></canvas></div>
+        </div>
+        <div class="chart-card">
+          <h4><i class="fas fa-chart-pie" style="color:var(--warning)"></i> Distribución de Cumplimiento SLA</h4>
+          <div class="chart-box"><canvas id="chartSlaDist"></canvas></div>
+        </div>
+      </div>
+      <div class="table-scroll" style="border-top:1px solid var(--border);">
+        <table>
+          <thead>
+            <tr>
+              <th>Responsable</th>
+              <th class="text-right">Total Tareas</th>
+              <th class="text-right">Completadas</th>
+              <th class="text-right">Atrasadas Actuales</th>
+              <th class="text-right">Prom. Respuesta (hrs)</th>
+              <th class="text-right">Prom. Cierre (hrs)</th>
+              <th class="text-right">% Cierre a Tiempo</th>
+            </tr>
+          </thead>
+          <tbody id="tbodySlaRank"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- MODAL RESPONDER / EVIDENCIA DE CONTRAMEDIDA -->
+<div class="modal-backdrop" id="respModal" onclick="if(event.target===this) closeModal('respModal')">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3 id="respModalTitle"><i class="fas fa-reply" style="color:var(--primary)"></i> Responder Contramedida / 8D</h3>
+      <button type="button" class="btn btn-sm" onclick="closeModal('respModal')"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="info-box" id="respTaskSummary"></div>
+    <form onsubmit="event.preventDefault(); submitTaskResponse();">
+      <div class="fg">
+        <label>Contramedida / Acción Realizada * (Se registra fecha/hora exacta)</label>
+        <textarea id="rContramedida" rows="3" required placeholder="Describe qué acción se ejecutó en piso/almacén/máquina..."></textarea>
+      </div>
+      <div class="form-grid" style="margin-top:8px;">
+        <div class="fg">
+          <label>Causa Raíz Detectada (Opcional / D4 en 8D)</label>
+          <textarea id="rCausaRaiz" rows="2" placeholder="Por qué ocurrió la falla..."></textarea>
+        </div>
+        <div class="fg">
+          <label>Acción Permanente / Prevención (D5–D7)</label>
+          <textarea id="rAccionPerm" rows="2" placeholder="Cómo evitamos que vuelva a pasar..."></textarea>
+        </div>
+      </div>
+      <div class="fg" style="margin-top:8px;">
+        <label>Foto de Evidencia (Opcional)</label>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <label class="btn btn-sm" style="cursor:pointer;"><i class="fas fa-camera"></i> Adjuntar / Tomar Foto<input type="file" accept="image/*" capture="environment" style="display:none;" onchange="handleRespPhoto(this)"></label>
+          <button type="button" class="btn btn-sm" id="btnClearRespPhoto" style="display:none;" onclick="clearRespPhoto()">Quitar foto</button>
+        </div>
+        <div class="evid-img-box" id="respPhotoPreview" style="display:none;"></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button type="button" class="btn" onclick="closeModal('respModal')">Cancelar</button>
+        <button type="submit" class="btn btn-success" id="btnSubmitResp"><i class="fas fa-paper-plane"></i> Enviar Evidencia y Cerrar Acción</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL VALIDAR / REVISAR TAREA (CALIDAD / SUPERVISIÓN) -->
+<div class="modal-backdrop" id="valModal" onclick="if(event.target===this) closeModal('valModal')">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3 id="valModalTitle"><i class="fas fa-clipboard-check" style="color:var(--success)"></i> Revisión de Evidencia</h3>
+      <button type="button" class="btn btn-sm" onclick="closeModal('valModal')"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="info-box" id="valDetailsBox"></div>
+    <div class="evid-img-box" id="valPhotoBox" style="display:none;"></div>
+    <div class="fg" style="margin-top:10px;">
+      <label>Comentarios de Validación (Calidad / Supervisor)</label>
+      <textarea id="valComment" rows="2" placeholder="Ej. Evidencia verificada en estación, lote conforme / o motivo de rechazo..."></textarea>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;" id="valActionsRow">
+      <button type="button" class="btn" onclick="closeModal('valModal')">Cerrar</button>
+      <button type="button" class="btn btn-danger" id="btnValReject" onclick="validateTask('RECHAZADA')"><i class="fas fa-undo"></i> Regresar a Responsable</button>
+      <button type="button" class="btn btn-success" id="btnValApprove" onclick="validateTask('COMPLETADA')"><i class="fas fa-check-double"></i> Aprobar Cierre</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL ASIGNAR NUEVA TAREA -->
+<div class="modal-backdrop" id="newTaskModal" onclick="if(event.target===this) closeModal('newTaskModal')">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3><i class="fas fa-user-plus" style="color:var(--primary)"></i> Asignar Nueva Tarea / Contramedida</h3>
+      <button type="button" class="btn btn-sm" onclick="closeModal('newTaskModal')"><i class="fas fa-times"></i></button>
+    </div>
+    <form onsubmit="event.preventDefault(); saveNewTask();">
+      <div class="form-grid-3">
+        <div class="fg"><label>Tipo</label>
+          <select id="ntTipo">
+            <option value="CONTRAMEDIDA_ALERTA">Contramedida de Alerta</option>
+            <option value="RESPUESTA_8D">Respuesta de 8D</option>
+            <option value="ACCION_CORRECTIVA">Acción Correctiva</option>
+            <option value="GENERAL">Tarea General</option>
+          </select>
+        </div>
+        <div class="fg"><label>Prioridad</label>
+          <select id="ntPrioridad">
+            <option value="CRITICA">CRÍTICA</option>
+            <option value="ALTA" selected>ALTA</option>
+            <option value="MEDIA">MEDIA</option>
+            <option value="BAJA">BAJA</option>
+          </select>
+        </div>
+        <div class="fg"><label>Referencia / Folio (Opcional)</label><input id="ntRef" placeholder="Ej. QA-2026-001"></div>
+      </div>
+      <div class="fg" style="margin-top:8px;">
+        <label>Asignar a Personal *</label>
+        <select id="ntAssignee" required></select>
+      </div>
+      <div class="fg" style="margin-top:8px;">
+        <label>Título de la Tarea / Contramedida *</label>
+        <input id="ntTitulo" required placeholder="Ej. Ajustar temperatura zona 3 en LS-01 y segregar lote">
+      </div>
+      <div class="fg" style="margin-top:8px;">
+        <label>Descripción / Instrucciones *</label>
+        <textarea id="ntDesc" rows="2" required></textarea>
+      </div>
+      <div class="form-grid" style="margin-top:8px;">
+        <div class="fg"><label>Fecha/Hora Máxima para Iniciar *</label><input type="datetime-local" id="ntMaxInit" required></div>
+        <div class="fg"><label>Fecha Compromiso de Cierre *</label><input type="date" id="ntDue" required></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+        <button type="button" class="btn" onclick="closeModal('newTaskModal')">Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="btnSaveNewTask"><i class="fas fa-paper-plane"></i> Asignar Tarea</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  let allTasks = [], staffOptions = [];
+  let activeTaskId = null, respPhotoDataUrl = null;
+  let chartTimes = null, chartDist = null;
+  let schemaMissing = false;
+
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const sameId = (a, b) => String(a ?? '') === String(b ?? '');
+  const fmtHrs = h => (h === null || h === undefined || Number.isNaN(Number(h))) ? '-' : `${Number(h).toFixed(1)} hrs`;
+  const fmtDt = iso => iso ? new Date(iso).toLocaleString('es-MX', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '-';
+
+  function isMissingSchemaError(err) {
+    if (!err) return false;
+    const msg = String(err.message || err.details || '').toLowerCase();
+    return err.code === '42P01' || err.code === 'PGRST205' || msg.includes('does not exist') || msg.includes('could not find');
+  }
+
+  function applyTheme() {
+    const theme = localStorage.getItem('theme') || 'dark';
+    document.documentElement.setAttribute('data-theme', theme);
+    const icon = document.getElementById('themeIcon');
+    if (icon) icon.className = theme === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
+  }
+
+  function toggleTheme() {
+    const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    localStorage.setItem('theme', cur);
+    applyTheme();
+    renderMetricsAndCharts();
+  }
+
+  function switchTab(tab) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+    document.getElementById('tabBtn-' + tab)?.classList.add('active');
+    document.getElementById('pane-' + tab)?.classList.add('active');
+    if (tab === 'metricas') renderMetricsAndCharts();
+  }
+
+  function closeModal(id) {
+    document.getElementById(id)?.classList.remove('open');
+  }
+
+  function getAuthContext() {
+    const u = window.KraemAuth?.user || null;
+    const prof = window.KraemAuth?.profile || null;
+    return {
+      userId: u?.id || null,
+      email: (u?.email || '').toLowerCase(),
+      empleadoId: prof?.empleado_id || null,
+      name: prof?.full_name || (u?.email ? u.email.split('@')[0].toUpperCase() : 'Usuario'),
+      role: window.KraemAuth?.role || 'OPERADOR'
+    };
+  }
+
+  function isMyTask(t) {
+    const ctx = getAuthContext();
+    if (ctx.userId && t.asignado_user_id && sameId(t.asignado_user_id, ctx.userId)) return true;
+    if (ctx.empleadoId && t.asignado_empleado_id && sameId(t.asignado_empleado_id, ctx.empleadoId)) return true;
+    if (ctx.email && t.asignado_email && t.asignado_email.toLowerCase() === ctx.email) return true;
+    return false;
+  }
+
+  function getTaskSlaInfo(t) {
+    const now = Date.now();
+    const today = new Date().toISOString().slice(0, 10);
+    const maxInitMs = t.fecha_max_inicio ? new Date(t.fecha_max_inicio).getTime() : null;
+    const isOverdueInit = (t.estatus === 'PENDIENTE' || t.estatus === 'RECHAZADA') && !t.fecha_inicio_real && maxInitMs && now > maxInitMs;
+    const isOverdueClose = t.estatus !== 'COMPLETADA' && t.fecha_compromiso && t.fecha_compromiso < today;
+    const isOverdue = isOverdueInit || isOverdueClose;
+
+    let slaBadge = '';
+    if (t.estatus === 'COMPLETADA') {
+      slaBadge = t.cierre_a_tiempo === false
+        ? '<span class="chip chip-warn">Cerrada c/Retraso</span>'
+        : '<span class="chip chip-ok">Cerrada a Tiempo</span>';
+    } else if (isOverdueInit) {
+      slaBadge = '<span class="chip chip-bad">🔴 ATRASADA INICIO</span>';
+    } else if (isOverdueClose) {
+      slaBadge = '<span class="chip chip-bad">🔴 ATRASADA CIERRE</span>';
+    } else if (t.estatus === 'EN_VALIDACION') {
+      slaBadge = '<span class="chip chip-info">🔵 POR VALIDAR</span>';
+    } else if (t.estatus === 'EN_PROCESO') {
+      slaBadge = '<span class="chip chip-ok">🟠 EN PROCESO</span>';
+    } else {
+      slaBadge = '<span class="chip chip-warn">EN TIEMPO</span>';
+    }
+    return { isOverdue, isOverdueInit, isOverdueClose, slaBadge };
+  }
+
+  function canValidateTasks() {
+    if (!window.KraemAuth) return true;
+    if (typeof KraemAuth.isHighRank === 'function' && KraemAuth.isHighRank()) return true;
+    return typeof KraemAuth.canEdit === 'function' && KraemAuth.canEdit('calidad');
+  }
+
+  async function cargarTodo() {
+    const ctx = getAuthContext();
+    document.getElementById('lblActiveUser').textContent = `${ctx.name} (${ctx.role})`;
+
+    if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
+      await window.KraemPlant.loadFromSupabase();
+    }
+
+    const [rTasks, rEmp, rProf] = await Promise.all([
+      client.from('erp_tareas').select('*').order('created_at', { ascending: false }).limit(500),
+      client.from('rh_empleados').select('id, nombre_completo, estatus').eq('estatus', 'ACTIVO').order('nombre_completo'),
+      client.from('user_profiles').select('user_id, email, full_name, role, empleado_id, active').eq('active', true).order('full_name')
+    ]);
+
+    if (isMissingSchemaError(rTasks.error)) {
+      schemaMissing = true;
+      allTasks = [];
+    } else {
+      schemaMissing = false;
+      allTasks = rTasks.data || [];
+    }
+    document.getElementById('setupBanner').style.display = schemaMissing ? 'block' : 'none';
+
+    buildStaffOptions(rEmp.data || [], rProf.data || []);
+    populateOwnerFilter();
+    renderKpis();
+    renderMyTasks();
+    renderAllTasks();
+    renderMetricsAndCharts();
+  }
+
+  function buildStaffOptions(emps, profs) {
+    const byEmpId = {};
+    const usedUserIds = new Set();
+    profs.forEach(p => {
+      if (p.empleado_id) byEmpId[String(p.empleado_id)] = p;
+    });
+
+    staffOptions = [];
+    emps.forEach(e => {
+      const p = byEmpId[String(e.id)] || null;
+      if (p?.user_id) usedUserIds.add(String(p.user_id));
+      staffOptions.push({
+        key: `EMP:${e.id}`,
+        empleado_id: e.id,
+        user_id: p?.user_id || null,
+        email: p?.email || null,
+        nombre: e.nombre_completo,
+        hasAccount: !!p?.user_id,
+        role: p?.role || ''
+      });
+    });
+
+    profs.forEach(p => {
+      if (!usedUserIds.has(String(p.user_id))) {
+        staffOptions.push({
+          key: `USR:${p.user_id}`,
+          empleado_id: p.empleado_id || null,
+          user_id: p.user_id,
+          email: p.email,
+          nombre: p.full_name || p.email,
+          hasAccount: true,
+          role: p.role || ''
+        });
+      }
+    });
+
+    const sel = document.getElementById('ntAssignee');
+    if (sel) {
+      sel.innerHTML = '<option value="">-- Selecciona responsable --</option>' +
+        staffOptions.map((s, i) => `<option value="${i}">${esc(s.nombre)}${s.hasAccount ? ` [Usuario: ${esc(s.role || s.email)}]` : ' (RH sin usuario)'}</option>`).join('');
+    }
+  }
+
+  function populateOwnerFilter() {
+    const sel = document.getElementById('qAllOwner');
+    if (!sel) return;
+    const prev = sel.value;
+    const owners = Array.from(new Set(allTasks.map(t => t.asignado_nombre).filter(Boolean))).sort();
+    sel.innerHTML = '<option value="">Todos los responsables</option>' +
+      owners.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('');
+    if (prev) sel.value = prev;
+  }
+
+  function renderKpis() {
+    const myTasks = allTasks.filter(isMyTask);
+    const myOpen = myTasks.filter(t => t.estatus !== 'COMPLETADA').length;
+    const plantOpen = allTasks.filter(t => t.estatus !== 'COMPLETADA').length;
+    const valPending = allTasks.filter(t => t.estatus === 'EN_VALIDACION').length;
+
+    document.getElementById('kpiMyOpen').textContent = myOpen;
+    document.getElementById('kpiMyOpenSub').textContent = `${plantOpen} abiertas en planta`;
+    document.getElementById('badgeTabMis').textContent = myOpen;
+    document.getElementById('badgeTabVal').textContent = valPending;
+
+    let ovInit = 0, ovClose = 0;
+    allTasks.forEach(t => {
+      const s = getTaskSlaInfo(t);
+      if (s.isOverdueInit) ovInit++;
+      else if (s.isOverdueClose) ovClose++;
+    });
+    document.getElementById('kpiOverdue').textContent = ovInit + ovClose;
+    document.getElementById('kpiOverdueSub').textContent = `${ovInit} por iniciar · ${ovClose} por cerrar`;
+
+    const respList = allTasks.map(t => Number(t.tiempo_respuesta_horas)).filter(n => !Number.isNaN(n) && n >= 0 && allTasks.some(x => Number(x.tiempo_respuesta_horas) === n && x.fecha_inicio_real));
+    const respValid = allTasks.filter(t => t.fecha_inicio_real && t.tiempo_respuesta_horas != null).map(t => Number(t.tiempo_respuesta_horas));
+    const closeValid = allTasks.filter(t => t.fecha_cierre_real && t.tiempo_cierre_horas != null).map(t => Number(t.tiempo_cierre_horas));
+
+    const avgResp = respValid.length ? respValid.reduce((a, b) => a + b, 0) / respValid.length : null;
+    const avgClose = closeValid.length ? closeValid.reduce((a, b) => a + b, 0) / closeValid.length : null;
+    document.getElementById('kpiAvgResp').textContent = avgResp !== null ? `${avgResp.toFixed(1)} hrs` : '-- hrs';
+    document.getElementById('kpiAvgClose').textContent = avgClose !== null ? `${avgClose.toFixed(1)} hrs` : '-- hrs';
+
+    const closed = allTasks.filter(t => t.estatus === 'COMPLETADA');
+    const onTime = closed.filter(t => t.cierre_a_tiempo !== false).length;
+    const pctSla = closed.length ? ((onTime / closed.length) * 100).toFixed(0) : 0;
+    document.getElementById('kpiSlaPct').textContent = closed.length ? `${pctSla}% cerradas a tiempo (${onTime}/${closed.length})` : 'Sin cierres aún';
+  }
+
+  function renderMyTasks() {
+    const q = (document.getElementById('qMySearch').value || '').trim().toLowerCase();
+    const flt = document.getElementById('qMyFilter').value;
+    const myTasks = allTasks.filter(isMyTask).filter(t => {
+      const sla = getTaskSlaInfo(t);
+      if (flt === 'OPEN' && !['PENDIENTE', 'EN_PROCESO', 'RECHAZADA'].includes(t.estatus)) return false;
+      if (flt === 'OVERDUE' && !sla.isOverdue) return false;
+      if (['EN_VALIDACION', 'COMPLETADA'].includes(flt) && t.estatus !== flt) return false;
+      if (!q) return true;
+      return `${t.folio} ${t.referencia_folio || ''} ${t.part_number || ''} ${t.titulo} ${t.descripcion}`.toLowerCase().includes(q);
+    });
+
+    const tb = document.getElementById('tbodyMyTasks');
+    if (!myTasks.length) {
+      tb.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:28px;color:var(--muted);">✅ No tienes tareas pendientes con este filtro.</td></tr>';
+      return;
+    }
+
+    tb.innerHTML = myTasks.map(t => {
+      const sla = getTaskSlaInfo(t);
+      const canStart = ['PENDIENTE', 'RECHAZADA'].includes(t.estatus);
+      const canResp = ['PENDIENTE', 'EN_PROCESO', 'RECHAZADA'].includes(t.estatus);
+      return `<tr>
+        <td><div class="mono"><strong>${esc(t.folio)}</strong></div><div style="margin-top:2px;">${sla.slaBadge}</div></td>
+        <td><div class="mono"><strong>${esc(t.referencia_folio || t.tipo)}</strong></div><div style="font-size:11px;color:var(--muted);">${esc(t.part_number || '-')}</div></td>
+        <td style="max-width:290px;"><strong>${esc(t.titulo)}</strong><div style="font-size:11px;color:var(--muted);">${esc(t.descripcion)}</div>${t.comentario_validacion ? `<div style="font-size:11px;color:var(--danger);margin-top:2px;"><b>Calidad:</b> ${esc(t.comentario_validacion)}</div>` : ''}</td>
+        <td>${esc(t.area || '-')}<div style="font-size:11px;color:var(--dim);">${esc(t.maquina || 'N/A')}</div></td>
+        <td class="num">${fmtDt(t.fecha_max_inicio)}</td>
+        <td class="num">${esc(t.fecha_compromiso || '-')}</td>
+        <td><span class="chip chip-info">${esc(t.estatus)}</span></td>
+        <td class="text-right" style="white-space:nowrap;">
+          ${canStart ? `<button type="button" class="btn btn-sm btn-warn" onclick="startTask(${t.id})"><i class="fas fa-play"></i> Iniciar</button>` : ''}
+          ${canResp ? `<button type="button" class="btn btn-sm btn-primary" onclick="openResponseModal(${t.id})"><i class="fas fa-reply"></i> Responder / 8D</button>` : `<button type="button" class="btn btn-sm" onclick="openValidateModal(${t.id})"><i class="fas fa-eye"></i> Ver</button>`}
+        </td>
+      </tr>`;
+    }).join('');
+  }
+
+  function renderAllTasks() {
+    const q = (document.getElementById('qAllSearch').value || '').trim().toLowerCase();
+    const flt = document.getElementById('qAllFilter').value;
+    const owner = document.getElementById('qAllOwner').value;
+    const rows = allTasks.filter(t => {
+      const sla = getTaskSlaInfo(t);
+      if (flt === 'OVERDUE' && !sla.isOverdue) return false;
+      else if (flt !== 'ALL' && flt !== 'OVERDUE' && t.estatus !== flt) return false;
+      if (owner && t.asignado_nombre !== owner) return false;
+      if (!q) return true;
+      return `${t.folio} ${t.asignado_nombre} ${t.referencia_folio || ''} ${t.part_number || ''} ${t.titulo}`.toLowerCase().includes(q);
+    });
+
+    const tb = document.getElementById('tbodyAllTasks');
+    if (!rows.length) {
+      tb.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:24px;color:var(--muted);">Sin tareas registradas en este filtro.</td></tr>';
+      return;
+    }
+
+    tb.innerHTML = rows.map(t => {
+      const sla = getTaskSlaInfo(t);
+      return `<tr>
+        <td><div class="mono"><strong>${esc(t.folio)}</strong></div><div style="margin-top:2px;">${sla.slaBadge}</div></td>
+        <td><strong>${esc(t.asignado_nombre)}</strong><div style="font-size:10.5px;color:var(--dim);">${esc(t.asignado_email || 'RH')}</div></td>
+        <td><div class="mono">${esc(t.referencia_folio || t.tipo)}</div><div style="font-size:11px;color:var(--muted);">${esc(t.part_number || '-')}</div></td>
+        <td style="max-width:250px;"><strong>${esc(t.titulo)}</strong></td>
+        <td class="num">${fmtDt(t.fecha_max_inicio)}</td>
+        <td class="num">${esc(t.fecha_compromiso || '-')}</td>
+        <td class="num"><div>Resp: <b>${fmtHrs(t.tiempo_respuesta_horas)}</b></div><div style="font-size:11px;color:var(--dim);">Cierre: ${fmtHrs(t.tiempo_cierre_horas)}</div></td>
+        <td><span class="chip chip-info">${esc(t.estatus)}</span></td>
+        <td class="text-right" style="white-space:nowrap;">
+          <button type="button" class="btn btn-sm ${t.estatus === 'EN_VALIDACION' ? 'btn-success' : ''}" onclick="openValidateModal(${t.id})">
+            <i class="fas ${t.estatus === 'EN_VALIDACION' ? 'fa-clipboard-check' : 'fa-eye'}"></i> ${t.estatus === 'EN_VALIDACION' ? 'Validar' : 'Detalle'}
+          </button>
+        </td>
+      </tr>`;
+    }).join('');
+  }
+
+  // ==================== ACCIONES DE USUARIO ====================
+  async function startTask(id) {
+    const t = allTasks.find(x => sameId(x.id, id));
+    if (!t) return;
+    const now = new Date();
+    const assignedAt = t.fecha_asignacion ? new Date(t.fecha_asignacion).getTime() : now.getTime();
+    const maxInit = t.fecha_max_inicio ? new Date(t.fecha_max_inicio).getTime() : null;
+    const respHrs = Math.max(0, Number(((now.getTime() - assignedAt) / 3600000).toFixed(2)));
+    const onTime = maxInit ? (now.getTime() <= maxInit) : true;
+
+    const { error } = await client.from('erp_tareas').update({
+      estatus: 'EN_PROCESO',
+      fecha_inicio_real: t.fecha_inicio_real || now.toISOString(),
+      tiempo_respuesta_horas: t.tiempo_respuesta_horas ?? respHrs,
+      inicio_a_tiempo: t.inicio_a_tiempo ?? onTime,
+      updated_at: now.toISOString()
+    }).eq('id', id);
+
+    if (error) return alert('Error iniciando tarea: ' + error.message);
+    await cargarTodo();
+  }
+
+  function compressImageToDataUrl(file, maxWidth = 720, quality = 0.72) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = e => {
+        const img = new Image();
+        img.onload = () => {
+          const scale = img.width > maxWidth ? (maxWidth / img.width) : 1;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.onerror = reject;
+        img.src = e.target.result;
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleRespPhoto(inp) {
+    const file = inp.files && inp.files[0];
+    if (!file) return;
+    respPhotoDataUrl = await compressImageToDataUrl(file);
+    const box = document.getElementById('respPhotoPreview');
+    box.style.display = 'block';
+    box.innerHTML = `<img src="${respPhotoDataUrl}" alt="Evidencia">`;
+    document.getElementById('btnClearRespPhoto').style.display = 'inline-flex';
+    inp.value = '';
+  }
+
+  function clearRespPhoto() {
+    respPhotoDataUrl = null;
+    document.getElementById('respPhotoPreview').style.display = 'none';
+    document.getElementById('respPhotoPreview').innerHTML = '';
+    document.getElementById('btnClearRespPhoto').style.display = 'none';
+  }
+
+  function openResponseModal(id) {
+    const t = allTasks.find(x => sameId(x.id, id));
+    if (!t) return;
+    activeTaskId = id;
+    respPhotoDataUrl = t.evidencia_foto_url || null;
+
+    document.getElementById('respModalTitle').innerHTML = `<i class="fas fa-reply" style="color:var(--primary)"></i> Responder ${esc(t.folio)}`;
+    document.getElementById('respTaskSummary').innerHTML = `
+      <strong>${esc(t.titulo)}</strong><br>
+      <span style="color:var(--muted);">${esc(t.descripcion)}</span><br>
+      <span class="mono"><b>Ref:</b> ${esc(t.referencia_folio || t.tipo)} · <b>N/P:</b> ${esc(t.part_number || '-')} · <b>Compromiso:</b> ${esc(t.fecha_compromiso || '-')}</span>
+    `;
+    document.getElementById('rContramedida').value = t.respuesta_contramedida || '';
+    document.getElementById('rCausaRaiz').value = t.causa_raiz_resp || '';
+    document.getElementById('rAccionPerm').value = t.accion_permanente_resp || '';
+
+    const pBox = document.getElementById('respPhotoPreview');
+    if (respPhotoDataUrl) {
+      pBox.style.display = 'block';
+      pBox.innerHTML = `<img src="${respPhotoDataUrl}" alt="Evidencia">`;
+      document.getElementById('btnClearRespPhoto').style.display = 'inline-flex';
+    } else {
+      clearRespPhoto();
+    }
+    document.getElementById('respModal').classList.add('open');
+  }
+
+  async function submitTaskResponse() {
+    const t = allTasks.find(x => sameId(x.id, activeTaskId));
+    if (!t) return;
+    const respTxt = document.getElementById('rContramedida').value.trim();
+    const d4Txt = document.getElementById('rCausaRaiz').value.trim();
+    const d5Txt = document.getElementById('rAccionPerm').value.trim();
+    if (!respTxt) return alert('Describe la contramedida o acción realizada.');
+
+    const now = new Date();
+    const assignedAt = t.fecha_asignacion ? new Date(t.fecha_asignacion).getTime() : now.getTime();
+    const maxInit = t.fecha_max_inicio ? new Date(t.fecha_max_inicio).getTime() : null;
+    const dueEnd = t.fecha_compromiso ? new Date(t.fecha_compromiso + 'T23:59:59').getTime() : null;
+
+    const initReal = t.fecha_inicio_real || now.toISOString();
+    const respHrs = t.tiempo_respuesta_horas ?? Math.max(0, Number(((now.getTime() - assignedAt) / 3600000).toFixed(2)));
+    const closeHrs = Math.max(0, Number(((now.getTime() - assignedAt) / 3600000).toFixed(2)));
+    const initOk = t.inicio_a_tiempo ?? (maxInit ? now.getTime() <= maxInit : true);
+    const closeOk = dueEnd ? (now.getTime() <= dueEnd) : true;
+
+    const btn = document.getElementById('btnSubmitResp');
+    btn.disabled = true;
+    try {
+      const { error } = await client.from('erp_tareas').update({
+        estatus: 'EN_VALIDACION',
+        fecha_inicio_real: initReal,
+        fecha_cierre_real: now.toISOString(),
+        tiempo_respuesta_horas: respHrs,
+        tiempo_cierre_horas: closeHrs,
+        inicio_a_tiempo: initOk,
+        cierre_a_tiempo: closeOk,
+        respuesta_contramedida: respTxt,
+        causa_raiz_resp: d4Txt || null,
+        accion_permanente_resp: d5Txt || null,
+        evidencia_foto_url: respPhotoDataUrl || null,
+        updated_at: now.toISOString()
+      }).eq('id', t.id);
+      if (error) throw error;
+
+      // Sincronizar automáticamente con el 8D ligado si existe
+      if (t.ncr_8d_id) {
+        const { data: ncr } = await client.from('calidad_ncr_8d').select('id, estatus, d3_contencion, d4_causa_raiz, d5_acciones_correctivas').eq('id', t.ncr_8d_id).maybeSingle();
+        if (ncr) {
+          const next8dStatus = ['ABIERTA', 'CONTENCION', 'ANALISIS'].includes(ncr.estatus) ? 'IMPLEMENTACION' : ncr.estatus;
+          await client.from('calidad_ncr_8d').update({
+            d3_contencion: ncr.d3_contencion ? `${ncr.d3_contencion}\n[${t.asignado_nombre}]: ${respTxt}` : `[${t.asignado_nombre}]: ${respTxt}`,
+            d4_causa_raiz: d4Txt || ncr.d4_causa_raiz,
+            d5_acciones_correctivas: d5Txt || ncr.d5_acciones_correctivas,
+            estatus: next8dStatus,
+            updated_at: now.toISOString()
+          }).eq('id', ncr.id);
+        }
+      }
+
+      closeModal('respModal');
+      alert('✅ Respuesta enviada a validación de Calidad.');
+      await cargarTodo();
+    } catch (e) {
+      alert('Error enviando respuesta: ' + (e.message || e));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function openValidateModal(id) {
+    const t = allTasks.find(x => sameId(x.id, id));
+    if (!t) return;
+    activeTaskId = id;
+    document.getElementById('valModalTitle').innerHTML = `<i class="fas fa-clipboard-check" style="color:var(--success)"></i> ${esc(t.folio)} · ${esc(t.estatus)}`;
+    document.getElementById('valDetailsBox').innerHTML = `
+      <strong>${esc(t.titulo)}</strong><br>
+      <b>Responsable:</b> ${esc(t.asignado_nombre)} · <b>Ref:</b> <span class="mono">${esc(t.referencia_folio || '-')}</span> · <b>N/P:</b> <span class="mono">${esc(t.part_number || '-')}</span><br>
+      <b>Asignada:</b> ${fmtDt(t.fecha_asignacion)} · <b>Inicio Real:</b> ${fmtDt(t.fecha_inicio_real)} (${fmtHrs(t.tiempo_respuesta_horas)}) · <b>Cierre:</b> ${fmtDt(t.fecha_cierre_real)} (${fmtHrs(t.tiempo_cierre_horas)})<br><br>
+      <b>Respuesta / Contramedida:</b> ${esc(t.respuesta_contramedida || 'Sin respuesta aún')}<br>
+      ${t.causa_raiz_resp ? `<b>Causa Raíz:</b> ${esc(t.causa_raiz_resp)}<br>` : ''}
+      ${t.accion_permanente_resp ? `<b>Acción Permanente:</b> ${esc(t.accion_permanente_resp)}<br>` : ''}
+    `;
+
+    const imgBox = document.getElementById('valPhotoBox');
+    if (t.evidencia_foto_url) {
+      imgBox.style.display = 'block';
+      imgBox.innerHTML = `<img src="${t.evidencia_foto_url}" alt="Evidencia de tarea">`;
+    } else {
+      imgBox.style.display = 'none';
+      imgBox.innerHTML = '';
+    }
+
+    document.getElementById('valComment').value = t.comentario_validacion || '';
+    const canVal = canValidateTasks() && t.estatus === 'EN_VALIDACION';
+    document.getElementById('btnValReject').style.display = canVal ? 'inline-flex' : 'none';
+    document.getElementById('btnValApprove').style.display = canVal ? 'inline-flex' : 'none';
+    document.getElementById('valModal').classList.add('open');
+  }
+
+  async function validateTask(nuevoEstatus) {
+    const t = allTasks.find(x => sameId(x.id, activeTaskId));
+    if (!t) return;
+    const cmt = document.getElementById('valComment').value.trim();
+    if (nuevoEstatus === 'RECHAZADA' && !cmt) {
+      return alert('Indica el motivo al regresar la contramedida al responsable.');
+    }
+
+    const { error } = await client.from('erp_tareas').update({
+      estatus: nuevoEstatus,
+      validado_por: window.KraemAuth?.user?.email || 'Calidad',
+      validado_at: new Date().toISOString(),
+      comentario_validacion: cmt || null,
+      updated_at: new Date().toISOString()
+    }).eq('id', t.id);
+
+    if (error) return alert(error.message);
+    closeModal('valModal');
+    await cargarTodo();
+  }
+
+  // ==================== NUEVA TAREA MANUAL ====================
+  function openNewTaskModal() {
+    if (schemaMissing) return alert('Primero ejecuta calidad_fase4_tareas_contramedidas.sql en Supabase.');
+    const plus4 = new Date(Date.now() + 4 * 3600000);
+    const localIso = new Date(plus4.getTime() - plus4.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    const plus7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+    document.getElementById('ntMaxInit').value = localIso;
+    document.getElementById('ntDue').value = plus7;
+    document.getElementById('ntTitulo').value = '';
+    document.getElementById('ntDesc').value = '';
+    document.getElementById('ntRef').value = '';
+    document.getElementById('newTaskModal').classList.add('open');
+  }
+
+  async function saveNewTask() {
+    const idx = document.getElementById('ntAssignee').value;
+    if (idx === '') return alert('Selecciona a una persona responsable.');
+    const person = staffOptions[Number(idx)];
+    if (!person) return;
+
+    const year = new Date().getFullYear();
+    const pat = new RegExp(`^TAR-${year}-(\\d+)$`);
+    let maxN = 0;
+    allTasks.forEach(t => {
+      const m = String(t.folio || '').match(pat);
+      if (m) maxN = Math.max(maxN, parseInt(m[1], 10));
+    });
+    const folio = `TAR-${year}-${String(maxN + 1).padStart(3, '0')}`;
+    const ctx = getAuthContext();
+    const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
+
+    const btn = document.getElementById('btnSaveNewTask');
+    btn.disabled = true;
+    try {
+      const { error } = await client.from('erp_tareas').insert([{
+        folio,
+        planta_id: activePlantId,
+        modulo: 'CALIDAD',
+        tipo: document.getElementById('ntTipo').value,
+        referencia_folio: document.getElementById('ntRef').value.trim() || null,
+        titulo: document.getElementById('ntTitulo').value.trim(),
+        descripcion: document.getElementById('ntDesc').value.trim(),
+        prioridad: document.getElementById('ntPrioridad').value,
+        asignado_empleado_id: person.empleado_id,
+        asignado_user_id: person.user_id,
+        asignado_nombre: person.nombre,
+        asignado_email: person.email,
+        asignado_por_user_id: ctx.userId,
+        asignado_por_email: ctx.email || null,
+        asignado_por_nombre: ctx.name,
+        fecha_max_inicio: new Date(document.getElementById('ntMaxInit').value).toISOString(),
+        fecha_compromiso: document.getElementById('ntDue').value
+      }]);
+      if (error) throw error;
+      closeModal('newTaskModal');
+      await cargarTodo();
+    } catch (e) {
+      alert('Error asignando tarea: ' + (e.message || e));
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ==================== METRICAS & GRAFICAS SLA ====================
+  function renderMetricsAndCharts() {
+    const byOwner = {};
+    let cntClosedOk = 0, cntClosedLate = 0, cntOvInit = 0, cntOvClose = 0, cntOnTrack = 0;
+
+    allTasks.forEach(t => {
+      const owner = t.asignado_nombre || 'Sin asignar';
+      if (!byOwner[owner]) {
+        byOwner[owner] = { owner, total: 0, closed: 0, onTimeClosed: 0, overdueNow: 0, respHrs: [], closeHrs: [] };
+      }
+      const o = byOwner[owner];
+      o.total++;
+      if (t.fecha_inicio_real && t.tiempo_respuesta_horas != null) o.respHrs.push(Number(t.tiempo_respuesta_horas));
+      if (t.fecha_cierre_real && t.tiempo_cierre_horas != null) o.closeHrs.push(Number(t.tiempo_cierre_horas));
+
+      const sla = getTaskSlaInfo(t);
+      if (t.estatus === 'COMPLETADA') {
+        o.closed++;
+        if (t.cierre_a_tiempo === false) {
+          cntClosedLate++;
+        } else {
+          o.onTimeClosed++;
+          cntClosedOk++;
+        }
+      } else if (sla.isOverdueInit) {
+        o.overdueNow++;
+        cntOvInit++;
+      } else if (sla.isOverdueClose) {
+        o.overdueNow++;
+        cntOvClose++;
+      } else {
+        cntOnTrack++;
+      }
+    });
+
+    const rank = Object.values(byOwner).sort((a, b) => b.total - a.total);
+    const tb = document.getElementById('tbodySlaRank');
+    tb.innerHTML = rank.length
+      ? rank.map(o => {
+          const avgR = o.respHrs.length ? (o.respHrs.reduce((a, b) => a + b, 0) / o.respHrs.length).toFixed(1) : '-';
+          const avgC = o.closeHrs.length ? (o.closeHrs.reduce((a, b) => a + b, 0) / o.closeHrs.length).toFixed(1) : '-';
+          const pct = o.closed ? ((o.onTimeClosed / o.closed) * 100).toFixed(0) + '%' : '-';
+          return `<tr>
+            <td><strong>${esc(o.owner)}</strong></td>
+            <td class="text-right num">${o.total}</td>
+            <td class="text-right num">${o.closed}</td>
+            <td class="text-right num" style="color:${o.overdueNow > 0 ? 'var(--danger)' : 'inherit'};font-weight:${o.overdueNow > 0 ? '800' : '400'};">${o.overdueNow}</td>
+            <td class="text-right num">${avgR}${avgR !== '-' ? ' hrs' : ''}</td>
+            <td class="text-right num">${avgC}${avgC !== '-' ? ' hrs' : ''}</td>
+            <td class="text-right num"><strong>${pct}</strong></td>
+          </tr>`;
+        }).join('')
+      : '<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--muted);">Sin datos de SLA todavía.</td></tr>';
+
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const grid = isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.08)';
+    const text = isDark ? '#94a3b8' : '#475569';
+
+    const ctx1 = document.getElementById('chartSlaTimes');
+    if (ctx1) {
+      if (chartTimes) chartTimes.destroy();
+      const topOwners = rank.slice(0, 8);
+      chartTimes = new Chart(ctx1, {
+        type: 'bar',
+        data: {
+          labels: topOwners.map(o => o.owner.split(' ').slice(0, 2).join(' ')),
+          datasets: [
+            {
+              label: 'Prom. Respuesta Inicio (hrs)',
+              data: topOwners.map(o => o.respHrs.length ? Number((o.respHrs.reduce((a, b) => a + b, 0) / o.respHrs.length).toFixed(1)) : 0),
+              backgroundColor: 'rgba(245, 158, 11, 0.78)',
+              borderRadius: 4
+            },
+            {
+              label: 'Prom. Cierre Total (hrs)',
+              data: topOwners.map(o => o.closeHrs.length ? Number((o.closeHrs.reduce((a, b) => a + b, 0) / o.closeHrs.length).toFixed(1)) : 0),
+              backgroundColor: 'rgba(59, 130, 246, 0.78)',
+              borderRadius: 4
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: text, font: { size: 11 } } } },
+          scales: {
+            x: { grid: { color: grid }, ticks: { color: text, font: { size: 10 } } },
+            y: { beginAtZero: true, title: { display: true, text: 'Horas', color: text, font: { size: 10 } }, grid: { color: grid }, ticks: { color: text, font: { size: 10 } } }
+          }
+        }
+      });
+    }
+
+    const ctx2 = document.getElementById('chartSlaDist');
+    if (ctx2) {
+      if (chartDist) chartDist.destroy();
+      chartDist = new Chart(ctx2, {
+        type: 'doughnut',
+        data: {
+          labels: ['Cerradas a Tiempo', 'Cerradas Fuera Tiempo', 'Atrasadas Inicio', 'Atrasadas Cierre', 'En Curso / En Tiempo'],
+          datasets: [{
+            data: [cntClosedOk, cntClosedLate, cntOvInit, cntOvClose, cntOnTrack],
+            backgroundColor: ['#10b981', '#f59e0b', '#f43f5e', '#dc2626', '#3b82f6'],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'right', labels: { color: text, font: { size: 11 } } } }
+        }
+      });
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    applyTheme();
+    cargarTodo();
+  });
+  document.addEventListener('kraem:authready', cargarTodo);
+  document.addEventListener('kraem:plantchange', cargarTodo);
+</script>
+</body>
+</html>
