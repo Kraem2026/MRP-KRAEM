@@ -83,7 +83,7 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
 
     // Mapa de módulos para control futuro por perfil/rol
     const MODULE_BY_PAGE = {
-        'dashboard.html': 'dashboard', 'dashboard_kpi.html': 'dashboard', 'mis_tareas.html': 'dashboard',
+        'dashboard.html': 'dashboard', 'dashboard_kpi.html': 'dashboard', 'mis_tareas.html': 'personal_tasks',
         'configuracion_sistema.html': 'configuracion',
         'apex_clientes_admin.html': 'superadmin',
         'rh_empleados.html': 'rh_personal', 'admin_rh.html': 'rh_personal', 'rh_turnos.html': 'rh_personal',
@@ -171,6 +171,7 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
             return 'view';
         },
         hasModuleAccess: function (mod) {
+            if (mod === 'personal_tasks') return true;
             if (this.isSuperAdmin()) return true;
             if (mod === 'superadmin') return false;
             if (this.isHighRank()) return true;
