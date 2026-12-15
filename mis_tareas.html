@@ -8,6 +8,7 @@
   <script src="config.js"></script>
   <script src="kraem_plantas.js"></script>
   <script src="kraem_nav.js"></script>
+  <script src="kraem_juntas_notify.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <style>
@@ -551,10 +552,24 @@
     return { isOverdue, isOverdueInit, isOverdueClose, slaBadge };
   }
 
-  function canValidateTasks() {
+  function canValidateTasks(t) {
+    const ctx = getAuthContext();
+    if (t) {
+      if (ctx.userId && t.asignado_por_user_id && String(t.asignado_por_user_id) === String(ctx.userId)) return true;
+      if (ctx.email && t.asignado_por_email && t.asignado_por_email.toLowerCase() === ctx.email.toLowerCase()) return true;
+    }
     if (!window.KraemAuth) return true;
     if (typeof KraemAuth.isHighRank === 'function' && KraemAuth.isHighRank()) return true;
     return typeof KraemAuth.canEdit === 'function' && KraemAuth.canEdit('calidad');
+  }
+
+  function emitLiveTask(evt) {
+    try {
+      const n = (window.self !== window.top && window.parent && window.parent.KraemJuntasNotify)
+        ? window.parent.KraemJuntasNotify
+        : window.KraemJuntasNotify;
+      if (n && typeof n.emitTaskEvent === 'function') n.emitTaskEvent(evt);
+    } catch (_) {}
   }
 
   async function cargarTodo() {
@@ -895,7 +910,19 @@
       }
 
       closeModal('respModal');
-      alert('✅ Respuesta enviada a validación de Calidad.');
+      emitLiveTask({
+        type: 'task-submitted',
+        folio: t.folio,
+        titulo: t.titulo,
+        asignado_user_id: t.asignado_user_id,
+        asignado_empleado_id: t.asignado_empleado_id,
+        asignado_email: t.asignado_email,
+        asignado_nombre: t.asignado_nombre,
+        asignado_por_user_id: t.asignado_por_user_id,
+        asignado_por_email: t.asignado_por_email,
+        estatus: 'EN_VALIDACION'
+      });
+      alert('✅ Respuesta enviada a validación.');
       await cargarTodo();
     } catch (e) {
       alert('Error enviando respuesta: ' + (e.message || e));
@@ -928,7 +955,7 @@
     }
 
     document.getElementById('valComment').value = t.comentario_validacion || '';
-    const canVal = canValidateTasks() && t.estatus === 'EN_VALIDACION';
+    const canVal = canValidateTasks(t) && t.estatus === 'EN_VALIDACION';
     document.getElementById('btnValReject').style.display = canVal ? 'inline-flex' : 'none';
     document.getElementById('btnValApprove').style.display = canVal ? 'inline-flex' : 'none';
     document.getElementById('valModal').classList.add('open');
@@ -952,6 +979,17 @@
 
     if (error) return alert(error.message);
     closeModal('valModal');
+    emitLiveTask({
+      type: 'task-validated',
+      folio: t.folio,
+      titulo: t.titulo,
+      asignado_user_id: t.asignado_user_id,
+      asignado_empleado_id: t.asignado_empleado_id,
+      asignado_email: t.asignado_email,
+      asignado_por_user_id: t.asignado_por_user_id,
+      asignado_por_email: t.asignado_por_email,
+      estatus: nuevoEstatus
+    });
     await cargarTodo();
   }
 
@@ -1010,6 +1048,18 @@
       }]);
       if (error) throw error;
       closeModal('newTaskModal');
+      emitLiveTask({
+        type: 'task-assigned',
+        folio,
+        titulo: document.getElementById('ntTitulo').value.trim(),
+        asignado_empleado_id: person.empleado_id,
+        asignado_user_id: person.user_id,
+        asignado_nombre: person.nombre,
+        asignado_email: person.email,
+        asignado_por_user_id: ctx.userId,
+        asignado_por_email: ctx.email || null,
+        estatus: 'PENDIENTE'
+      });
       await cargarTodo();
     } catch (e) {
       alert('Error asignando tarea: ' + (e.message || e));
@@ -1135,10 +1185,16 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     applyTheme();
+    const qTab = new URLSearchParams(window.location.search).get('tab');
+    if (qTab && ['mis', 'planta', 'metricas'].includes(qTab)) switchTab(qTab);
     cargarTodo();
   });
   document.addEventListener('kraem:authready', cargarTodo);
   document.addEventListener('kraem:plantchange', cargarTodo);
+  window.addEventListener('kraem:tasks-changed', () => { cargarTodo(); });
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'KRAEM_TASKS_UPDATED') cargarTodo();
+  });
 </script>
 </body>
 </html>

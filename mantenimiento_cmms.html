@@ -2268,6 +2268,23 @@ async function saveNewTicket() {
       }).select('id').single();
       if (tRow && tRow.id) {
         await db.from('mtto_ordenes_servicio').update({ tarea_erp_id: tRow.id }).eq('id', ins.id);
+        try {
+          const n = (window.self !== window.top && window.parent && window.parent.KraemJuntasNotify) ? window.parent.KraemJuntasNotify : window.KraemJuntasNotify;
+          if (n && typeof n.emitTaskEvent === 'function') {
+            n.emitTaskEvent({
+              type: 'task-assigned',
+              folio: `TAR-${folio}`,
+              titulo: `${detenido ? '[PARO] ' : ''}${sintoma}`,
+              asignado_empleado_id: tech.empleado_id,
+              asignado_user_id: tech.user_id,
+              asignado_nombre: tech.nombre,
+              asignado_email: tech.email,
+              asignado_por_user_id: auth.userId,
+              asignado_por_email: auth.email,
+              estatus: 'PENDIENTE'
+            });
+          }
+        } catch (_) {}
       }
     } catch (_) {}
   }
@@ -2543,6 +2560,12 @@ async function saveOtDrawer(closeNow) {
           respuesta_contramedida: accion || 'Orden cerrada desde CMMS',
           causa_raiz_resp: upd.causa_raiz
         }).eq('id', ot.tarea_erp_id);
+        try {
+          const n = (window.self !== window.top && window.parent && window.parent.KraemJuntasNotify) ? window.parent.KraemJuntasNotify : window.KraemJuntasNotify;
+          if (n && typeof n.emitTaskEvent === 'function') {
+            n.emitTaskEvent({ type: 'task-validated', folio: ot.folio, titulo: ot.sintoma, estatus: 'COMPLETADA' });
+          }
+        } catch (_) {}
       } catch (_) {}
     }
   }

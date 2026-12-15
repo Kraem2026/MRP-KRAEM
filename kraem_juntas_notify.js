@@ -9,8 +9,10 @@
   let ringInterval = null;
   let ringTimeout = null;
   let globalCallChannel = null;
+  let globalTaskChannel = null;
   let activeRingRoom = null;
   let pollerHandle = null;
+  let taskPollerHandle = null;
 
   function getDb() {
     return window.getSupabaseClient ? window.getSupabaseClient() : (window.client || window.supabaseClient || null);
@@ -267,9 +269,9 @@
     if (window.location.search && window.location.search.toUpperCase().includes(String(payload.roomCode || '').toUpperCase())) {
       return false;
     }
-    const frame = document.getElementById('appWorkspaceFrame');
-    if (frame && frame.src && frame.src.toUpperCase().includes(String(payload.roomCode || '').toUpperCase())) {
-      return false;
+    const frames = document.querySelectorAll('#appWorkspaceFrame, .sap-tab-frame');
+    for (const fr of frames) {
+      if (fr && fr.src && fr.src.toUpperCase().includes(String(payload.roomCode || '').toUpperCase())) return false;
     }
     if (!payload.targets || payload.targets === 'ALL') return true;
     const arr = Array.isArray(payload.targets) ? payload.targets : [];
@@ -338,6 +340,123 @@
     });
   }
 
+  /* --- NOTIFICACIONES EN TIEMPO REAL DE TAREAS Y VALIDACIONES --- */
+  function matchesPerson(uid, empId, email, auth) {
+    if (uid && auth.userId && String(uid) === String(auth.userId)) return true;
+    if (empId && auth.empId && String(empId) === String(auth.empId)) return true;
+    if (email && auth.email && String(email).toLowerCase() === auth.email) return true;
+    return false;
+  }
+
+  function isQualityOrHighRank() {
+    const k = window.KraemAuth;
+    if (!k) return false;
+    if (typeof k.isHighRank === 'function' && k.isHighRank()) return true;
+    return typeof k.canEdit === 'function' && k.canEdit('calidad');
+  }
+
+  function showTaskAlertBanner(title, sub, url, accentColor, btnLabel) {
+    const old = document.getElementById('kraemTaskAlertToast');
+    if (old) old.remove();
+    const host = ensureToastContainer();
+    const el = document.createElement('div');
+    el.id = 'kraemTaskAlertToast';
+    el.style.cssText = `pointer-events:auto;background:#0f172a;color:#f8fafc;border:1px solid ${accentColor};border-left:5px solid ${accentColor};border-radius:12px;padding:12px 14px;box-shadow:0 12px 30px rgba(0,0,0,0.42);font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;`;
+    el.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+        <div style="font-size:12px;font-weight:800;color:${accentColor};">${escHtml(title)}</div>
+        <button type="button" id="krTaskClose" style="border:none;background:transparent;color:#94a3b8;cursor:pointer;font-size:13px;">✕</button>
+      </div>
+      <div style="font-size:12px;color:#e2e8f0;margin:4px 0 9px;">${escHtml(sub)}</div>
+      <div style="display:flex;gap:7px;">
+        <button type="button" id="krTaskOpen" style="flex:1;border:none;background:${accentColor};color:#fff;border-radius:7px;padding:7px 10px;font-size:12px;font-weight:800;cursor:pointer;">${escHtml(btnLabel || 'Abrir Mis Tareas')}</button>
+        <button type="button" id="krTaskDismiss" style="border:1px solid rgba(255,255,255,0.18);background:transparent;color:#cbd5e1;border-radius:7px;padding:7px 10px;font-size:11.5px;font-weight:700;cursor:pointer;">Cerrar</button>
+      </div>
+    `;
+    host.appendChild(el);
+    el.querySelector('#krTaskClose').onclick = () => el.remove();
+    el.querySelector('#krTaskDismiss').onclick = () => el.remove();
+    el.querySelector('#krTaskOpen').onclick = () => { el.remove(); openRoomTarget(url); };
+    setTimeout(() => { if (el.parentNode) el.remove(); }, 18000);
+  }
+
+  function refreshAllTaskCountersAndFrames(detail) {
+    if (typeof window.cargarContadorMisTareas === 'function') {
+      window.cargarContadorMisTareas();
+    }
+    window.dispatchEvent(new CustomEvent('kraem:tasks-changed', { detail: detail || {} }));
+    document.querySelectorAll('#appWorkspaceFrame, .sap-tab-frame').forEach(fr => {
+      try {
+        if (fr && fr.contentWindow) fr.contentWindow.postMessage({ type: 'KRAEM_TASKS_UPDATED', detail: detail || {} }, '*');
+      } catch (_) {}
+    });
+  }
+
+  function handleIncomingTaskEvent(payload) {
+    if (!payload) return;
+    const auth = getAuth();
+    const isSender = (auth.userId && payload.byUserId && payload.byUserId === auth.userId)
+      || (auth.email && payload.byEmail && payload.byEmail.toLowerCase() === auth.email);
+
+    if (!isSender) {
+      const forAssignee = matchesPerson(payload.asignado_user_id, payload.asignado_empleado_id, payload.asignado_email, auth);
+      const forAssigner = matchesPerson(payload.asignado_por_user_id, null, payload.asignado_por_email, auth);
+
+      if (payload.type === 'task-assigned' && forAssignee) {
+        playChime();
+        showOsNotification(`📋 Nueva tarea asignada: ${payload.folio || ''}`, `${payload.byName || 'Equipo'} te asignó: ${payload.titulo || ''}`, 'mis_tareas.html');
+        showTaskAlertBanner(`📋 Nueva Tarea Asignada (${payload.folio || 'Nueva'})`, `${payload.byName || 'Equipo'} te asignó: ${payload.titulo || ''}`, 'mis_tareas.html', '#f59e0b', 'Abrir Mis Tareas');
+      } else if (payload.type === 'task-submitted' && (forAssigner || isQualityOrHighRank())) {
+        playChime();
+        showOsNotification(`✅ Tarea concluida por validar (${payload.folio || ''})`, `${payload.byName || payload.asignado_nombre || 'Responsable'} concluyó: ${payload.titulo || ''}`, 'mis_tareas.html?tab=planta');
+        showTaskAlertBanner(`✅ Tarea Lista para Validar (${payload.folio || ''})`, `${payload.byName || payload.asignado_nombre || 'Responsable'} concluyó "${payload.titulo || ''}". Revísala para aprobar o regresar.`, 'mis_tareas.html?tab=planta', '#10b981', '🔍 Revisar y Validar');
+      } else if (payload.type === 'task-validated' && forAssignee) {
+        const ok = payload.estatus === 'COMPLETADA';
+        playChime();
+        showOsNotification(ok ? `✔ Tarea aprobada (${payload.folio || ''})` : `↩ Tarea devuelta (${payload.folio || ''})`, payload.titulo || '', 'mis_tareas.html');
+        showTaskAlertBanner(ok ? `✔ Tarea Aprobada (${payload.folio || ''})` : `↩ Tarea Devuelta para Corrección (${payload.folio || ''})`, payload.titulo || '', 'mis_tareas.html', ok ? '#10b981' : '#f43f5e', 'Ver Detalle');
+      }
+    }
+    refreshAllTaskCountersAndFrames(payload);
+  }
+
+  function ensureGlobalTaskChannel(subscribeListener) {
+    const db = getDb();
+    if (!db) return null;
+    if (globalTaskChannel) return globalTaskChannel;
+
+    const ch = db.channel('kraem-global-tasks', { config: { broadcast: { self: false } } });
+    if (subscribeListener) {
+      ch.on('broadcast', { event: 'task' }, ({ payload }) => handleIncomingTaskEvent(payload));
+      ch.on('postgres_changes', { event: '*', schema: 'public', table: 'erp_tareas' }, (pgEvt) => {
+        refreshAllTaskCountersAndFrames({ type: 'pg', row: pgEvt.new || pgEvt.old });
+      });
+    }
+    ch.subscribe();
+    globalTaskChannel = ch;
+    return ch;
+  }
+
+  async function emitTaskEvent(evt) {
+    const auth = getAuth();
+    const payload = {
+      ...(evt || {}),
+      byName: auth.name,
+      byUserId: auth.userId,
+      byEmail: auth.email,
+      ts: Date.now()
+    };
+    const ch = ensureGlobalTaskChannel(window.self === window.top);
+    if (ch) {
+      ch.send({ type: 'broadcast', event: 'task', payload }).catch(() => {});
+    }
+    refreshAllTaskCountersAndFrames(payload);
+    if (window.self !== window.top && window.parent) {
+      try { window.parent.postMessage({ type: 'KRAEM_TASKS_UPDATED', detail: payload }, '*'); } catch (_) {}
+    }
+    return true;
+  }
+
   function startGlobalWatcher() {
     if (window.self !== window.top) return; // Solo el marco principal vigila alertas para evitar duplicados
     const path = (window.location.pathname || '').toLowerCase();
@@ -345,9 +464,16 @@
 
     const boot = () => {
       ensureGlobalCallChannel(true);
+      ensureGlobalTaskChannel(true);
       checkUpcomingMeetings();
       if (!pollerHandle) {
         pollerHandle = setInterval(checkUpcomingMeetings, 30000);
+      }
+      if (!taskPollerHandle) {
+        taskPollerHandle = setInterval(() => {
+          if (typeof window.cargarContadorMisTareas === 'function') window.cargarContadorMisTareas();
+          if (typeof window.cargarContadorJuntasHoy === 'function') window.cargarContadorJuntasHoy();
+        }, 25000);
       }
     };
     if (window.KraemAuth && window.KraemAuth.ready) boot();
@@ -364,6 +490,7 @@
     stopRingtone,
     ringUsers,
     cancelRing,
+    emitTaskEvent,
     checkUpcomingMeetings
   };
 
