@@ -90,6 +90,7 @@
       'configuracion_sistema.html': { parent: 'dashboard.html', title: 'Configuración del Sistema', group: '5.1 Gobernanza' },
       'apex_clientes_admin.html': { parent: 'configuracion_sistema.html', title: 'Clientes GO·ON & Cobranza', group: '5.1 Gobernanza' },
       'dashboard.html': { parent: null, title: 'Dashboard Operativo', group: 'General' },
+      'mantenimiento_cmms.html': { parent: 'dashboard.html', title: 'Mantenimiento CMMS & Andon', group: '1.7 Mantenimiento' },
       'mis_tareas.html': { parent: 'dashboard.html', title: 'Mis Tareas & Contramedidas', group: 'Flujo Operativo' }
     },
 

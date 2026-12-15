@@ -1,0 +1,1634 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Mantenimiento CMMS &amp; Andon | KRAEM by GO·ON</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="kraem_plantas.js"></script>
+  <script src="kraem_nav.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <style>
+    :root {
+      --bg: #f8fafc; --card: #ffffff; --surface: #f1f5f9;
+      --text: #0f172a; --muted: #475569; --dim: #64748b;
+      --border: #cbd5e1; --primary: #2563eb; --primary-soft: rgba(37, 99, 235, 0.09);
+      --success: #16a34a; --success-soft: rgba(22, 163, 74, 0.12);
+      --warning: #d97706; --warning-soft: rgba(217, 119, 6, 0.12);
+      --danger: #dc2626; --danger-soft: rgba(220, 38, 38, 0.12);
+      --violet: #7c3aed; --violet-soft: rgba(124, 58, 237, 0.12);
+    }
+    [data-theme="dark"] {
+      --bg: #090d16; --card: #0f1629; --surface: #151e34;
+      --text: #f8fafc; --muted: #94a3b8; --dim: #64748b;
+      --border: rgba(255, 255, 255, 0.09); --primary: #3b82f6; --primary-soft: rgba(59, 130, 246, 0.14);
+      --success: #10b981; --success-soft: rgba(16, 185, 129, 0.14);
+      --warning: #f59e0b; --warning-soft: rgba(245, 158, 11, 0.14);
+      --danger: #f43f5e; --danger-soft: rgba(244, 63, 94, 0.14);
+      --violet: #a78bfa; --violet-soft: rgba(167, 139, 250, 0.14);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px; line-height: 1.4;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    .wrap { max-width: 1520px; margin: 0 auto; padding: 14px 18px 40px; }
+
+    /* Topbar */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 14px; margin-bottom: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-ico {
+      width: 38px; height: 38px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
+      background: var(--violet-soft); color: var(--violet); font-size: 17px; border: 1px solid rgba(167,139,250,0.28);
+    }
+    .brand h1 { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: -0.2px; }
+    .brand p { margin: 1px 0 0; font-size: 11px; color: var(--muted); }
+    .top-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 7px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      font-size: 12px; font-weight: 700; cursor: pointer; text-decoration: none; transition: all 0.12s;
+    }
+    .btn:hover { border-color: var(--primary); color: var(--primary); }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn-primary:hover { filter: brightness(1.08); color: #fff; }
+    .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+    .btn-danger:hover { filter: brightness(1.08); color: #fff; }
+    .btn-success { background: var(--success); border-color: var(--success); color: #fff; }
+    .btn-success:hover { filter: brightness(1.08); color: #fff; }
+    .btn-sm { padding: 4px 9px; font-size: 11px; border-radius: 6px; }
+
+    /* Banner */
+    .banner {
+      display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      background: var(--warning-soft); border: 1px solid rgba(245, 158, 11, 0.4);
+      border-radius: 8px; padding: 9px 13px; margin-bottom: 12px; font-size: 12px;
+    }
+
+    /* Compact KPIs */
+    .kpis {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px;
+    }
+    @media (max-width: 980px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .kpi {
+      background: var(--card); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px;
+      display: flex; flex-direction: column; gap: 3px;
+    }
+    .kpi-lbl { font-size: 10px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.45px; }
+    .kpi-val { font-size: 21px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1.1; }
+    .kpi-sub { font-size: 11px; color: var(--dim); }
+
+    /* Tabs */
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .tab-btn {
+      padding: 8px 13px; border-radius: 8px; border: 1px solid var(--border); background: var(--card);
+      color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .tab-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* Cards & Toolbar */
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+    .toolbar {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;
+      padding: 9px 11px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);
+    }
+    .toolbar input, .toolbar select {
+      padding: 6px 9px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 12px; font-weight: 600;
+    }
+    .toolbar .grow { flex: 1 1 200px; min-width: 160px; }
+
+    /* Operational Tables */
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; max-height: 540px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    thead th {
+      position: sticky; top: 0; z-index: 2; background: var(--surface); color: var(--muted);
+      font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.45px;
+      padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap;
+    }
+    tbody td { padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: var(--primary-soft); }
+
+    /* Chips / Badges */
+    .chip {
+      display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 5px;
+      font-size: 10.5px; font-weight: 800; border: 1px solid transparent; white-space: nowrap;
+    }
+    .c-ok { background: var(--success-soft); color: var(--success); border-color: rgba(16,185,129,0.28); }
+    .c-warn { background: var(--warning-soft); color: var(--warning); border-color: rgba(245,158,11,0.3); }
+    .c-err { background: var(--danger-soft); color: var(--danger); border-color: rgba(244,63,94,0.3); }
+    .c-info { background: var(--primary-soft); color: var(--primary); border-color: rgba(59,130,246,0.3); }
+    .c-neu { background: var(--surface); color: var(--muted); border-color: var(--border); }
+
+    /* Live Fleet Health Strip */
+    .fleet-strip { margin-bottom: 12px; }
+    .fleet-area { margin-bottom: 8px; }
+    .fleet-area-title { font-size: 10.5px; font-weight: 800; color: var(--muted); text-transform: uppercase; margin-bottom: 5px; letter-spacing: 0.4px; }
+    .fleet-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+    .mc-pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 7px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      font-size: 11px; font-weight: 700; cursor: pointer; transition: transform 0.1s, border-color 0.1s;
+    }
+    .mc-pill:hover { transform: translateY(-1px); border-color: var(--primary); }
+    .mc-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .mc-ok .mc-dot { background: var(--success); }
+    .mc-pm .mc-dot { background: var(--warning); }
+    .mc-stop { background: var(--danger-soft); border-color: rgba(244,63,94,0.45); color: var(--danger); }
+    .mc-stop .mc-dot { background: var(--danger); }
+
+    /* Charts Grid */
+    .charts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+    @media (max-width: 900px) { .charts-grid { grid-template-columns: 1fr; } }
+    .chart-box { position: relative; height: 270px; }
+
+    /* Modals */
+    .modal-back {
+      position: fixed; inset: 0; background: rgba(9, 13, 22, 0.72); z-index: 3500;
+      display: none; align-items: center; justify-content: center; padding: 14px;
+    }
+    .modal-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      width: 100%; max-width: 680px; max-height: 90vh; overflow-y: auto; padding: 16px 18px;
+    }
+    .modal-head {
+      display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px;
+      margin-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .modal-head h2 { margin: 0; font-size: 14.5px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 640px) { .form-grid { grid-template-columns: 1fr; } }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field.full { grid-column: 1 / -1; }
+    .field label { font-size: 10.5px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.35px; }
+    .field input, .field select, .field textarea {
+      padding: 7px 10px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font-size: 12.5px; font-family: inherit;
+    }
+    .andon-switch {
+      display: flex; align-items: center; gap: 9px; padding: 9px 11px; border-radius: 8px;
+      background: var(--danger-soft); border: 1px solid rgba(244,63,94,0.35); color: var(--danger); font-weight: 800; cursor: pointer;
+    }
+
+    /* Slide-over Inspector Drawer */
+    .drawer-back {
+      position: fixed; inset: 0; background: rgba(9, 13, 22, 0.62); z-index: 3600;
+      display: none; justify-content: flex-end;
+    }
+    .drawer {
+      width: min(500px, 100vw); height: 100%; background: var(--card); border-left: 1px solid var(--border);
+      display: flex; flex-direction: column; box-shadow: -8px 0 30px rgba(0,0,0,0.3);
+    }
+    .drawer-head { padding: 13px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .drawer-body { padding: 14px 16px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 11px; }
+    .drawer-foot { padding: 11px 16px; border-top: 1px solid var(--border); background: var(--surface); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .chk-row {
+      display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 6px;
+      border: 1px solid var(--border); background: var(--surface); font-size: 12px; cursor: pointer;
+    }
+    .photo-preview { max-height: 110px; border-radius: 7px; border: 1px solid var(--border); margin-top: 4px; object-fit: cover; }
+
+    .toast {
+      position: fixed; bottom: 18px; right: 18px; z-index: 4200; background: #0f172a; color: #fff;
+      padding: 10px 15px; border-radius: 8px; font-size: 12.5px; font-weight: 700; display: none; align-items: center; gap: 8px;
+      border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-ico"><i class="fas fa-tools"></i></div>
+      <div>
+        <h1>Mantenimiento CMMS &amp; Andon de Prensas</h1>
+        <p>Preventivos programados, tickets de falla urgente, MTTR y bitácora por máquina</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button type="button" class="btn btn-danger" onclick="openTicketModal()"><i class="fas fa-exclamation-triangle"></i> Levantar Ticket / Andon</button>
+      <button type="button" class="btn btn-primary" onclick="openPlanModal()"><i class="fas fa-calendar-plus"></i> + Plan Preventivo</button>
+      <a href="mis_tareas.html" class="btn"><i class="fas fa-tasks" style="color:var(--warning)"></i> Mis Tareas SLA</a>
+      <a href="planeacion_montaje_moldes.html" class="btn"><i class="fas fa-cubes" style="color:var(--violet)"></i> Moldes (SMED)</a>
+      <button type="button" class="btn" onclick="toggleTheme()" title="Cambiar tema"><i class="fas fa-adjust"></i></button>
+      <a href="dashboard.html" class="btn"><i class="fas fa-home"></i> Dashboard</a>
+    </div>
+  </header>
+
+  <div class="banner" id="schemaBanner">
+    <span><i class="fas fa-database" style="color:var(--warning)"></i> <b>Falta crear las tablas de Mantenimiento:</b> Ejecuta <code class="mono">mantenimiento_cmms.sql</code> en <b>Supabase → SQL Editor</b>. Mientras tanto puedes visualizar el estado vivo de tus prensas.</span>
+    <button type="button" class="btn btn-sm" onclick="cargarTodo()"><i class="fas fa-sync-alt"></i> Reintentar</button>
+  </div>
+
+  <!-- 5 Compact Operational KPIs -->
+  <section class="kpis">
+    <div class="kpi">
+      <div class="kpi-lbl">Paros Activos (Andon)</div>
+      <div class="kpi-val mono" id="kpiParos">0</div>
+      <div class="kpi-sub">Máquinas detenidas ahora</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">Tickets Abiertos</div>
+      <div class="kpi-val mono" id="kpiAbiertos">0</div>
+      <div class="kpi-sub">Pendientes o en atención</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">PM Vencidos / 7d</div>
+      <div class="kpi-val mono" id="kpiPmAlert">0</div>
+      <div class="kpi-sub">Preventivos por atender</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">MTTR Promedio</div>
+      <div class="kpi-val mono" id="kpiMttr">—</div>
+      <div class="kpi-sub">Minutos de reparación</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">Disponibilidad Flota</div>
+      <div class="kpi-val mono" id="kpiDisp">100%</div>
+      <div class="kpi-sub" id="kpiDispSub">Prensas operativas</div>
+    </div>
+  </section>
+
+  <!-- Tabs -->
+  <nav class="tabs">
+    <button type="button" class="tab-btn active" id="tab-tickets" onclick="switchTab('tickets')"><i class="fas fa-wrench"></i> Tickets Correctivos &amp; Andon</button>
+    <button type="button" class="tab-btn" id="tab-preventivo" onclick="switchTab('preventivo')"><i class="fas fa-calendar-check"></i> Plan Preventivo a Prensas</button>
+    <button type="button" class="tab-btn" id="tab-historial" onclick="switchTab('historial')"><i class="fas fa-history"></i> Historial por Prensa</button>
+    <button type="button" class="tab-btn" id="tab-metricas" onclick="switchTab('metricas')"><i class="fas fa-chart-bar"></i> Métricas MTTR &amp; Pareto</button>
+  </nav>
+
+  <!-- TAB 1: TICKETS CORRECTIVOS & ANDON -->
+  <section class="tab-pane active" id="pane-tickets">
+    <div class="card">
+      <div class="toolbar">
+        <select id="fTicketArea" onchange="renderTickets()"><option value="">Todas las Áreas</option></select>
+        <select id="fTicketStatus" onchange="renderTickets()">
+          <option value="ACTIVOS">Solo Activos (Sin Cerrar)</option>
+          <option value="">Todos los Estatus</option>
+          <option value="ABIERTO">ABIERTO</option>
+          <option value="EN_PROCESO">EN_PROCESO</option>
+          <option value="ESPERA_REFACCION">ESPERA_REFACCION</option>
+          <option value="CERRADO">CERRADO</option>
+        </select>
+        <select id="fTicketPrio" onchange="renderTickets()">
+          <option value="">Todas las Prioridades</option>
+          <option value="CRITICA_PARO">CRITICA_PARO (Andon)</option>
+          <option value="ALTA">ALTA</option>
+          <option value="MEDIA">MEDIA</option>
+          <option value="BAJA">BAJA</option>
+        </select>
+        <input type="text" id="fTicketSearch" class="grow" placeholder="Buscar por folio, prensa, falla o técnico..." oninput="renderTickets()">
+        <span id="ticketsCount" class="mono" style="font-size:11px;color:var(--muted);font-weight:700;"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Folio / Reporte</th>
+              <th>Prioridad</th>
+              <th>Prensa / Área</th>
+              <th>Categoría &amp; Síntoma</th>
+              <th>Técnico Asignado</th>
+              <th>Tiempo / MTTR</th>
+              <th>Estatus</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyTickets"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: PLAN PREVENTIVO A PRENSAS -->
+  <section class="tab-pane" id="pane-preventivo">
+    <div class="card fleet-strip">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;cursor:pointer;" onclick="toggleFleetStrip()">
+        <b style="font-size:12px;"><i class="fas fa-microchip" style="color:var(--primary)"></i> Estado de Prensas en Vivo <small style="color:var(--muted);font-weight:500;">(clic en una prensa para levantar ticket rápido)</small></b>
+        <span id="fleetToggleLbl" style="font-size:11px;color:var(--muted);font-weight:700;">Ocultar</span>
+      </div>
+      <div id="fleetStripBody"></div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <select id="fPmArea" onchange="renderPlans()"><option value="">Todas las Áreas</option></select>
+        <select id="fPmCat" onchange="renderPlans()">
+          <option value="">Todas las Categorías</option>
+          <option value="HIDRAULICO">HIDRAULICO</option>
+          <option value="ELECTRICO">ELECTRICO</option>
+          <option value="MECANICO">MECANICO</option>
+          <option value="LUBRICACION">LUBRICACION</option>
+          <option value="CALENTAMIENTO">CALENTAMIENTO</option>
+          <option value="MOLDE">MOLDE</option>
+          <option value="SEGURIDAD">SEGURIDAD</option>
+        </select>
+        <select id="fPmSemaforo" onchange="renderPlans()">
+          <option value="">Todos los Estados</option>
+          <option value="VENCIDO">Solo Vencidos</option>
+          <option value="PROXIMO">Próximos 7 días</option>
+          <option value="AL_DIA">Al Día</option>
+        </select>
+        <input type="text" id="fPmSearch" class="grow" placeholder="Buscar código, prensa o servicio..." oninput="renderPlans()">
+        <span id="plansCount" class="mono" style="font-size:11px;color:var(--muted);font-weight:700;"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Código</th>
+              <th>Prensa / Área</th>
+              <th>Servicio Preventivo</th>
+              <th>Frecuencia</th>
+              <th>Último Servicio</th>
+              <th>Próximo Servicio</th>
+              <th>Responsable</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyPlans"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: HISTORIAL POR PRENSA -->
+  <section class="tab-pane" id="pane-historial">
+    <div class="card">
+      <div class="toolbar">
+        <select id="fHistArea" onchange="onHistAreaChange()"><option value="">Todas las Áreas</option></select>
+        <select id="fHistMachine" class="grow" onchange="renderMachineHistory()"></select>
+        <span id="histMetaBadge" class="mono" style="font-size:11px;color:var(--muted);font-weight:700;"></span>
+      </div>
+      <div class="kpis" id="histKpis" style="margin-bottom:10px;">
+        <div class="kpi"><div class="kpi-lbl">Total Órdenes</div><div class="kpi-val mono" id="hkTotal">0</div></div>
+        <div class="kpi"><div class="kpi-lbl">Preventivos Cerrados</div><div class="kpi-val mono" id="hkPm" style="color:var(--success);">0</div></div>
+        <div class="kpi"><div class="kpi-lbl">Correctivos</div><div class="kpi-val mono" id="hkCor" style="color:var(--warning);">0</div></div>
+        <div class="kpi"><div class="kpi-lbl">Paro Acumulado</div><div class="kpi-val mono" id="hkParo">0 min</div></div>
+        <div class="kpi"><div class="kpi-lbl">Costo Refacciones</div><div class="kpi-val mono" id="hkCosto">$0</div></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Folio</th>
+              <th>Tipo</th>
+              <th>Fecha</th>
+              <th>Categoría &amp; Trabajo</th>
+              <th>Técnico</th>
+              <th>Paro / MTTR</th>
+              <th>Refacciones</th>
+              <th>Estatus</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyHistory"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: MÉTRICAS MTTR & PARETO -->
+  <section class="tab-pane" id="pane-metricas">
+    <div class="charts-grid">
+      <div class="card">
+        <b style="display:block;margin-bottom:8px;font-size:12.5px;"><i class="fas fa-chart-bar" style="color:var(--primary)"></i> Pareto por Categoría de Falla (Minutos de Paro)</b>
+        <div class="chart-box"><canvas id="chartParetoCat"></canvas></div>
+      </div>
+      <div class="card">
+        <b style="display:block;margin-bottom:8px;font-size:12.5px;"><i class="fas fa-industry" style="color:var(--danger)"></i> Top Prensas con Mayor Paro Acumulado (min)</b>
+        <div class="chart-box"><canvas id="chartTopMachines"></canvas></div>
+      </div>
+    </div>
+    <div class="card">
+      <b style="display:block;margin-bottom:8px;font-size:12.5px;"><i class="fas fa-user-cog" style="color:var(--success)"></i> Desempeño de Técnicos (MTTR &amp; Respuesta)</b>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Técnico</th>
+              <th>OTs Asignadas</th>
+              <th>Cerradas</th>
+              <th>Respuesta Prom.</th>
+              <th>MTTR Prom.</th>
+              <th>Costo Refacciones</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyTechMetrics"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- MODAL: NUEVO TICKET / ANDON -->
+<div class="modal-back" id="ticketModal" onclick="if(event.target===this)closeModal('ticketModal')">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h2><i class="fas fa-exclamation-triangle" style="color:var(--danger)"></i> Nuevo Ticket de Falla / Andon</h2>
+      <button type="button" class="btn btn-sm" onclick="closeModal('ticketModal')"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label>Área / Nave</label>
+        <select id="tArea" onchange="onAreaCascade('tArea','tMachine')"><option value="">-- Todas las áreas --</option></select>
+      </div>
+      <div class="field">
+        <label>Prensa / Máquina</label>
+        <select id="tMachine"><option value="">-- Seleccionar prensa --</option></select>
+      </div>
+      <div class="field full">
+        <label class="andon-switch">
+          <input type="checkbox" id="tMaquinaDetenida" onchange="onToggleAndonStop(this.checked)">
+          <span>🔴 Máquina Detenida (PARO ANDON — actualiza estatus de la prensa en vivo)</span>
+        </label>
+      </div>
+      <div class="field">
+        <label>Prioridad</label>
+        <select id="tPrioridad">
+          <option value="ALTA">ALTA</option>
+          <option value="CRITICA_PARO">CRITICA_PARO (Andon)</option>
+          <option value="MEDIA">MEDIA</option>
+          <option value="BAJA">BAJA</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Categoría de Falla</label>
+        <select id="tCategoria">
+          <option value="HIDRAULICO">HIDRAULICO</option>
+          <option value="ELECTRICO">ELECTRICO</option>
+          <option value="MECANICO" selected>MECANICO</option>
+          <option value="NEUMATICO">NEUMATICO</option>
+          <option value="CALENTAMIENTO">CALENTAMIENTO</option>
+          <option value="MOLDE">MOLDE</option>
+          <option value="ROBOT_PERIFERICO">ROBOT_PERIFERICO</option>
+          <option value="OTRO">OTRO</option>
+        </select>
+      </div>
+      <div class="field full">
+        <label>Síntoma / Falla Reportada *</label>
+        <input type="text" id="tSintoma" placeholder="Ej. Fuga de aceite en cilindro de cierre, alarma de resistencia zona 3...">
+      </div>
+      <div class="field full">
+        <label>Descripción / Observaciones</label>
+        <textarea id="tDescripcion" rows="2" placeholder="Detalles adicionales, código de alarma en controlador..."></textarea>
+      </div>
+      <div class="field">
+        <label>Asignar Técnico (Lista Personal)</label>
+        <select id="tTecnico"><option value="">-- Sin asignar (cola general) --</option></select>
+      </div>
+      <div class="field">
+        <label>Foto Inicial de Falla (Opcional)</label>
+        <input type="file" accept="image/*" onchange="handlePhotoInput(this,'tFotoData','tFotoPrev')">
+        <img id="tFotoPrev" class="photo-preview" style="display:none;" alt="Foto falla">
+      </div>
+      <div class="field full">
+        <label style="display:flex;align-items:center;gap:7px;cursor:pointer;text-transform:none;font-size:12px;color:var(--text);">
+          <input type="checkbox" id="tSyncErpTareas" checked>
+          <span>Enviar notificación automática a <b>"Mis Tareas"</b> del técnico asignado</span>
+        </label>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+      <button type="button" class="btn" onclick="closeModal('ticketModal')">Cancelar</button>
+      <button type="button" class="btn btn-danger" onclick="saveNewTicket()"><i class="fas fa-paper-plane"></i> Crear Ticket</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: NUEVO / EDITAR PLAN PREVENTIVO -->
+<div class="modal-back" id="planModal" onclick="if(event.target===this)closeModal('planModal')">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h2 id="planModalTitle"><i class="fas fa-calendar-plus" style="color:var(--primary)"></i> Plan Preventivo a Prensa</h2>
+      <button type="button" class="btn btn-sm" onclick="closeModal('planModal')"><i class="fas fa-times"></i></button>
+    </div>
+    <input type="hidden" id="pId">
+    <div class="form-grid">
+      <div class="field">
+        <label>Área / Nave</label>
+        <select id="pArea" onchange="onAreaCascade('pArea','pMachine')"><option value="">-- Todas las áreas --</option></select>
+      </div>
+      <div class="field">
+        <label>Prensa / Máquina *</label>
+        <select id="pMachine"><option value="">-- Seleccionar prensa --</option></select>
+      </div>
+      <div class="field full">
+        <label>Nombre del Servicio Preventivo *</label>
+        <input type="text" id="pNombre" placeholder="Ej. PM-30D Revisión Hidráulica y Cambio de Filtros">
+      </div>
+      <div class="field">
+        <label>Categoría</label>
+        <select id="pCategoria">
+          <option value="HIDRAULICO">HIDRAULICO</option>
+          <option value="ELECTRICO">ELECTRICO</option>
+          <option value="MECANICO">MECANICO</option>
+          <option value="LUBRICACION">LUBRICACION</option>
+          <option value="CALENTAMIENTO">CALENTAMIENTO</option>
+          <option value="MOLDE">MOLDE</option>
+          <option value="SEGURIDAD">SEGURIDAD</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Frecuencia (Días)</label>
+        <select id="pFrecuencia">
+          <option value="15">Cada 15 días</option>
+          <option value="30" selected>Mensual (30 días)</option>
+          <option value="60">Bimestral (60 días)</option>
+          <option value="90">Trimestral (90 días)</option>
+          <option value="180">Semestral (180 días)</option>
+          <option value="365">Anual (365 días)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Próximo Servicio *</label>
+        <input type="date" id="pProximo">
+      </div>
+      <div class="field">
+        <label>Duración Est. (min)</label>
+        <input type="number" id="pDuracion" value="60" min="5">
+      </div>
+      <div class="field full">
+        <label>Responsable Sugerido</label>
+        <select id="pResponsable"><option value="">-- Sin asignar --</option></select>
+      </div>
+      <div class="field full">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <label>Puntos de Checklist (1 punto por línea)</label>
+          <button type="button" class="btn btn-sm" onclick="loadSuggestedChecklist()"><i class="fas fa-magic"></i> Cargar checklist sugerido</button>
+        </div>
+        <textarea id="pChecklist" rows="4" placeholder="Verificar nivel de aceite hidráulico&#10;Revisar fugas en mangueras y sellos&#10;Limpiar filtro de succión"></textarea>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+      <button type="button" class="btn" onclick="closeModal('planModal')">Cancelar</button>
+      <button type="button" class="btn btn-primary" onclick="savePlan()"><i class="fas fa-save"></i> Guardar Plan PM</button>
+    </div>
+  </div>
+</div>
+
+<!-- DRAWER INSPECTOR: ATENDER / CERRAR ORDEN DE TRABAJO -->
+<div class="drawer-back" id="otDrawerBack" onclick="if(event.target===this)closeOtDrawer()">
+  <div class="drawer">
+    <div class="drawer-head">
+      <div>
+        <b class="mono" id="dFolio" style="font-size:14px;">OT-</b>
+        <div id="dSub" style="font-size:11px;color:var(--muted);margin-top:2px;">-</div>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="btn btn-sm" onclick="exportOtPdf(activeDrawerOtId)"><i class="fas fa-file-pdf" style="color:var(--danger)"></i> PDF</button>
+        <button type="button" class="btn btn-sm" onclick="closeOtDrawer()"><i class="fas fa-times"></i></button>
+      </div>
+    </div>
+    <div class="drawer-body" id="otDrawerBody"></div>
+    <div class="drawer-foot">
+      <button type="button" class="btn" onclick="saveOtDrawer(false)"><i class="fas fa-save"></i> Guardar Avance</button>
+      <div style="display:flex;gap:7px;">
+        <button type="button" class="btn" onclick="closeOtDrawer()">Cerrar Panel</button>
+        <button type="button" class="btn btn-success" id="btnDrawerCloseOt" onclick="saveOtDrawer(true)"><i class="fas fa-check-circle"></i> Cerrar Orden (Liberar)</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"><i class="fas fa-check-circle" style="color:#4ade80"></i> <span id="toastTxt">Listo</span></div>
+
+<script>
+const client = window.supabaseClient;
+const CMMS = {
+  machines: [],
+  areas: [],
+  staff: [],
+  plans: [],
+  orders: [],
+  schemaReady: true,
+  fleetExpanded: true
+};
+
+let activeDrawerOtId = null;
+let drawerChecklistDraft = [];
+let drawerRepFotoData = null;
+let tFotoData = null;
+let chartPareto = null;
+let chartMachines = null;
+
+const SUGGESTED_CHECKLISTS = {
+  HIDRAULICO: ['Verificar nivel y temperatura de aceite hidráulico', 'Inspeccionar fugas en mangueras, racores y cilindros', 'Revisar presión de sistema y válvulas proporcionales', 'Limpiar o reemplazar elemento filtrante'],
+  ELECTRICO: ['Limpiar polvo de gabinete eléctrico y revisar ventiladores', 'Reapretar terminales de potencia y relevadores', 'Verificar termopares, resistencias y lecturas de zona', 'Probar paro de emergencia y guardas de seguridad'],
+  MECANICO: ['Verificar paralelismo de platinas y barras de sujeción', 'Inspeccionar desgaste de rodilleras/bujes y ajuste de cuñas', 'Revisar fijación de unidad de inyección y husillo', 'Limpiar guías y rieles móviles'],
+  LUBRICACION: ['Verificar nivel de depósito de grasa / aceite centralizado', 'Probar dosificadores en rodillera y puntos críticos', 'Purgar aire en líneas de lubricación'],
+  CALENTAMIENTO: ['Medir amperaje de bandas calentadoras por zona', 'Verificar aislamiento térmico y estado de cables', 'Calibrar controladores PID en tablero'],
+  MOLDE: ['Limpiar caras de partición y venteos', 'Revisar circuitos de enfriamiento / agua sin fugas', 'Lubricar botadores, pernos guía y correderas'],
+  SEGURIDAD: ['Probar cortinas ópticas y microswitches de puertas', 'Validar válvulas de alivio y bloqueo mecánico de caída', 'Confirmar etiquetas de bloqueo LOTO legibles']
+};
+
+function esc(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function toast(msg) {
+  const el = document.getElementById('toast');
+  document.getElementById('toastTxt').textContent = msg;
+  el.style.display = 'flex';
+  clearTimeout(window._cmmsToastT);
+  window._cmmsToastT = setTimeout(() => { el.style.display = 'none'; }, 3200);
+}
+function isMissingSchemaError(err) {
+  if (!err) return false;
+  return err.code === '42P01' || /does not exist|schema cache|relation/i.test(err.message || '');
+}
+function applyTheme() {
+  const th = localStorage.getItem('theme') || 'dark';
+  document.documentElement.setAttribute('data-theme', th);
+}
+function toggleTheme() {
+  const next = (document.documentElement.getAttribute('data-theme') === 'dark') ? 'light' : 'dark';
+  localStorage.setItem('theme', next);
+  applyTheme();
+  if (document.getElementById('pane-metricas').classList.contains('active')) renderMetricsCharts();
+}
+function switchTab(tab) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  const btn = document.getElementById('tab-' + tab);
+  const pane = document.getElementById('pane-' + tab);
+  if (btn) btn.classList.add('active');
+  if (pane) pane.classList.add('active');
+  if (tab === 'metricas') renderMetricsCharts();
+  if (tab === 'historial') renderMachineHistory();
+}
+function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+
+function getAuthInfo() {
+  const auth = window.KraemAuth || {};
+  return {
+    userId: auth.user?.id || null,
+    email: auth.user?.email || auth.profile?.email || '',
+    name: auth.profile?.full_name || auth.profile?.username || auth.user?.email || 'Usuario',
+    plantId: auth.getPlantId ? (auth.getPlantId() || 1) : 1
+  };
+}
+
+function getMachineAreaName(m) {
+  if (!m) return 'GENERAL';
+  if (m.area_general_id) {
+    const a = CMMS.areas.find(x => String(x.id) === String(m.area_general_id));
+    if (a) return a.nombre || a.code;
+  }
+  return m.production_area || 'GENERAL';
+}
+
+function buildTechList(emps, profs) {
+  const profByEmp = {}, profByName = {};
+  (profs || []).forEach(p => {
+    if (p.empleado_id) profByEmp[String(p.empleado_id)] = p;
+    if (p.full_name) profByName[p.full_name.trim().toLowerCase()] = p;
+  });
+  const list = [], seenUid = new Set();
+  (emps || []).forEach(e => {
+    const p = profByEmp[String(e.id)] || profByName[(e.nombre_completo || '').trim().toLowerCase()] || null;
+    if (p) seenUid.add(p.user_id);
+    list.push({
+      empleado_id: e.id,
+      user_id: p ? p.user_id : null,
+      email: p ? p.email : null,
+      nombre: e.nombre_completo,
+      label: `${e.nombre_completo}${e.num_empleado ? ' (#' + e.num_empleado + ')' : ''}${p ? ' ✓' : ''}`
+    });
+  });
+  (profs || []).forEach(p => {
+    if (seenUid.has(p.user_id)) return;
+    list.push({
+      empleado_id: p.empleado_id || null,
+      user_id: p.user_id,
+      email: p.email,
+      nombre: p.full_name || p.email,
+      label: `${p.full_name || p.email} (Usuario)`
+    });
+  });
+  return list.sort((a, b) => a.nombre.localeCompare(b.nombre));
+}
+
+async function cargarTodo() {
+  try {
+    const [rMach, rAreas, rEmps, rProfs, rPlans, rOrders] = await Promise.all([
+      client.from('mes_machines').select('id, machine_code, machine_name, production_area, area_general_id, tonnage, brand, model, maintenance_status, status, active').eq('active', true).order('machine_code'),
+      client.from('areas_generales').select('id, code, nombre').eq('active', true).order('nombre'),
+      client.from('rh_empleados').select('id, num_empleado, nombre_completo, estatus').eq('estatus', 'ACTIVO').order('nombre_completo'),
+      client.from('user_profiles').select('user_id, full_name, email, role, empleado_id, active').eq('active', true),
+      client.from('mtto_planes_preventivos').select('*').order('proximo_servicio', { ascending: true }),
+      client.from('mtto_ordenes_servicio').select('*').order('fecha_reporte', { ascending: false }).limit(400)
+    ]);
+
+    CMMS.areas = rAreas.data || [];
+    CMMS.machines = rMach.data || [];
+    CMMS.staff = buildTechList(rEmps.data || [], rProfs.data || []);
+
+    const missing = isMissingSchemaError(rPlans.error) || isMissingSchemaError(rOrders.error);
+    CMMS.schemaReady = !missing;
+    document.getElementById('schemaBanner').style.display = missing ? 'flex' : 'none';
+    CMMS.plans = missing ? [] : (rPlans.data || []);
+    CMMS.orders = missing ? [] : (rOrders.data || []);
+
+    populateAreaAndMachineSelects();
+    renderKpis();
+    renderFleetStrip();
+    renderTickets();
+    renderPlans();
+    renderMachineHistory();
+    if (document.getElementById('pane-metricas').classList.contains('active')) renderMetricsCharts();
+  } catch (err) {
+    console.error('Error CMMS:', err);
+    toast('Error cargando datos: ' + (err.message || err));
+  }
+}
+
+function populateAreaAndMachineSelects() {
+  const areaNames = Array.from(new Set([
+    ...CMMS.areas.map(a => a.nombre),
+    ...CMMS.machines.map(m => getMachineAreaName(m))
+  ].filter(Boolean))).sort();
+
+  const areaOpts = '<option value="">Todas las Áreas</option>' + areaNames.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
+  ['fTicketArea', 'fPmArea', 'fHistArea', 'tArea', 'pArea'].forEach(id => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = areaOpts;
+    if (prev && areaNames.includes(prev)) sel.value = prev;
+  });
+
+  onAreaCascade('tArea', 'tMachine');
+  onAreaCascade('pArea', 'pMachine');
+  onHistAreaChange();
+
+  const techOpts = '<option value="">-- Sin asignar --</option>' +
+    CMMS.staff.map((s, idx) => `<option value="${idx}">${esc(s.label)}</option>`).join('');
+  document.getElementById('tTecnico').innerHTML = techOpts;
+  document.getElementById('pResponsable').innerHTML = techOpts;
+}
+
+function onAreaCascade(areaSelId, machSelId, selectedMachineId) {
+  const areaVal = document.getElementById(areaSelId)?.value || '';
+  const machSel = document.getElementById(machSelId);
+  if (!machSel) return;
+  const filtered = areaVal
+    ? CMMS.machines.filter(m => getMachineAreaName(m).toUpperCase() === areaVal.toUpperCase())
+    : CMMS.machines;
+  machSel.innerHTML = '<option value="">-- Seleccionar prensa --</option>' +
+    filtered.map(m => `<option value="${m.id}">${esc(m.machine_code)} · ${esc(m.machine_name)} (${esc(getMachineAreaName(m))})</option>`).join('');
+  if (selectedMachineId) machSel.value = String(selectedMachineId);
+}
+
+function onHistAreaChange() {
+  const areaVal = document.getElementById('fHistArea')?.value || '';
+  const machSel = document.getElementById('fHistMachine');
+  if (!machSel) return;
+  const prev = machSel.value;
+  const filtered = areaVal
+    ? CMMS.machines.filter(m => getMachineAreaName(m).toUpperCase() === areaVal.toUpperCase())
+    : CMMS.machines;
+  machSel.innerHTML = filtered.map(m => `<option value="${m.id}">${esc(m.machine_code)} · ${esc(m.machine_name)} (${esc(getMachineAreaName(m))})</option>`).join('');
+  if (prev && filtered.some(m => String(m.id) === String(prev))) machSel.value = prev;
+  renderMachineHistory();
+}
+
+function getPmSemaforo(plan) {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const due = new Date(plan.proximo_servicio + 'T00:00:00');
+  const diffDays = Math.round((due - today) / 86400000);
+  if (diffDays < 0) return { code: 'VENCIDO', cls: 'c-err', label: `Vencido (${Math.abs(diffDays)}d)` };
+  if (diffDays <= 7) return { code: 'PROXIMO', cls: 'c-warn', label: diffDays === 0 ? 'Vence Hoy' : `En ${diffDays}d` };
+  return { code: 'AL_DIA', cls: 'c-ok', label: `En ${diffDays}d` };
+}
+
+function renderKpis() {
+  const activeOts = CMMS.orders.filter(o => o.estatus !== 'CERRADO');
+  const stoppedOts = activeOts.filter(o => o.maquina_detenida);
+  const stoppedMachines = CMMS.machines.filter(m => /paro|falla/i.test(m.maintenance_status || ''));
+  const paros = Math.max(stoppedOts.length, stoppedMachines.length);
+
+  const pmAlert = CMMS.plans.filter(p => p.estatus === 'ACTIVO' && ['VENCIDO', 'PROXIMO'].includes(getPmSemaforo(p).code)).length;
+  const closedWithMttr = CMMS.orders.filter(o => o.estatus === 'CERRADO' && Number(o.tiempo_reparacion_min) > 0);
+  const avgMttr = closedWithMttr.length
+    ? (closedWithMttr.reduce((acc, o) => acc + Number(o.tiempo_reparacion_min), 0) / closedWithMttr.length).toFixed(0)
+    : null;
+
+  const totalMach = CMMS.machines.length || 1;
+  const dispPct = Math.max(0, ((totalMach - paros) / totalMach) * 100).toFixed(1);
+
+  const elParos = document.getElementById('kpiParos');
+  elParos.textContent = paros;
+  elParos.style.color = paros > 0 ? 'var(--danger)' : 'var(--success)';
+  document.getElementById('kpiAbiertos').textContent = activeOts.length;
+  const elPm = document.getElementById('kpiPmAlert');
+  elPm.textContent = pmAlert;
+  elPm.style.color = pmAlert > 0 ? 'var(--warning)' : 'var(--success)';
+  document.getElementById('kpiMttr').textContent = avgMttr !== null ? `${avgMttr} min` : '—';
+  document.getElementById('kpiDisp').textContent = `${dispPct}%`;
+  document.getElementById('kpiDispSub').textContent = `${totalMach - paros} / ${CMMS.machines.length} operativas`;
+}
+
+function toggleFleetStrip() {
+  CMMS.fleetExpanded = !CMMS.fleetExpanded;
+  document.getElementById('fleetStripBody').style.display = CMMS.fleetExpanded ? 'block' : 'none';
+  document.getElementById('fleetToggleLbl').textContent = CMMS.fleetExpanded ? 'Ocultar' : 'Mostrar';
+}
+
+function renderFleetStrip() {
+  const wrap = document.getElementById('fleetStripBody');
+  const byArea = {};
+  CMMS.machines.forEach(m => {
+    const a = getMachineAreaName(m);
+    if (!byArea[a]) byArea[a] = [];
+    byArea[a].push(m);
+  });
+  const areas = Object.keys(byArea).sort();
+  if (!areas.length) {
+    wrap.innerHTML = '<small style="color:var(--muted);">No hay prensas activas registradas en mes_machines.</small>';
+    return;
+  }
+  wrap.innerHTML = areas.map(a => `
+    <div class="fleet-area">
+      <div class="fleet-area-title">${esc(a)} (${byArea[a].length})</div>
+      <div class="fleet-grid">
+        ${byArea[a].map(m => {
+          const st = String(m.maintenance_status || 'Disponible');
+          const cls = /paro|falla/i.test(st) ? 'mc-stop' : (/mant|pm/i.test(st) ? 'mc-pm' : 'mc-ok');
+          return `<button type="button" class="mc-pill ${cls}" onclick="openTicketModal(${m.id})" title="${esc(m.machine_name)} · Estatus: ${esc(st)}">
+            <span class="mc-dot"></span>
+            <span class="mono">${esc(m.machine_code)}</span>
+          </button>`;
+        }).join('')}
+      </div>
+    </div>
+  `).join('');
+}
+
+function formatDateTime(iso) {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleString('es-MX', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+function renderTickets() {
+  const fArea = document.getElementById('fTicketArea').value;
+  const fSt = document.getElementById('fTicketStatus').value;
+  const fPrio = document.getElementById('fTicketPrio').value;
+  const q = (document.getElementById('fTicketSearch').value || '').trim().toLowerCase();
+
+  const list = CMMS.orders.filter(o => {
+    if (fArea && String(o.area_nombre || '').toUpperCase() !== fArea.toUpperCase()) return false;
+    if (fSt === 'ACTIVOS' && o.estatus === 'CERRADO') return false;
+    else if (fSt && fSt !== 'ACTIVOS' && o.estatus !== fSt) return false;
+    if (fPrio && o.prioridad !== fPrio) return false;
+    if (q) {
+      const hay = `${o.folio} ${o.machine_code || ''} ${o.machine_name || ''} ${o.sintoma || ''} ${o.tecnico_nombre || ''} ${o.categoria_falla || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  document.getElementById('ticketsCount').textContent = `${list.length} órdenes`;
+  const tbody = document.getElementById('tbodyTickets');
+  if (!list.length) {
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--muted);">No hay tickets que coincidan con el filtro.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = list.map(o => {
+    const prioCls = o.prioridad === 'CRITICA_PARO' || o.maquina_detenida ? 'c-err' : (o.prioridad === 'ALTA' ? 'c-warn' : 'c-info');
+    const stCls = o.estatus === 'CERRADO' ? 'c-ok' : (o.estatus === 'EN_PROCESO' ? 'c-info' : (o.estatus === 'ESPERA_REFACCION' ? 'c-warn' : 'c-err'));
+    const elapsedMin = o.fecha_cierre
+      ? Math.round((new Date(o.fecha_cierre) - new Date(o.fecha_reporte)) / 60000)
+      : Math.round((Date.now() - new Date(o.fecha_reporte)) / 60000);
+    return `<tr>
+      <td>
+        <div class="mono" style="font-weight:800;">${esc(o.folio)}</div>
+        <div style="font-size:10.5px;color:var(--muted);">${formatDateTime(o.fecha_reporte)} · ${esc(o.tipo)}</div>
+      </td>
+      <td>
+        <span class="chip ${prioCls}">${o.maquina_detenida ? '🔴 PARO' : esc(o.prioridad)}</span>
+      </td>
+      <td>
+        <div><b class="mono">${esc(o.machine_code || 'GENERAL')}</b> ${esc(o.machine_name || '')}</div>
+        <div style="font-size:10.5px;color:var(--muted);">${esc(o.area_nombre || 'Planta')}</div>
+      </td>
+      <td style="max-width:260px;">
+        <span class="chip c-neu" style="margin-bottom:2px;">${esc(o.categoria_falla)}</span>
+        <div style="font-weight:600;">${esc(o.sintoma)}</div>
+      </td>
+      <td>${o.tecnico_nombre ? `<b>${esc(o.tecnico_nombre)}</b>` : '<span style="color:var(--dim);">Sin asignar</span>'}</td>
+      <td class="mono">${o.tiempo_reparacion_min ? `MTTR ${Math.round(o.tiempo_reparacion_min)}m` : `${elapsedMin}m trans.`}</td>
+      <td><span class="chip ${stCls}">${esc(o.estatus)}</span></td>
+      <td style="white-space:nowrap;">
+        ${o.estatus === 'ABIERTO' ? `<button type="button" class="btn btn-primary btn-sm" onclick="startTicket(${o.id})" title="Iniciar atención"><i class="fas fa-play"></i> Atender</button>` : ''}
+        <button type="button" class="btn btn-sm" onclick="openOtDrawer(${o.id})"><i class="fas fa-sliders-h"></i> Abrir</button>
+        <button type="button" class="btn btn-sm" onclick="exportOtPdf(${o.id})" title="Orden PDF"><i class="fas fa-file-pdf" style="color:var(--danger)"></i></button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+function renderPlans() {
+  const fArea = document.getElementById('fPmArea').value;
+  const fCat = document.getElementById('fPmCat').value;
+  const fSem = document.getElementById('fPmSemaforo').value;
+  const q = (document.getElementById('fPmSearch').value || '').trim().toLowerCase();
+
+  const list = CMMS.plans.filter(p => {
+    if (fArea && String(p.area_nombre || '').toUpperCase() !== fArea.toUpperCase()) return false;
+    if (fCat && p.categoria !== fCat) return false;
+    const sem = getPmSemaforo(p);
+    if (fSem && sem.code !== fSem) return false;
+    if (q) {
+      const hay = `${p.codigo} ${p.machine_code || ''} ${p.machine_name || ''} ${p.nombre_servicio || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  document.getElementById('plansCount').textContent = `${list.length} planes PM`;
+  const tbody = document.getElementById('tbodyPlans');
+  if (!list.length) {
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--muted);">Aún no hay planes preventivos registrados. Usa "+ Plan Preventivo" para crear el primero.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = list.map(p => {
+    const sem = getPmSemaforo(p);
+    const items = Array.isArray(p.checklist_items) ? p.checklist_items.length : 0;
+    return `<tr>
+      <td class="mono" style="font-weight:800;">${esc(p.codigo)}</td>
+      <td><b class="mono">${esc(p.machine_code || '-')}</b> ${esc(p.machine_name || '')}<div style="font-size:10.5px;color:var(--muted);">${esc(p.area_nombre || '')}</div></td>
+      <td><div style="font-weight:700;">${esc(p.nombre_servicio)}</div><div style="font-size:10.5px;color:var(--muted);">${esc(p.categoria)} · ${items} pts checklist · ~${p.duracion_estimada_min || 60}m</div></td>
+      <td class="mono">c/${p.frecuencia_dias}d</td>
+      <td class="mono">${p.ultimo_servicio_at ? String(p.ultimo_servicio_at).slice(0, 10) : 'Nunca'}</td>
+      <td><span class="chip ${sem.cls}">${esc(p.proximo_servicio)} · ${sem.label}</span></td>
+      <td>${esc(p.responsable_nombre || 'Sin asignar')}</td>
+      <td style="white-space:nowrap;">
+        <button type="button" class="btn btn-success btn-sm" onclick="executePmPlan(${p.id})"><i class="fas fa-play"></i> Ejecutar PM</button>
+        <button type="button" class="btn btn-sm" onclick="openPlanModal(${p.id})"><i class="fas fa-pen"></i></button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+function renderMachineHistory() {
+  const mId = document.getElementById('fHistMachine')?.value;
+  const mach = CMMS.machines.find(m => String(m.id) === String(mId));
+  const tbody = document.getElementById('tbodyHistory');
+  const metaEl = document.getElementById('histMetaBadge');
+  if (!mach) {
+    if (metaEl) metaEl.textContent = '';
+    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:20px;color:var(--muted);">Selecciona una prensa para ver su bitácora.</td></tr>';
+    return;
+  }
+  metaEl.textContent = `${mach.tonnage ? mach.tonnage + 'T · ' : ''}${mach.brand || ''} ${mach.model || ''} · ${mach.maintenance_status || 'Disponible'}`;
+
+  const hist = CMMS.orders.filter(o => String(o.machine_id) === String(mach.id));
+  const pmsClosed = hist.filter(o => o.tipo === 'PREVENTIVO' && o.estatus === 'CERRADO').length;
+  const cors = hist.filter(o => o.tipo === 'CORRECTIVO').length;
+  const paroMin = hist.reduce((s, o) => s + (Number(o.tiempo_paro_min) || 0), 0);
+  const costo = hist.reduce((s, o) => s + (Number(o.costo_refacciones) || 0), 0);
+
+  document.getElementById('hkTotal').textContent = hist.length;
+  document.getElementById('hkPm').textContent = pmsClosed;
+  document.getElementById('hkCor').textContent = cors;
+  document.getElementById('hkParo').textContent = `${Math.round(paroMin)} min`;
+  document.getElementById('hkCosto').textContent = `$${costo.toLocaleString('es-MX', { maximumFractionDigits: 0 })}`;
+
+  if (!hist.length) {
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:22px;color:var(--muted);">Esta prensa no tiene órdenes de mantenimiento registradas todavía.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = hist.map(o => `<tr>
+    <td class="mono" style="font-weight:800;">${esc(o.folio)}</td>
+    <td><span class="chip ${o.tipo === 'PREVENTIVO' ? 'c-info' : 'c-warn'}">${esc(o.tipo)}</span></td>
+    <td class="mono">${formatDateTime(o.fecha_reporte)}</td>
+    <td><b>${esc(o.categoria_falla)}</b>: ${esc(o.sintoma)}</td>
+    <td>${esc(o.tecnico_nombre || '—')}</td>
+    <td class="mono">${Math.round(o.tiempo_paro_min || 0)}m / ${o.tiempo_reparacion_min ? Math.round(o.tiempo_reparacion_min) + 'm' : '—'}</td>
+    <td>${esc(o.refacciones_usadas || '—')} ${Number(o.costo_refacciones) > 0 ? `($${Number(o.costo_refacciones).toFixed(0)})` : ''}</td>
+    <td><span class="chip ${o.estatus === 'CERRADO' ? 'c-ok' : 'c-warn'}">${esc(o.estatus)}</span></td>
+    <td style="white-space:nowrap;">
+      <button type="button" class="btn btn-sm" onclick="openOtDrawer(${o.id})"><i class="fas fa-eye"></i></button>
+      <button type="button" class="btn btn-sm" onclick="exportOtPdf(${o.id})"><i class="fas fa-file-pdf" style="color:var(--danger)"></i></button>
+    </td>
+  </tr>`).join('');
+}
+
+function renderMetricsCharts() {
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const gridClr = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)';
+  const txtClr = isDark ? '#94a3b8' : '#475569';
+
+  // Pareto by category
+  const byCat = {};
+  CMMS.orders.forEach(o => {
+    const c = o.categoria_falla || 'OTRO';
+    if (!byCat[c]) byCat[c] = { paro: 0, count: 0 };
+    byCat[c].paro += Number(o.tiempo_paro_min) || Number(o.tiempo_reparacion_min) || 0;
+    byCat[c].count += 1;
+  });
+  const catSorted = Object.entries(byCat).sort((a, b) => b[1].paro - a[1].paro);
+  if (chartPareto) chartPareto.destroy();
+  chartPareto = new Chart(document.getElementById('chartParetoCat'), {
+    type: 'bar',
+    data: {
+      labels: catSorted.map(x => x[0]),
+      datasets: [
+        { label: 'Minutos Paro/Rep', data: catSorted.map(x => Math.round(x[1].paro)), backgroundColor: '#3b82f6', borderRadius: 5 },
+        { label: 'Cant. OTs', data: catSorted.map(x => x[1].count), backgroundColor: '#f59e0b', borderRadius: 5 }
+      ]
+    },
+    options: { responsive: true, maintainAspectRatio: false, scales: { x: { ticks: { color: txtClr }, grid: { color: gridClr } }, y: { ticks: { color: txtClr }, grid: { color: gridClr } } }, plugins: { legend: { labels: { color: txtClr } } } }
+  });
+
+  // Top 8 presses
+  const byMach = {};
+  CMMS.orders.forEach(o => {
+    const k = o.machine_code || 'GENERAL';
+    byMach[k] = (byMach[k] || 0) + (Number(o.tiempo_paro_min) || Number(o.tiempo_reparacion_min) || 0);
+  });
+  const machSorted = Object.entries(byMach).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  if (chartMachines) chartMachines.destroy();
+  chartMachines = new Chart(document.getElementById('chartTopMachines'), {
+    type: 'bar',
+    data: {
+      labels: machSorted.map(x => x[0]),
+      datasets: [{ label: 'Minutos acumulados', data: machSorted.map(x => Math.round(x[1])), backgroundColor: '#f43f5e', borderRadius: 5 }]
+    },
+    options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, scales: { x: { ticks: { color: txtClr }, grid: { color: gridClr } }, y: { ticks: { color: txtClr }, grid: { color: gridClr } } }, plugins: { legend: { labels: { color: txtClr } } } }
+  });
+
+  // Tech metrics table
+  const byTech = {};
+  CMMS.orders.forEach(o => {
+    const t = o.tecnico_nombre || 'Sin Asignar';
+    if (!byTech[t]) byTech[t] = { total: 0, closed: 0, resp: [], mttr: [], cost: 0 };
+    byTech[t].total++;
+    if (o.estatus === 'CERRADO') byTech[t].closed++;
+    if (Number(o.tiempo_respuesta_min) > 0) byTech[t].resp.push(Number(o.tiempo_respuesta_min));
+    if (Number(o.tiempo_reparacion_min) > 0) byTech[t].mttr.push(Number(o.tiempo_reparacion_min));
+    byTech[t].cost += Number(o.costo_refacciones) || 0;
+  });
+  const avg = arr => arr.length ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) + ' min' : '—';
+  const rows = Object.entries(byTech).sort((a, b) => b[1].total - a[1].total);
+  document.getElementById('tbodyTechMetrics').innerHTML = rows.length
+    ? rows.map(([name, d]) => `<tr>
+        <td><b>${esc(name)}</b></td>
+        <td class="mono">${d.total}</td>
+        <td class="mono">${d.closed}</td>
+        <td class="mono">${avg(d.resp)}</td>
+        <td class="mono">${avg(d.mttr)}</td>
+        <td class="mono">$${d.cost.toLocaleString('es-MX', { maximumFractionDigits: 0 })}</td>
+      </tr>`).join('')
+    : '<tr><td colspan="6" style="text-align:center;color:var(--muted);">Sin métricas registradas aún.</td></tr>';
+}
+
+/* --- TICKET MODAL & ANDON --- */
+function openTicketModal(preMachId) {
+  tFotoData = null;
+  document.getElementById('tSintoma').value = '';
+  document.getElementById('tDescripcion').value = '';
+  document.getElementById('tMaquinaDetenida').checked = false;
+  document.getElementById('tPrioridad').value = 'ALTA';
+  document.getElementById('tTecnico').value = '';
+  document.getElementById('tSyncErpTareas').checked = true;
+  document.getElementById('tFotoPrev').style.display = 'none';
+
+  if (preMachId) {
+    const m = CMMS.machines.find(x => String(x.id) === String(preMachId));
+    if (m) {
+      document.getElementById('tArea').value = getMachineAreaName(m);
+      onAreaCascade('tArea', 'tMachine', m.id);
+    }
+  } else {
+    document.getElementById('tArea').value = '';
+    onAreaCascade('tArea', 'tMachine');
+  }
+  document.getElementById('ticketModal').style.display = 'flex';
+}
+
+function onToggleAndonStop(checked) {
+  if (checked) document.getElementById('tPrioridad').value = 'CRITICA_PARO';
+}
+
+function compressPhotoToDataUrl(file, maxW = 720, quality = 0.72) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxW / img.width);
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * scale);
+        c.height = Math.round(img.height * scale);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject;
+      img.src = r.result;
+    };
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+
+async function handlePhotoInput(inp, targetVar, prevId) {
+  const file = inp.files && inp.files[0];
+  if (!file) return;
+  const dataUrl = await compressPhotoToDataUrl(file);
+  if (targetVar === 'tFotoData') tFotoData = dataUrl;
+  else drawerRepFotoData = dataUrl;
+  const prev = document.getElementById(prevId);
+  if (prev) { prev.src = dataUrl; prev.style.display = 'block'; }
+}
+
+async function saveNewTicket() {
+  if (!CMMS.schemaReady) return alert('Primero ejecuta mantenimiento_cmms.sql en Supabase.');
+  const sintoma = document.getElementById('tSintoma').value.trim();
+  if (!sintoma) return alert('Escribe el síntoma o falla reportada.');
+  const machId = document.getElementById('tMachine').value ? Number(document.getElementById('tMachine').value) : null;
+  const mach = CMMS.machines.find(m => m.id === machId);
+  const areaNom = mach ? getMachineAreaName(mach) : (document.getElementById('tArea').value || 'PLANTA');
+  const techIdx = document.getElementById('tTecnico').value;
+  const tech = techIdx !== '' ? CMMS.staff[Number(techIdx)] : null;
+  const detenido = document.getElementById('tMaquinaDetenida').checked;
+  const auth = getAuthInfo();
+  const folio = `OT-COR-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+
+  const payload = {
+    planta_id: auth.plantId,
+    folio,
+    tipo: 'CORRECTIVO',
+    machine_id: mach ? mach.id : null,
+    machine_code: mach ? mach.machine_code : null,
+    machine_name: mach ? mach.machine_name : null,
+    area_nombre: areaNom,
+    prioridad: document.getElementById('tPrioridad').value,
+    maquina_detenida: detenido,
+    categoria_falla: document.getElementById('tCategoria').value,
+    sintoma,
+    descripcion: document.getElementById('tDescripcion').value.trim() || null,
+    reportado_por: auth.name,
+    reportado_email: auth.email,
+    tecnico_empleado_id: tech ? tech.empleado_id : null,
+    tecnico_user_id: tech ? tech.user_id : null,
+    tecnico_nombre: tech ? tech.nombre : null,
+    tecnico_email: tech ? tech.email : null,
+    estatus: 'ABIERTO',
+    foto_falla_url: tFotoData
+  };
+
+  const { data: ins, error } = await client.from('mtto_ordenes_servicio').insert(payload).select().single();
+  if (error) return alert('Error creando ticket: ' + error.message);
+
+  if (detenido && mach) {
+    try {
+      await client.from('mes_machines').update({ maintenance_status: 'Paro Falla', last_status_change: new Date().toISOString() }).eq('id', mach.id);
+    } catch (_) {}
+  }
+
+  if (document.getElementById('tSyncErpTareas').checked && tech) {
+    try {
+      const maxStart = new Date(Date.now() + (detenido ? 15 : 120) * 60000).toISOString();
+      const dueDate = new Date().toISOString().slice(0, 10);
+      const { data: tRow } = await client.from('erp_tareas').insert({
+        planta_id: auth.plantId,
+        folio: `TAR-${folio}`,
+        modulo: 'MANTENIMIENTO',
+        tipo: 'TICKET_MTTO',
+        referencia_folio: folio,
+        area: areaNom,
+        maquina: mach ? `${mach.machine_code} (${mach.machine_name})` : 'General',
+        titulo: `${detenido ? '[PARO] ' : ''}${sintoma}`,
+        descripcion: payload.descripcion || `Categoría: ${payload.categoria_falla}`,
+        prioridad: detenido ? 'CRITICA' : payload.prioridad,
+        asignado_empleado_id: tech.empleado_id,
+        asignado_user_id: tech.user_id,
+        asignado_nombre: tech.nombre,
+        asignado_email: tech.email,
+        asignado_por_user_id: auth.userId,
+        asignado_por_email: auth.email,
+        asignado_por_nombre: auth.name,
+        fecha_max_inicio: maxStart,
+        fecha_compromiso: dueDate,
+        estatus: 'PENDIENTE'
+      }).select('id').single();
+      if (tRow && tRow.id) {
+        await client.from('mtto_ordenes_servicio').update({ tarea_erp_id: tRow.id }).eq('id', ins.id);
+      }
+    } catch (_) {}
+  }
+
+  closeModal('ticketModal');
+  toast(`Ticket ${folio} creado`);
+  await cargarTodo();
+}
+
+async function startTicket(id) {
+  const ot = CMMS.orders.find(o => o.id === id);
+  if (!ot) return;
+  const now = new Date();
+  const respMin = Math.max(0, (now - new Date(ot.fecha_reporte)) / 60000);
+  const { error } = await client.from('mtto_ordenes_servicio').update({
+    estatus: 'EN_PROCESO',
+    fecha_inicio_atencion: now.toISOString(),
+    tiempo_respuesta_min: Number(respMin.toFixed(2)),
+    updated_at: now.toISOString()
+  }).eq('id', id);
+  if (error) return alert('Error iniciando ticket: ' + error.message);
+  if (ot.machine_id && !ot.maquina_detenida) {
+    try { await client.from('mes_machines').update({ maintenance_status: 'En Mantenimiento' }).eq('id', ot.machine_id); } catch (_) {}
+  }
+  toast(`Atención iniciada en ${ot.folio}`);
+  await cargarTodo();
+}
+
+/* --- PLAN PREVENTIVO --- */
+function loadSuggestedChecklist() {
+  const cat = document.getElementById('pCategoria').value;
+  const items = SUGGESTED_CHECKLISTS[cat] || SUGGESTED_CHECKLISTS.MECANICO;
+  document.getElementById('pChecklist').value = items.join('\n');
+}
+
+function openPlanModal(planId) {
+  const plan = planId ? CMMS.plans.find(p => p.id === planId) : null;
+  document.getElementById('pId').value = plan ? plan.id : '';
+  document.getElementById('planModalTitle').innerHTML = `<i class="fas fa-calendar-check" style="color:var(--primary)"></i> ${plan ? 'Editar Plan ' + esc(plan.codigo) : 'Nuevo Plan Preventivo a Prensa'}`;
+  document.getElementById('pNombre').value = plan ? plan.nombre_servicio : '';
+  document.getElementById('pCategoria').value = plan ? plan.categoria : 'HIDRAULICO';
+  document.getElementById('pFrecuencia').value = plan ? String(plan.frecuencia_dias) : '30';
+  document.getElementById('pProximo').value = plan ? plan.proximo_servicio : new Date().toISOString().slice(0, 10);
+  document.getElementById('pDuracion').value = plan ? (plan.duracion_estimada_min || 60) : 60;
+
+  if (plan && plan.machine_id) {
+    document.getElementById('pArea').value = plan.area_nombre || '';
+    onAreaCascade('pArea', 'pMachine', plan.machine_id);
+  } else {
+    document.getElementById('pArea').value = '';
+    onAreaCascade('pArea', 'pMachine');
+  }
+
+  const techIdx = plan && plan.responsable_nombre
+    ? CMMS.staff.findIndex(s => s.nombre === plan.responsable_nombre || String(s.empleado_id) === String(plan.responsable_empleado_id))
+    : -1;
+  document.getElementById('pResponsable').value = techIdx >= 0 ? String(techIdx) : '';
+  document.getElementById('pChecklist').value = plan && Array.isArray(plan.checklist_items)
+    ? plan.checklist_items.join('\n')
+    : SUGGESTED_CHECKLISTS.HIDRAULICO.join('\n');
+
+  document.getElementById('planModal').style.display = 'flex';
+}
+
+async function savePlan() {
+  if (!CMMS.schemaReady) return alert('Primero ejecuta mantenimiento_cmms.sql en Supabase.');
+  const editId = document.getElementById('pId').value;
+  const machId = document.getElementById('pMachine').value ? Number(document.getElementById('pMachine').value) : null;
+  const mach = CMMS.machines.find(m => m.id === machId);
+  const nombre = document.getElementById('pNombre').value.trim();
+  const proximo = document.getElementById('pProximo').value;
+  if (!mach || !nombre || !proximo) return alert('Selecciona prensa, nombre del servicio y próximo servicio.');
+
+  const techIdx = document.getElementById('pResponsable').value;
+  const tech = techIdx !== '' ? CMMS.staff[Number(techIdx)] : null;
+  const checklist = document.getElementById('pChecklist').value.split('\n').map(s => s.trim()).filter(Boolean);
+  const auth = getAuthInfo();
+
+  const payload = {
+    planta_id: auth.plantId,
+    machine_id: mach.id,
+    machine_code: mach.machine_code,
+    machine_name: mach.machine_name,
+    area_nombre: getMachineAreaName(mach),
+    nombre_servicio: nombre,
+    categoria: document.getElementById('pCategoria').value,
+    frecuencia_dias: Number(document.getElementById('pFrecuencia').value) || 30,
+    proximo_servicio: proximo,
+    duracion_estimada_min: Number(document.getElementById('pDuracion').value) || 60,
+    responsable_empleado_id: tech ? tech.empleado_id : null,
+    responsable_nombre: tech ? tech.nombre : null,
+    checklist_items: checklist,
+    updated_at: new Date().toISOString()
+  };
+
+  let err = null;
+  if (editId) {
+    ({ error: err } = await client.from('mtto_planes_preventivos').update(payload).eq('id', Number(editId)));
+  } else {
+    payload.codigo = `PM-${mach.machine_code}-${String(Math.floor(100 + Math.random() * 900))}`;
+    payload.created_by = auth.name;
+    ({ error: err } = await client.from('mtto_planes_preventivos').insert(payload));
+  }
+  if (err) return alert('Error guardando plan PM: ' + err.message);
+  closeModal('planModal');
+  toast('Plan preventivo guardado');
+  await cargarTodo();
+}
+
+async function executePmPlan(planId) {
+  const plan = CMMS.plans.find(p => p.id === planId);
+  if (!plan) return;
+  const auth = getAuthInfo();
+  const folio = `OT-PM-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+  const tech = CMMS.staff.find(s => String(s.empleado_id) === String(plan.responsable_empleado_id) || s.nombre === plan.responsable_nombre) || null;
+  const checklist = (Array.isArray(plan.checklist_items) ? plan.checklist_items : []).map(txt => ({ text: txt, ok: false }));
+
+  const { data: ins, error } = await client.from('mtto_ordenes_servicio').insert({
+    planta_id: auth.plantId,
+    folio,
+    tipo: 'PREVENTIVO',
+    plan_id: plan.id,
+    machine_id: plan.machine_id,
+    machine_code: plan.machine_code,
+    machine_name: plan.machine_name,
+    area_nombre: plan.area_nombre,
+    prioridad: 'MEDIA',
+    maquina_detenida: false,
+    categoria_falla: plan.categoria,
+    sintoma: plan.nombre_servicio,
+    reportado_por: auth.name,
+    reportado_email: auth.email,
+    tecnico_empleado_id: tech ? tech.empleado_id : null,
+    tecnico_user_id: tech ? tech.user_id : null,
+    tecnico_nombre: tech ? tech.nombre : plan.responsable_nombre,
+    tecnico_email: tech ? tech.email : null,
+    estatus: 'EN_PROCESO',
+    fecha_inicio_atencion: new Date().toISOString(),
+    tiempo_respuesta_min: 0,
+    checklist_resultado: checklist
+  }).select().single();
+
+  if (error) return alert('Error generando orden PM: ' + error.message);
+  if (plan.machine_id) {
+    try { await client.from('mes_machines').update({ maintenance_status: 'En Mantenimiento' }).eq('id', plan.machine_id); } catch (_) {}
+  }
+  await cargarTodo();
+  if (ins && ins.id) openOtDrawer(ins.id);
+}
+
+/* --- DRAWER INSPECTOR & CIERRE --- */
+function openOtDrawer(id) {
+  const ot = CMMS.orders.find(o => o.id === id);
+  if (!ot) return;
+  activeDrawerOtId = id;
+  drawerRepFotoData = ot.foto_reparacion_url || null;
+  drawerChecklistDraft = Array.isArray(ot.checklist_resultado)
+    ? JSON.parse(JSON.stringify(ot.checklist_resultado))
+    : [];
+
+  document.getElementById('dFolio').textContent = `${ot.folio} · ${ot.tipo}`;
+  document.getElementById('dSub').textContent = `${ot.machine_code || 'GENERAL'} ${ot.machine_name || ''} (${ot.area_nombre || 'Planta'}) · Reportado: ${formatDateTime(ot.fecha_reporte)}`;
+
+  const techOpts = '<option value="">-- Sin asignar --</option>' +
+    CMMS.staff.map((s, idx) => {
+      const sel = (ot.tecnico_nombre && s.nombre === ot.tecnico_nombre) || (ot.tecnico_empleado_id && String(s.empleado_id) === String(ot.tecnico_empleado_id));
+      return `<option value="${idx}" ${sel ? 'selected' : ''}>${esc(s.label)}</option>`;
+    }).join('');
+
+  const chkHtml = drawerChecklistDraft.length ? `
+    <div>
+      <label style="font-size:10.5px;font-weight:800;color:var(--muted);text-transform:uppercase;display:block;margin-bottom:5px;">Checklist Preventivo (${drawerChecklistDraft.filter(c => c.ok).length}/${drawerChecklistDraft.length})</label>
+      <div style="display:flex;flex-direction:column;gap:5px;">
+        ${drawerChecklistDraft.map((c, i) => `
+          <label class="chk-row">
+            <input type="checkbox" ${c.ok ? 'checked' : ''} onchange="drawerChecklistDraft[${i}].ok=this.checked;">
+            <span>${esc(c.text)}</span>
+          </label>
+        `).join('')}
+      </div>
+    </div>
+  ` : '';
+
+  document.getElementById('otDrawerBody').innerHTML = `
+    <div style="padding:9px 11px;border-radius:8px;background:var(--surface);border:1px solid var(--border);">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:5px;">
+        <span class="chip ${ot.maquina_detenida ? 'c-err' : 'c-info'}">${ot.maquina_detenida ? '🔴 PARO ANDON' : esc(ot.prioridad)}</span>
+        <span class="chip c-neu">${esc(ot.categoria_falla)}</span>
+      </div>
+      <div style="font-weight:700;font-size:13px;">${esc(ot.sintoma)}</div>
+      ${ot.descripcion ? `<div style="font-size:11.5px;color:var(--muted);margin-top:3px;">${esc(ot.descripcion)}</div>` : ''}
+      ${ot.foto_falla_url ? `<img src="${esc(ot.foto_falla_url)}" class="photo-preview" alt="Foto inicial">` : ''}
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label>Estatus</label>
+        <select id="dEstatus">
+          <option value="ABIERTO" ${ot.estatus === 'ABIERTO' ? 'selected' : ''}>ABIERTO</option>
+          <option value="EN_PROCESO" ${ot.estatus === 'EN_PROCESO' ? 'selected' : ''}>EN_PROCESO</option>
+          <option value="ESPERA_REFACCION" ${ot.estatus === 'ESPERA_REFACCION' ? 'selected' : ''}>ESPERA_REFACCION</option>
+          <option value="CERRADO" ${ot.estatus === 'CERRADO' ? 'selected' : ''}>CERRADO</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Técnico Asignado</label>
+        <select id="dTecnico">${techOpts}</select>
+      </div>
+    </div>
+    ${chkHtml}
+    <div class="field">
+      <label>Causa Raíz Encontrada</label>
+      <input type="text" id="dCausa" value="${esc(ot.causa_raiz || '')}" placeholder="Ej. O-ring dañado en bloque distribuidor">
+    </div>
+    <div class="field">
+      <label>Acción Realizada / Trabajo Ejecutado</label>
+      <textarea id="dAccion" rows="2" placeholder="Describe la reparación o servicio realizado...">${esc(ot.accion_realizada || '')}</textarea>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label>Refacciones Usadas</label>
+        <input type="text" id="dRefacciones" value="${esc(ot.refacciones_usadas || '')}" placeholder="Ej. 2 sellos Viton, 20L ISO 46">
+      </div>
+      <div class="field">
+        <label>Costo Refacciones ($ MXN)</label>
+        <input type="number" id="dCosto" step="0.01" value="${ot.costo_refacciones || 0}">
+      </div>
+      <div class="field">
+        <label>Tiempo Paro Real (min)</label>
+        <input type="number" id="dParo" value="${ot.tiempo_paro_min || 0}" min="0">
+      </div>
+      <div class="field">
+        <label>Validado por Producción</label>
+        <input type="text" id="dValido" value="${esc(ot.validado_produccion_por || '')}" placeholder="Nombre supervisor / operador">
+      </div>
+    </div>
+    <div class="field">
+      <label>Foto de Reparación / Evidencia Final</label>
+      <input type="file" accept="image/*" onchange="handlePhotoInput(this,'drawerRepFotoData','dFotoPrev')">
+      <img id="dFotoPrev" src="${esc(drawerRepFotoData || '')}" class="photo-preview" style="display:${drawerRepFotoData ? 'block' : 'none'};" alt="Evidencia">
+    </div>
+  `;
+
+  document.getElementById('btnDrawerCloseOt').style.display = ot.estatus === 'CERRADO' ? 'none' : 'inline-flex';
+  document.getElementById('otDrawerBack').style.display = 'flex';
+}
+
+function closeOtDrawer() {
+  document.getElementById('otDrawerBack').style.display = 'none';
+  activeDrawerOtId = null;
+}
+
+async function saveOtDrawer(closeNow) {
+  const ot = CMMS.orders.find(o => o.id === activeDrawerOtId);
+  if (!ot) return;
+  const now = new Date();
+  const nextStatus = closeNow ? 'CERRADO' : document.getElementById('dEstatus').value;
+  const techIdx = document.getElementById('dTecnico').value;
+  const tech = techIdx !== '' ? CMMS.staff[Number(techIdx)] : null;
+  const accion = document.getElementById('dAccion').value.trim();
+  if (nextStatus === 'CERRADO' && !accion && drawerChecklistDraft.length === 0) {
+    return alert('Describe la acción realizada antes de cerrar la orden.');
+  }
+
+  const startAt = ot.fecha_inicio_atencion ? new Date(ot.fecha_inicio_atencion) : (nextStatus !== 'ABIERTO' ? now : null);
+  const respMin = startAt ? (ot.tiempo_respuesta_min ?? Number(Math.max(0, (startAt - new Date(ot.fecha_reporte)) / 60000).toFixed(2))) : null;
+  const repMin = nextStatus === 'CERRADO'
+    ? Number(Math.max(1, (now - (startAt || new Date(ot.fecha_reporte))) / 60000).toFixed(2))
+    : ot.tiempo_reparacion_min;
+
+  const upd = {
+    estatus: nextStatus,
+    tecnico_empleado_id: tech ? tech.empleado_id : null,
+    tecnico_user_id: tech ? tech.user_id : null,
+    tecnico_nombre: tech ? tech.nombre : null,
+    tecnico_email: tech ? tech.email : null,
+    fecha_inicio_atencion: startAt ? startAt.toISOString() : null,
+    fecha_cierre: nextStatus === 'CERRADO' ? now.toISOString() : ot.fecha_cierre,
+    tiempo_respuesta_min: respMin,
+    tiempo_reparacion_min: repMin,
+    tiempo_paro_min: Number(document.getElementById('dParo').value) || 0,
+    causa_raiz: document.getElementById('dCausa').value.trim() || null,
+    accion_realizada: accion || null,
+    refacciones_usadas: document.getElementById('dRefacciones').value.trim() || null,
+    costo_refacciones: Number(document.getElementById('dCosto').value) || 0,
+    validado_produccion_por: document.getElementById('dValido').value.trim() || null,
+    validado_at: document.getElementById('dValido').value.trim() ? now.toISOString() : ot.validado_at,
+    checklist_resultado: drawerChecklistDraft,
+    foto_reparacion_url: drawerRepFotoData,
+    updated_at: now.toISOString()
+  };
+
+  const { error } = await client.from('mtto_ordenes_servicio').update(upd).eq('id', ot.id);
+  if (error) return alert('Error guardando OT: ' + error.message);
+
+  if (nextStatus === 'CERRADO') {
+    if (ot.machine_id) {
+      const otherStop = CMMS.orders.some(x => x.id !== ot.id && x.machine_id === ot.machine_id && x.estatus !== 'CERRADO' && x.maquina_detenida);
+      if (!otherStop) {
+        try { await client.from('mes_machines').update({ maintenance_status: 'Disponible', last_status_change: now.toISOString() }).eq('id', ot.machine_id); } catch (_) {}
+      }
+    }
+    if (ot.plan_id) {
+      const plan = CMMS.plans.find(p => p.id === ot.plan_id);
+      if (plan) {
+        const nextDue = new Date(now);
+        nextDue.setDate(nextDue.getDate() + (Number(plan.frecuencia_dias) || 30));
+        await client.from('mtto_planes_preventivos').update({
+          ultimo_servicio_at: now.toISOString(),
+          proximo_servicio: nextDue.toISOString().slice(0, 10),
+          updated_at: now.toISOString()
+        }).eq('id', plan.id);
+      }
+    }
+    if (ot.tarea_erp_id) {
+      try {
+        await client.from('erp_tareas').update({
+          estatus: 'COMPLETADA',
+          fecha_cierre_real: now.toISOString(),
+          respuesta_contramedida: accion || 'Orden cerrada desde CMMS',
+          causa_raiz_resp: upd.causa_raiz
+        }).eq('id', ot.tarea_erp_id);
+      } catch (_) {}
+    }
+  }
+
+  closeOtDrawer();
+  toast(nextStatus === 'CERRADO' ? `Orden ${ot.folio} cerrada` : `Avance guardado en ${ot.folio}`);
+  await cargarTodo();
+}
+
+function exportOtPdf(id) {
+  const ot = CMMS.orders.find(o => o.id === id);
+  if (!ot || !window.jspdf) return;
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'letter' });
+
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, 216, 24, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(14);
+  doc.text('KRAEM DE MÉXICO — ORDEN DE TRABAJO CMMS', 14, 11);
+  doc.setFontSize(9.5);
+  doc.text(`Folio: ${ot.folio}   |   Tipo: ${ot.tipo}   |   Estatus: ${ot.estatus}`, 14, 18);
+
+  doc.setTextColor(15, 23, 42);
+  let y = 33;
+  const line = (lbl, val) => {
+    doc.setFont(undefined, 'bold'); doc.text(lbl + ':', 14, y);
+    doc.setFont(undefined, 'normal'); doc.text(String(val || '—').slice(0, 95), 58, y);
+    y += 7;
+  };
+  line('Prensa / Área', `${ot.machine_code || 'GENERAL'} ${ot.machine_name || ''} (${ot.area_nombre || 'Planta'})`);
+  line('Prioridad / Andon', `${ot.prioridad}${ot.maquina_detenida ? ' (MAQUINA DETENIDA)' : ''}`);
+  line('Categoría', ot.categoria_falla);
+  line('Reportado por', `${ot.reportado_por || '—'} · ${formatDateTime(ot.fecha_reporte)}`);
+  line('Técnico asignado', ot.tecnico_nombre || 'Sin asignar');
+  line('Tiempos', `Resp: ${ot.tiempo_respuesta_min || 0} min · MTTR: ${ot.tiempo_reparacion_min || 0} min · Paro: ${ot.tiempo_paro_min || 0} min`);
+  y += 2;
+  doc.setFont(undefined, 'bold'); doc.text('Síntoma / Servicio:', 14, y); y += 5;
+  doc.setFont(undefined, 'normal'); doc.text(doc.splitTextToSize(ot.sintoma || '—', 185), 14, y); y += 12;
+  doc.setFont(undefined, 'bold'); doc.text('Causa Raíz:', 14, y); y += 5;
+  doc.setFont(undefined, 'normal'); doc.text(doc.splitTextToSize(ot.causa_raiz || '—', 185), 14, y); y += 11;
+  doc.setFont(undefined, 'bold'); doc.text('Acción Realizada:', 14, y); y += 5;
+  doc.setFont(undefined, 'normal'); doc.text(doc.splitTextToSize(ot.accion_realizada || '—', 185), 14, y); y += 14;
+  line('Refacciones', `${ot.refacciones_usadas || 'Ninguna'} ($${Number(ot.costo_refacciones || 0).toFixed(2)})`);
+  line('Validó Producción', ot.validado_produccion_por || 'Pendiente');
+
+  if (Array.isArray(ot.checklist_resultado) && ot.checklist_resultado.length) {
+    y += 3;
+    doc.setFont(undefined, 'bold'); doc.text('Checklist Preventivo:', 14, y); y += 6;
+    doc.setFont(undefined, 'normal');
+    ot.checklist_resultado.slice(0, 12).forEach(c => {
+      doc.text(`${c.ok ? '[OK]' : '[  ]'} ${c.text}`, 16, y);
+      y += 5.5;
+    });
+  }
+
+  if (ot.foto_falla_url && ot.foto_falla_url.startsWith('data:image')) {
+    try { doc.addImage(ot.foto_falla_url, 'JPEG', 14, Math.min(y + 4, 210), 65, 42); } catch (_) {}
+  }
+  if (ot.foto_reparacion_url && ot.foto_reparacion_url.startsWith('data:image')) {
+    try { doc.addImage(ot.foto_reparacion_url, 'JPEG', 90, Math.min(y + 4, 210), 65, 42); } catch (_) {}
+  }
+  doc.save(`${ot.folio}.pdf`);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  applyTheme();
+  const qTab = new URLSearchParams(window.location.search).get('tab');
+  if (qTab && ['tickets', 'preventivo', 'historial', 'metricas'].includes(qTab)) {
+    switchTab(qTab);
+  }
+  if (window.KraemAuth && window.KraemAuth.ready) {
+    cargarTodo();
+  } else {
+    document.addEventListener('kraem:authready', cargarTodo, { once: true });
+  }
+});
+</script>
+</body>
+</html>

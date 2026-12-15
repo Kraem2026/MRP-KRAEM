@@ -93,7 +93,7 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
         'rh_matriz_habilidades.html': 'rh_capacitacion', 'rh_capacitacion.html': 'rh_capacitacion',
         'admin_partes.html': 'ingenieria', 'admin_empaques.html': 'ingenieria', 'ingenieria_bom.html': 'ingenieria',
         'catalogo_moldes.html': 'ingenieria', 'admin_areas.html': 'configuracion', 'ingenieria_catalogos.html': 'ingenieria',
-        'catalogo_areas_generales.html': 'configuracion', 'admin_ubicaciones.html': 'wms', 'admin_maquinas.html': 'ingenieria',
+        'catalogo_areas_generales.html': 'configuracion', 'admin_ubicaciones.html': 'wms', 'admin_maquinas.html': 'ingenieria', 'mantenimiento_cmms.html': 'ingenieria',
         'catalogo_procesos.html': 'ingenieria', 'admin_defectos.html': 'calidad', 'catalogo_checklists.html': 'calidad',
         'catalogo_materiales.html': 'ingenieria', 'catalogo_clientes.html': 'planeacion', 'ingenieria_nuevo_np.html': 'ingenieria',
         'part_ficha_tecnica.html': 'ingenieria', 'admin.html': 'ingenieria',
