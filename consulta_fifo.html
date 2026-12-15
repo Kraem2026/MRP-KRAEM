@@ -146,6 +146,27 @@ tr:hover { background:rgba(37,99,235,0.03); }
 .tag-project { background:rgba(37,99,235,0.1); color:var(--primary); padding:3px 7px; border-radius:5px; font-size:11px; font-weight:800; }
 .qty-pill { background:rgba(34,197,94,0.15); color:#16a34a; padding:4px 10px; border-radius:20px; font-weight:800; font-size:12px; }
 
+/* Aging / Antigüedad e Inventario Lento / Obsoletos */
+.aging-bar-wrap { display:flex; height:12px; border-radius:999px; overflow:hidden; background:var(--border); margin-bottom:10px; }
+.aging-strip { display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:8px; }
+@media (max-width: 980px) { .aging-strip { grid-template-columns:repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .aging-strip { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+.aging-card {
+  background:var(--bg); border:1.5px solid var(--border); border-radius:10px; padding:9px 10px;
+  cursor:pointer; transition:0.15s; text-align:left;
+}
+.aging-card:hover { transform:translateY(-1px); border-color:var(--primary); }
+.aging-card.active-aging { border-color:var(--primary); box-shadow:0 0 0 2px rgba(37,99,235,0.2); background:var(--card); }
+.aging-lbl { font-size:10px; font-weight:800; color:var(--text-secondary); text-transform:uppercase; }
+.aging-val { font-size:16px; font-weight:900; margin-top:2px; font-variant-numeric:tabular-nums; }
+.aging-sub { font-size:10.5px; color:var(--text-secondary); margin-top:1px; }
+.age-pill { display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:999px; font-size:11px; font-weight:800; white-space:nowrap; }
+.age-0 { background:rgba(34,197,94,0.14); color:#16a34a; }
+.age-16 { background:rgba(37,99,235,0.14); color:#2563eb; }
+.age-31 { background:rgba(245,158,11,0.16); color:#d97706; }
+.age-61 { background:rgba(249,115,22,0.18); color:#ea580c; }
+.age-90 { background:rgba(239,68,68,0.18); color:#dc2626; }
+
 /* Opción de Estatus en Modal */
 .status-selector-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px; }
 .status-opt { border:2px solid var(--border); background:var(--bg); border-radius:10px; padding:10px; cursor:pointer; transition:0.15s; }
@@ -301,12 +322,15 @@ tr:hover { background:rgba(37,99,235,0.03); }
 
       <!-- Barra de Sub-vista (Por Ubicación vs Consolidado por Área) y Excel -->
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
-        <div style="display:flex; gap:6px;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button id="btnVistaUbic" class="btn-ctrl" style="background:var(--primary); color:white; font-weight:800; padding:8px 14px;" onclick="cambiarSubVista('UBICACION')">
             <i class="fas fa-map-marker-alt"></i> <span id="txtBtnVistaUbic">Detalle por Ubicación / Lote</span>
           </button>
           <button id="btnVistaCons" class="btn-ctrl" style="font-weight:800; padding:8px 14px;" onclick="cambiarSubVista('CONSOLIDADO')">
             <i class="fas fa-boxes"></i> <span id="txtBtnVistaCons">Consolidado por N/P y Área</span>
+          </button>
+          <button id="btnVistaAging" class="btn-ctrl" style="font-weight:800; padding:8px 14px;" onclick="cambiarSubVista('AGING')">
+            <i class="fas fa-hourglass-half"></i> <span id="txtBtnVistaAging">Antigüedad / Obsoletos (Aging)</span>
           </button>
         </div>
         <div style="display:flex; gap:8px;">
@@ -355,6 +379,8 @@ tr:hover { background:rgba(37,99,235,0.03); }
           </div>
         </div>
       </div>
+
+      <div id="agingSummaryStrip" style="display:none; margin-bottom:12px;"></div>
 
       <!-- Tabla de Resultados -->
       <div class="table-wrap">
@@ -442,6 +468,7 @@ let containers = [];
 let fixedLocations = [];
 let modoConsulta = 'PARTE';
 let subVistaTorre = 'UBICACION';
+let filtroBucketAging = 'TODOS';
 let html5QrcodeScanner = null;
 let ultimoInventarioBuscado = [];
 let ultimoCriterioBuscado = '';
@@ -477,6 +504,7 @@ const i18n = {
     kpiTxtAsig: "🔵 ASIGNADO A EMBARQUE",
     txtBtnVistaUbic: "Detalle por Ubicación / Lote",
     txtBtnVistaCons: "Consolidado por N/P y Área",
+    txtBtnVistaAging: "Antigüedad / Obsoletos (Aging)",
     txtBtnRefresh: "Actualizar",
     txtBtnExcel: "Exportar Excel"
   },
@@ -503,6 +531,7 @@ const i18n = {
     kpiTxtAsig: "🔵 출하 할당됨",
     txtBtnVistaUbic: "위치 / 로트별 상세",
     txtBtnVistaCons: "품번 및 구역별 집계",
+    txtBtnVistaAging: "재고 노후화 / 장기재고 (Aging)",
     txtBtnRefresh: "새로고침",
     txtBtnExcel: "엑셀 다운로드"
   },
@@ -529,6 +558,7 @@ const i18n = {
     kpiTxtAsig: "🔵 ASSIGNED TO SHIPMENT",
     txtBtnVistaUbic: "Detail by Location / Lot",
     txtBtnVistaCons: "Consolidated by P/N & Area",
+    txtBtnVistaAging: "Aging / Slow & Obsolete",
     txtBtnRefresh: "Refresh",
     txtBtnExcel: "Export Excel"
   }
@@ -558,6 +588,8 @@ function setLang(lang) {
   document.getElementById('kpiTxtAsig').innerText = t.kpiTxtAsig;
   document.getElementById('txtBtnVistaUbic').innerText = t.txtBtnVistaUbic;
   document.getElementById('txtBtnVistaCons').innerText = t.txtBtnVistaCons;
+  const elAg = document.getElementById('txtBtnVistaAging');
+  if (elAg) elAg.innerText = t.txtBtnVistaAging;
   document.getElementById('txtBtnRefresh').innerText = t.txtBtnRefresh;
   document.getElementById('txtBtnExcel').innerText = t.txtBtnExcel;
 }
@@ -1061,9 +1093,53 @@ function irAUbicacion(locCode) {
 // =========================================================================
 // MODO 4: INVENTARIO GENERAL / UBICACIONES Y CONTROL DE ESTATUS
 // =========================================================================
+function calcularAntiguedadItem(r) {
+  const today = new Date();
+  const todayMid = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  let dBase = null;
+  const lot = String(r.lot_number || '').trim();
+  if (/^20\d{6}$/.test(lot)) {
+    dBase = new Date(Number(lot.slice(0, 4)), Number(lot.slice(4, 6)) - 1, Number(lot.slice(6, 8)));
+  } else if (/^20\d{2}-\d{2}-\d{2}$/.test(lot)) {
+    dBase = new Date(Number(lot.slice(0, 4)), Number(lot.slice(5, 7)) - 1, Number(lot.slice(8, 10)));
+  } else {
+    const dt = parseFechaDB(r.created_at);
+    if (!isNaN(dt.getTime())) dBase = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+  }
+  const dias = (dBase && !isNaN(dBase.getTime())) ? Math.max(0, Math.round((todayMid - dBase) / 86400000)) : 0;
+  const fechaBase = (dBase && !isNaN(dBase.getTime()))
+    ? `${dBase.getFullYear()}-${String(dBase.getMonth() + 1).padStart(2, '0')}-${String(dBase.getDate()).padStart(2, '0')}`
+    : '-';
+  let bucket = 'B0_15';
+  if (dias > 90) bucket = 'B90_PLUS';
+  else if (dias > 60) bucket = 'B61_90';
+  else if (dias > 30) bucket = 'B31_60';
+  else if (dias > 15) bucket = 'B16_30';
+  return { dias, fechaBase, bucket };
+}
+
+function renderPillAging(dias, bucket) {
+  if (bucket === 'B90_PLUS') return `<span class="age-pill age-90">🔴 ${dias} d · Obsoleto</span>`;
+  if (bucket === 'B61_90') return `<span class="age-pill age-61">🟠 ${dias} d · Riesgo</span>`;
+  if (bucket === 'B31_60') return `<span class="age-pill age-31">🟡 ${dias} d · Lento</span>`;
+  if (bucket === 'B16_30') return `<span class="age-pill age-16">🔵 ${dias} d</span>`;
+  return `<span class="age-pill age-0">🟢 ${dias} d · Fresco</span>`;
+}
+
+function labelBucketAging(bucket) {
+  const m = {
+    B0_15: '0–15 días (Fresco)',
+    B16_30: '16–30 días (Normal)',
+    B31_60: '31–60 días (Lento)',
+    B61_90: '61–90 días (Riesgo)',
+    B90_PLUS: '+90 días (Crítico / Obsoleto)'
+  };
+  return m[bucket] || bucket;
+}
+
 async function cargarInventarioTorre() {
   const tbody = document.getElementById('tbodyTorre');
-  tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:25px;"><i class="fas fa-spinner fa-spin"></i> Cargando inventario...</td></tr>`;
+  tbody.innerHTML = `<tr><td colspan="12" style="text-align:center; padding:25px;"><i class="fas fa-spinner fa-spin"></i> Cargando inventario...</td></tr>`;
 
   await cargarMapaEstatus();
   const resLotes = window.fetchAllRows
@@ -1081,9 +1157,13 @@ async function cargarInventarioTorre() {
   const baseList = (resLotes.data && resLotes.data.length > 0) ? resLotes.data : (resProy.data || []);
   inventarioTorreAll = baseList.map(r => {
     const stInfo = obtenerInfoEstatusItem(r);
+    const ag = calcularAntiguedadItem(r);
     return {
       ...r,
       _uom: getPartUom(r),
+      _ageDays: ag.dias,
+      _ageDate: ag.fechaBase,
+      _ageBucket: ag.bucket,
       project: r.project || mapaProyecto[r.part_number] || '-',
       status_stock: stInfo.status || 'DISPONIBLE',
       oe: stInfo.oe || '',
@@ -1121,21 +1201,78 @@ function filtrarPorKPI(estatus) {
   const box = document.getElementById('kpi-' + estatus);
   if (box) box.classList.add('active-kpi');
   document.getElementById('fStatus').value = estatus;
-  cambiarSubVista('UBICACION');
+  cambiarSubVista(subVistaTorre === 'AGING' ? 'AGING' : 'UBICACION');
 }
 
 function cambiarSubVista(vista) {
   subVistaTorre = vista;
   const bUbic = document.getElementById('btnVistaUbic');
   const bCons = document.getElementById('btnVistaCons');
-  if (vista === 'UBICACION') {
-    bUbic.style.background = 'var(--primary)'; bUbic.style.color = '#fff';
-    bCons.style.background = 'var(--bg)'; bCons.style.color = 'var(--text)';
-  } else {
-    bCons.style.background = 'var(--primary)'; bCons.style.color = '#fff';
-    bUbic.style.background = 'var(--bg)'; bUbic.style.color = 'var(--text)';
+  const bAging = document.getElementById('btnVistaAging');
+  const strip = document.getElementById('agingSummaryStrip');
+  [bUbic, bCons, bAging].forEach(b => {
+    if (!b) return;
+    b.style.background = 'var(--bg)';
+    b.style.color = 'var(--text)';
+  });
+  const activeBtn = vista === 'CONSOLIDADO' ? bCons : (vista === 'AGING' ? bAging : bUbic);
+  if (activeBtn) {
+    activeBtn.style.background = vista === 'AGING' ? '#d97706' : 'var(--primary)';
+    activeBtn.style.color = '#fff';
   }
+  if (strip) strip.style.display = vista === 'AGING' ? 'block' : 'none';
   renderizarTablaTorre();
+}
+
+function filtrarPorBucketAging(bucket) {
+  filtroBucketAging = bucket || 'TODOS';
+  renderizarTablaTorre();
+}
+
+function renderAgingSummaryStrip(baseFiltrados) {
+  const strip = document.getElementById('agingSummaryStrip');
+  if (!strip) return;
+  const sums = {
+    B0_15: { qty: 0, lots: 0, color: '#16a34a', title: '🟢 0–15 días', sub: 'Reciente / fresco' },
+    B16_30: { qty: 0, lots: 0, color: '#2563eb', title: '🔵 16–30 días', sub: 'Rotación normal' },
+    B31_60: { qty: 0, lots: 0, color: '#d97706', title: '🟡 31–60 días', sub: 'Lento movimiento' },
+    B61_90: { qty: 0, lots: 0, color: '#ea580c', title: '🟠 61–90 días', sub: 'Riesgo de merma' },
+    B90_PLUS: { qty: 0, lots: 0, color: '#dc2626', title: '🔴 +90 días', sub: 'Crítico / obsoleto' }
+  };
+  let totQty = 0;
+  baseFiltrados.forEach(r => {
+    const q = Number(r.quantity) || 0;
+    const b = r._ageBucket || 'B0_15';
+    if (sums[b]) {
+      sums[b].qty += q;
+      sums[b].lots += 1;
+    }
+    totQty += q;
+  });
+
+  const barHtml = totQty > 0
+    ? Object.entries(sums).map(([k, v]) => {
+        const pct = (v.qty / totQty) * 100;
+        return pct > 0 ? `<div style="width:${pct.toFixed(2)}%; background:${v.color};" title="${v.title}: ${v.qty.toLocaleString()} (${pct.toFixed(1)}%)"></div>` : '';
+      }).join('')
+    : '<div style="width:100%; background:var(--border);"></div>';
+
+  const cardsHtml = `
+    <button type="button" class="aging-card ${filtroBucketAging === 'TODOS' ? 'active-aging' : ''}" onclick="filtrarPorBucketAging('TODOS')">
+      <div class="aging-lbl">📦 Todo el Stock</div>
+      <div class="aging-val">${totQty.toLocaleString()}</div>
+      <div class="aging-sub">${baseFiltrados.length} lote(s) · 100%</div>
+    </button>
+  ` + Object.entries(sums).map(([k, v]) => {
+    const pct = totQty > 0 ? ((v.qty / totQty) * 100).toFixed(1) : '0.0';
+    return `<button type="button" class="aging-card ${filtroBucketAging === k ? 'active-aging' : ''}" style="border-left:4px solid ${v.color};" onclick="filtrarPorBucketAging('${k}')">
+      <div class="aging-lbl">${v.title}</div>
+      <div class="aging-val" style="color:${v.color};">${v.qty.toLocaleString()}</div>
+      <div class="aging-sub">${v.lots} lote(s) · ${pct}%</div>
+    </button>`;
+  }).join('');
+
+  strip.innerHTML = `<div class="aging-bar-wrap">${barHtml}</div><div class="aging-strip">${cardsHtml}</div>`;
 }
 
 function obtenerFiltradosTorre() {
@@ -1167,6 +1304,62 @@ function renderizarTablaTorre() {
   const thead = document.getElementById('theadTorre');
   const tbody = document.getElementById('tbodyTorre');
   const filtrados = obtenerFiltradosTorre();
+
+  if (subVistaTorre === 'AGING') {
+    renderAgingSummaryStrip(filtrados);
+    const agingRows = filtrados
+      .filter(r => filtroBucketAging === 'TODOS' || r._ageBucket === filtroBucketAging)
+      .slice()
+      .sort((a, b) => (b._ageDays - a._ageDays) || ((Number(b.quantity) || 0) - (Number(a.quantity) || 0)));
+
+    thead.innerHTML = `
+      <tr>
+        <th>Antigüedad</th>
+        <th>Fecha Base</th>
+        <th>N° Parte</th>
+        <th>Descripción</th>
+        <th>Proyecto</th>
+        <th>Área</th>
+        <th>Ubicación / Carrito</th>
+        <th>Lote</th>
+        <th>Estatus</th>
+        <th style="text-align:right;">Cantidad</th>
+        <th>UoM</th>
+        <th style="text-align:center;">Control</th>
+      </tr>
+    `;
+    if (!agingRows.length) {
+      tbody.innerHTML = `<tr><td colspan="12" style="text-align:center; padding:25px; color:var(--text-secondary);">Sin lotes en este rango de antigüedad.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = agingRows.map(r => {
+      const itemEncoded = encodeURIComponent(JSON.stringify(r));
+      const stInfo = { status: r.status_stock, oe: r.oe, cli: r.cli, motivo: r.motivo };
+      const uom = r._uom || getPartUom(r);
+      return `
+        <tr>
+          <td>${renderPillAging(r._ageDays, r._ageBucket)}</td>
+          <td style="font-family:monospace; font-size:11px;">${r._ageDate || '-'}</td>
+          <td><b style="color:var(--primary); cursor:pointer;" onclick="irAParte('${r.part_number}')">${r.part_number}</b></td>
+          <td style="color:var(--text-secondary); font-size:11px;">${r.part_name || ''}</td>
+          <td><span class="tag-project">${r.project || '-'}</span></td>
+          <td><b>${r.area || ''}</b></td>
+          <td>
+            <div style="color:var(--primary); font-weight:700; cursor:pointer;" onclick="irAUbicacion('${r.location}')">📍 ${r.location}</div>
+            <div style="font-size:11px;">${r.container_code ? `<b style="color:#d97706;">🛒 ${r.container_code}</b>` : '<span style="color:var(--text-secondary);">📦 Suelto</span>'}</div>
+          </td>
+          <td><b>${r.lot_number || 'S/L'}</b></td>
+          <td>${renderPillEstatus(stInfo)}</td>
+          <td style="text-align:right;"><span class="qty-pill">${fmtFifoQty(r.quantity, uom)}</span></td>
+          <td><span class="tag-project" style="font-family:monospace;">${uom}</span></td>
+          <td style="text-align:center;">
+            <button class="btn-status-card" onclick="abrirModalEstatus('${itemEncoded}')"><i class="fas fa-shield-alt"></i> Estatus</button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+    return;
+  }
 
   if (subVistaTorre === 'UBICACION') {
     thead.innerHTML = `
@@ -1415,6 +1608,46 @@ function exportarTorreExcel() {
   const filtrados = obtenerFiltradosTorre();
   if (!filtrados.length) return alert("No hay datos para exportar.");
   const fechaEmision = new Date().toLocaleString('es-MX');
+
+  if (subVistaTorre === 'AGING') {
+    const agingRows = filtrados
+      .filter(r => filtroBucketAging === 'TODOS' || r._ageBucket === filtroBucketAging)
+      .slice()
+      .sort((a, b) => (b._ageDays - a._ageDays) || ((Number(b.quantity) || 0) - (Number(a.quantity) || 0)));
+    if (!agingRows.length) return alert("No hay datos de antigüedad para exportar.");
+    const rows = [
+      ["KRAEM S.A. DE C.V. - SISTEMA DE GESTIÓN DE CALIDAD ISO 9001 / IATF 16949"],
+      ["DOCUMENTO CONTROLADO:", "KR-SYS-WMS-0003", "REVISIÓN:", "REV 01", "FECHA EMISIÓN:", fechaEmision],
+      ["TÍTULO DEL REPORTE:", "REPORTE DE ANTIGÜEDAD DE INVENTARIO Y RIESGO DE OBSOLETOS (AGING)"],
+      [],
+      ["Días Parado", "Rango Aging", "Fecha Base", "N° Parte", "Descripción", "Proyecto", "Área", "Ubicación", "Contenedor / Carro", "Lote", "Estatus", "Cantidad", "UoM"]
+    ];
+    agingRows.forEach(r => {
+      rows.push([
+        r._ageDays || 0,
+        labelBucketAging(r._ageBucket),
+        r._ageDate || '-',
+        r.part_number || '',
+        r.part_name || '',
+        r.project || '',
+        r.area || '',
+        r.location || '',
+        r.container_code || 'Suelto',
+        r.lot_number || 'S/L',
+        r.status_stock || 'DISPONIBLE',
+        r.quantity,
+        r._uom || getPartUom(r)
+      ]);
+    });
+    rows.push([]);
+    rows.push(["PIE DE CONTROL ISO:", "DOCUMENTO CONTROLADO | CÓDIGO: KR-SYS-WMS-0003 | REV 01 | AVALADO EN LISTA MAESTRA KR-SGC-LM-0001"]);
+    const hoja = XLSX.utils.aoa_to_sheet(rows);
+    const libro = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(libro, hoja, "KR-SYS-WMS-0003");
+    XLSX.writeFile(libro, `KR-SYS-WMS-0003_Aging_Obsoletos_${new Date().toISOString().split('T')[0]}.xlsx`);
+    return;
+  }
+
   const rows = [
     ["KRAEM S.A. DE C.V. - SISTEMA DE GESTIÓN DE CALIDAD ISO 9001 / IATF 16949"],
     ["DOCUMENTO CONTROLADO:", "KR-SYS-WMS-0002", "REVISIÓN:", "REV 01", "FECHA EMISIÓN:", fechaEmision],

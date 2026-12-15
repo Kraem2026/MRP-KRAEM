@@ -199,6 +199,36 @@ th { background:var(--bg); font-weight:800; color:var(--text-secondary); text-tr
   cursor:pointer;
 }
 .wip-alert-pill:hover { background:rgba(239,68,68,0.12); }
+
+/* Modo Escáner Continuo Manos-Libres */
+.tabs button#btnSCANNER.active { background:#0ea5e9; color:#fff; box-shadow:0 4px 12px rgba(14,165,233,0.35); }
+.rapid-setup-grid {
+  display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px;
+  padding:12px; border-radius:12px; border:1px solid rgba(14,165,233,0.35);
+  background:rgba(14,165,233,0.06); margin-bottom:14px;
+}
+.rapid-input-box {
+  padding:14px; border-radius:12px; border:2px dashed #0ea5e9;
+  background:rgba(14,165,233,0.08); margin-bottom:12px;
+}
+.rapid-input-box input {
+  font-size:16px; font-weight:800; border:2px solid #0ea5e9; padding:13px 14px;
+}
+.rapid-banner {
+  display:none; padding:12px 14px; border-radius:10px; font-size:13px; font-weight:800;
+  margin-bottom:12px; border-left:5px solid var(--success);
+  background:rgba(34,197,94,0.12); color:var(--text);
+}
+.rapid-banner.err { border-left-color:var(--danger); background:rgba(239,68,68,0.13); color:var(--danger); }
+.rapid-kpis { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.rapid-kpi-pill {
+  padding:5px 11px; border-radius:999px; font-size:11.5px; font-weight:800;
+  border:1px solid var(--border); background:var(--bg);
+}
+.rapid-cam-box {
+  display:none; margin-top:10px; border:1px solid var(--border); border-radius:12px;
+  overflow:hidden; background:#000; max-width:440px;
+}
 </style>
 </head>
 <body data-theme="light">
@@ -258,6 +288,9 @@ th { background:var(--bg); font-weight:800; color:var(--text-secondary); text-tr
     </button>
     <button id="btnREVERSAS" onclick="setMode('REVERSAS')">
       <i class="fas fa-history"></i> <span id="tabTxtReversas">5. REVERSAS</span>
+    </button>
+    <button id="btnSCANNER" onclick="setMode('SCANNER')">
+      <i class="fas fa-barcode"></i> <span id="tabTxtScanner">6. ESCÁNER RÁPIDO</span>
     </button>
   </div>
 
@@ -527,6 +560,99 @@ th { background:var(--bg); font-weight:800; color:var(--text-secondary); text-tr
         </thead>
         <tbody id="reversasTableBody">
           <tr><td colspan="11" style="text-align:center; padding:20px;">Cargando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- PESTAÑA 6: MODO ESCÁNER CONTINUO MANOS-LIBRES                         -->
+  <!-- ===================================================================== -->
+  <div class="main-card" id="cardScannerRapido" style="display:none;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+      <div>
+        <h3 style="margin:0; font-size:16px; color:#0284c7; display:flex; align-items:center; gap:7px;">
+          <i class="fas fa-bolt"></i> Modo Escáner Continuo Manos-Libres (Pistola USB/Bluetooth o Cámara)
+        </h3>
+        <p style="margin:2px 0 0; font-size:11.5px; color:var(--text-secondary);">
+          Fija una sola vez el destino o tipo de operación y escanea etiqueta tras etiqueta sin recargar ni tocar el mouse.
+        </p>
+      </div>
+      <div class="rapid-kpis">
+        <span class="rapid-kpi-pill">📦 <span id="scanSessionCount">0</span> movs</span>
+        <span class="rapid-kpi-pill">🔢 <span id="scanSessionQty">0</span> unid.</span>
+        <label style="margin:0; text-transform:none; font-size:11.5px; font-weight:700; display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+          <input type="checkbox" id="chkScanBeep" checked style="width:auto;"> 🔊 Beep OK/Error
+        </label>
+        <button type="button" class="btn-ctrl" onclick="limpiarBitacoraScanner()" style="padding:5px 10px; font-size:11px;">
+          <i class="fas fa-broom"></i> Limpiar Bitácora
+        </button>
+      </div>
+    </div>
+
+    <div class="rapid-setup-grid">
+      <div class="form-group" style="margin-bottom:0;">
+        <label>Operación Continua *</label>
+        <select id="scanOpMode" onchange="onScanOpModeChange()" style="font-weight:800;">
+          <option value="REUBICAR_CARRITO">🚚 Reubicar Carrito Completo → Destino Fijo</option>
+          <option value="ENTRADA_RAPIDA">📥 Entrada Rápida (N/P|Cant o StdPack) → Destino</option>
+          <option value="SALIDA_FIFO">📤 Salida FIFO Rápida (N/P|Cant o Carrito)</option>
+        </select>
+      </div>
+      <div class="form-group" id="scanAreaDestWrap" style="margin-bottom:0;">
+        <label>Área Destino</label>
+        <select id="scanAreaDest" onchange="actualizarDatalistScanner()" style="font-weight:700;"></select>
+      </div>
+      <div class="form-group" id="scanDestLocWrap" style="margin-bottom:0;">
+        <label>📍 Ubicación Fija Destino <span id="scanDestLocBadge" style="color:var(--danger); text-transform:none;">(Sin fijar)</span></label>
+        <input id="scanDestLocInput" list="dlScanDestLocs" placeholder="Escanea o elige rack/hilera..." autocomplete="off" onchange="resolverDestinoScanner()">
+        <datalist id="dlScanDestLocs"></datalist>
+      </div>
+      <div class="form-group" id="scanDestContWrap" style="margin-bottom:0;">
+        <label>🛒 Carrito Destino (opcional)</label>
+        <input id="scanDestContInput" list="dlScanDestConts" placeholder="Opcional..." autocomplete="off" onchange="resolverContDestScanner()">
+        <datalist id="dlScanDestConts"></datalist>
+      </div>
+      <div class="form-group" id="scanQtyWrap" style="margin-bottom:0; display:none;">
+        <label>Cantidad Base (si QR no trae |Cant)</label>
+        <input type="number" id="scanDefaultQty" min="0.001" step="any" placeholder="Auto (StdPack / 1)">
+      </div>
+      <div class="form-group" style="margin-bottom:0;">
+        <label>Folio OP / Embarque (opcional)</label>
+        <input id="scanOrdenFolio" placeholder="Ej: OP-104 / EMB-01">
+      </div>
+    </div>
+
+    <div class="rapid-input-box">
+      <label id="lblScanPrompt" style="color:#0284c7; font-size:12px;">ESCANEA CARRITO O UBICACIÓN DESTINO (Enter automático):</label>
+      <div class="input-with-btn">
+        <input id="scanRapidInput" placeholder="Apunta con el lector y dispara (Enter automático)..." autocomplete="off">
+        <button type="button" id="btnToggleCamCont" class="btn-qr" style="width:auto; padding:0 14px; font-size:12px; font-weight:800; background:#0ea5e9;" onclick="toggleCamaraContinua()">
+          <i class="fas fa-camera"></i>&nbsp;Cámara Continua
+        </button>
+      </div>
+      <div class="rapid-cam-box" id="rapidCamWrap">
+        <div id="rapidReader"></div>
+      </div>
+    </div>
+
+    <div id="scanFeedbackBanner" class="rapid-banner"></div>
+
+    <div class="table-wrap" style="max-height:290px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Hora</th>
+            <th>Código Escaneado</th>
+            <th>Operación</th>
+            <th>Detalle / N° Parte</th>
+            <th>Origen → Destino</th>
+            <th style="text-align:right;">Cant.</th>
+            <th>Resultado</th>
+          </tr>
+        </thead>
+        <tbody id="scanSessionLogBody">
+          <tr><td colspan="7" style="text-align:center; padding:18px; color:var(--text-secondary);">Listo para escanear en serie. Fija el destino arriba y dispara sobre las etiquetas.</td></tr>
         </tbody>
       </table>
     </div>
@@ -1219,11 +1345,26 @@ function setMode(m) {
 
   const cardForm = document.getElementById('cardFormulario');
   const cardRev = document.getElementById('cardReversas');
+  const cardScan = document.getElementById('cardScannerRapido');
   const btn = document.getElementById('btnConfirm');
   const txtBtn = document.getElementById('txtBtnConfirm');
 
+  if (m !== 'SCANNER' && typeof cerrarCamaraContinua === 'function') {
+    cerrarCamaraContinua();
+  }
+
+  if (m === 'SCANNER') {
+    cardForm.style.display = 'none';
+    cardRev.style.display = 'none';
+    if (cardScan) cardScan.style.display = 'block';
+    if (typeof initScannerRapidoUI === 'function') initScannerRapidoUI();
+    setTimeout(() => document.getElementById('scanRapidInput')?.focus(), 60);
+    return;
+  }
+
   if (m === 'REVERSAS') {
     cardForm.style.display = 'none';
+    if (cardScan) cardScan.style.display = 'none';
     cardRev.style.display = 'block';
     cargarMovimientosRecientes();
     return;
@@ -1231,6 +1372,7 @@ function setMode(m) {
 
   cardForm.style.display = 'block';
   cardRev.style.display = 'none';
+  if (cardScan) cardScan.style.display = 'none';
   
   document.getElementById('divMoverContenedorCompleto').style.display = (m === 'TRANSFERENCIA') ? 'flex' : 'none';
   if(m !== 'TRANSFERENCIA') {
@@ -2928,7 +3070,548 @@ function syncWmsMotivosFromSettings() {
   }
 }
 document.addEventListener('kraem:settingsready', syncWmsMotivosFromSettings);
-document.addEventListener('DOMContentLoaded', syncWmsMotivosFromSettings);
+// =========================================================================
+// 9. MODO ESCÁNER CONTINUO MANOS-LIBRES (PISTOLA USB / BLUETOOTH / CÁMARA)
+// =========================================================================
+let scanProcessing = false;
+let scanDestLocId = null;
+let scanDestContId = null;
+let scanSessionLog = [];
+let scanSessionMovs = 0;
+let scanSessionTotalQty = 0;
+let rapidQrScanner = null;
+let rapidCamActive = false;
+let lastRapidScanCode = '';
+let lastRapidScanAt = 0;
+let scanAudioCtx = null;
+
+function playScanBeep(isOk) {
+  try {
+    if (!document.getElementById('chkScanBeep')?.checked) return;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    if (!scanAudioCtx) scanAudioCtx = new Ctx();
+    if (scanAudioCtx.state === 'suspended') scanAudioCtx.resume().catch(() => {});
+    const beep = (freq, start, dur, type) => {
+      const t = scanAudioCtx.currentTime + start;
+      const osc = scanAudioCtx.createOscillator();
+      const gain = scanAudioCtx.createGain();
+      osc.type = type || 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.exponentialRampToValueAtTime(0.22, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(gain);
+      gain.connect(scanAudioCtx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    };
+    if (isOk) {
+      beep(880, 0, 0.08, 'sine');
+      beep(1175, 0.09, 0.12, 'sine');
+    } else {
+      beep(210, 0, 0.25, 'sawtooth');
+    }
+  } catch (_) {}
+}
+
+function renderScanLog() {
+  const tbody = document.getElementById('scanSessionLogBody');
+  if (!tbody) return;
+  document.getElementById('scanSessionCount').textContent = scanSessionMovs;
+  document.getElementById('scanSessionQty').textContent = Math.round(scanSessionTotalQty * 1000) / 1000;
+  if (!scanSessionLog.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:18px; color:var(--text-secondary);">Listo para escanear en serie. Fija el destino arriba y dispara sobre las etiquetas.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = scanSessionLog.map(r => `
+    <tr>
+      <td style="font-family:monospace; font-size:11px;">${r.hora}</td>
+      <td><b>${r.code}</b></td>
+      <td><span class="tag-project">${r.op}</span></td>
+      <td>${r.detalle}</td>
+      <td style="font-size:11px;">${r.ruta}</td>
+      <td style="text-align:right; font-weight:800;">${r.qtyTxt}</td>
+      <td><span style="font-weight:800; color:${r.ok ? 'var(--success)' : 'var(--danger)'};">${r.ok ? '✅ OK' : '❌ ERROR'}</span></td>
+    </tr>
+  `).join('');
+}
+
+function showScanFeedback(isOk, title, detail, logEntry) {
+  playScanBeep(isOk);
+  const b = document.getElementById('scanFeedbackBanner');
+  if (b) {
+    b.className = 'rapid-banner' + (isOk ? '' : ' err');
+    b.style.display = 'block';
+    b.innerHTML = `${isOk ? '✅' : '❌'} ${title} ${detail ? `<div style="font-size:11.5px; font-weight:600; margin-top:2px;">${detail}</div>` : ''}`;
+  }
+  if (logEntry) {
+    scanSessionLog.unshift({
+      hora: new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      ok: isOk,
+      ...logEntry
+    });
+    if (scanSessionLog.length > 60) scanSessionLog.length = 60;
+    renderScanLog();
+  }
+}
+
+function limpiarBitacoraScanner() {
+  scanSessionLog = [];
+  scanSessionMovs = 0;
+  scanSessionTotalQty = 0;
+  const b = document.getElementById('scanFeedbackBanner');
+  if (b) b.style.display = 'none';
+  renderScanLog();
+  document.getElementById('scanRapidInput')?.focus();
+}
+
+function actualizarDatalistScanner() {
+  const areaVal = document.getElementById('scanAreaDest')?.value;
+  const dlLoc = document.getElementById('dlScanDestLocs');
+  const dlCont = document.getElementById('dlScanDestConts');
+  if (dlLoc) {
+    const filtLocs = areaVal ? locations.filter(l => String(l.area_id) === String(areaVal)) : locations;
+    dlLoc.innerHTML = filtLocs.map(l => `<option value="${l.location_code}">${l.qr_code ? 'QR: ' + l.qr_code : ''}</option>`).join('');
+  }
+  if (dlCont) {
+    dlCont.innerHTML = containers.filter(c => c.status_operativo !== 'EN_REPARACION')
+      .map(c => `<option value="${c.location_code}"></option>`).join('');
+  }
+}
+
+function resolverDestinoScanner(silent) {
+  const inp = document.getElementById('scanDestLocInput');
+  const badge = document.getElementById('scanDestLocBadge');
+  const val = (inp?.value || '').trim().toUpperCase();
+  const found = locations.find(l => String(l.location_code || '').toUpperCase() === val || String(l.qr_code || '').toUpperCase() === val);
+  if (found) {
+    scanDestLocId = found.id;
+    inp.value = found.location_code;
+    if (found.area_id && document.getElementById('scanAreaDest')) {
+      document.getElementById('scanAreaDest').value = found.area_id;
+    }
+    if (badge) { badge.style.color = 'var(--success)'; badge.textContent = `✔ Fijado: ${found.location_code}`; }
+    if (!silent) document.getElementById('scanRapidInput')?.focus();
+    return found;
+  }
+  scanDestLocId = null;
+  if (badge) { badge.style.color = 'var(--danger)'; badge.textContent = '(Sin fijar)'; }
+  return null;
+}
+
+function resolverContDestScanner() {
+  const inp = document.getElementById('scanDestContInput');
+  const val = (inp?.value || '').trim().toUpperCase();
+  if (!val) { scanDestContId = null; return null; }
+  const found = containers.find(c => String(c.location_code || '').toUpperCase() === val || String(c.qr_code || '').toUpperCase() === val);
+  if (found && found.status_operativo !== 'EN_REPARACION') {
+    scanDestContId = found.id;
+    inp.value = found.location_code;
+    document.getElementById('scanRapidInput')?.focus();
+    return found;
+  }
+  scanDestContId = null;
+  return null;
+}
+
+function onScanOpModeChange() {
+  const op = document.getElementById('scanOpMode')?.value || 'REUBICAR_CARRITO';
+  const showDest = op !== 'SALIDA_FIFO';
+  document.getElementById('scanAreaDestWrap').style.display = showDest ? 'block' : 'none';
+  document.getElementById('scanDestLocWrap').style.display = showDest ? 'block' : 'none';
+  document.getElementById('scanDestContWrap').style.display = showDest ? 'block' : 'none';
+  document.getElementById('scanQtyWrap').style.display = op === 'REUBICAR_CARRITO' ? 'none' : 'block';
+
+  const lbl = document.getElementById('lblScanPrompt');
+  if (lbl) {
+    if (op === 'REUBICAR_CARRITO') lbl.textContent = 'ESCANEA CÓDIGO DE CARRITO A REUBICAR (o rack destino primero, Enter automático):';
+    else if (op === 'ENTRADA_RAPIDA') lbl.textContent = 'ESCANEA N° PARTE o N/P|CANTIDAD PARA ENTRADA AUTOMÁTICA (Enter automático):';
+    else lbl.textContent = 'ESCANEA N° PARTE, N/P|CANTIDAD O CARRITO PARA SALIDA FIFO AUTOMÁTICA (Enter automático):';
+  }
+  document.getElementById('scanRapidInput')?.focus();
+}
+
+function initScannerRapidoUI() {
+  const selA = document.getElementById('scanAreaDest');
+  if (selA && !selA.options.length && areas.length) {
+    selA.innerHTML = areas.map(r => `<option value="${r.id}">${r.area_name}</option>`).join('');
+  }
+  actualizarDatalistScanner();
+  onScanOpModeChange();
+}
+
+function inferirStdPack(partObj) {
+  if (!partObj) return 1;
+  const rel = empaquesPartes.find(r => Number(r.part_id) === Number(partObj.id) && r.es_principal)
+    || empaquesPartes.find(r => Number(r.part_id) === Number(partObj.id));
+  if (rel && Number(rel.std_pack) > 0) return Number(rel.std_pack);
+  if (Number(partObj.std_pack) > 0) return Number(partObj.std_pack);
+  return 1;
+}
+
+function calcularLoteEntradaRapida(partObj) {
+  const t = String(partObj?.product_type || '').toUpperCase();
+  if (t && !/PT|TERM|WIP|SUB|PROD|SEMI|FG|INY/.test(t) && /MP|RESINA|MATERIA|INDIRECT|INSUMO|COMP/.test(t)) {
+    return null;
+  }
+  const h = new Date();
+  return `${h.getFullYear()}${String(h.getMonth() + 1).padStart(2, '0')}${String(h.getDate()).padStart(2, '0')}`;
+}
+
+async function procesarCodigoRapido(rawCode) {
+  if (scanProcessing) return;
+  const inp = document.getElementById('scanRapidInput');
+  const code = String(rawCode || (inp ? inp.value : '') || '').trim().toUpperCase();
+  if (inp) inp.value = '';
+  if (!code) return;
+  if (!currentUserId) {
+    showScanFeedback(false, 'Sesión cerrada', 'Inicia sesión en el ERP para registrar movimientos.', { code, op: 'AUTH', detalle: 'Sin usuario', ruta: '-', qtyTxt: '0' });
+    return;
+  }
+
+  scanProcessing = true;
+  const op = document.getElementById('scanOpMode')?.value || 'REUBICAR_CARRITO';
+  const ordenFolio = (document.getElementById('scanOrdenFolio')?.value || '').trim() || null;
+
+  try {
+    if (op !== 'SALIDA_FIFO') {
+      // Si todavía no hay destino fijado y el código escaneado corresponde a una ubicación fija, la fija al instante
+      const maybeLoc = locations.find(l => String(l.location_code || '').toUpperCase() === code || String(l.qr_code || '').toUpperCase() === code);
+      if (!scanDestLocId && maybeLoc) {
+        document.getElementById('scanDestLocInput').value = maybeLoc.location_code;
+        resolverDestinoScanner(true);
+        showScanFeedback(true, `Destino fijado: ${maybeLoc.location_code}`, 'Ahora escanea los carritos o N/P en serie.', { code, op: 'DESTINO', detalle: 'Rack fijado', ruta: maybeLoc.location_code, qtyTxt: '—' });
+        return;
+      }
+      if (!scanDestLocId) resolverDestinoScanner(true);
+      if (!scanDestLocId) {
+        showScanFeedback(false, 'Falta Ubicación Fija Destino', 'Elige o escanea primero la hilera/rack destino arriba.', { code, op, detalle: 'Sin destino', ruta: '-', qtyTxt: '0' });
+        return;
+      }
+    }
+
+    const areaDestSelEl = document.getElementById('scanAreaDest');
+    const areaDestTxt = (areaDestSelEl?.options[areaDestSelEl.selectedIndex] || {}).text || '';
+    const areaDestId = parseInt(areaDestSelEl?.value, 10) || null;
+    const destLocObj = locations.find(l => Number(l.id) === Number(scanDestLocId));
+    const destLocCode = destLocObj ? destLocObj.location_code : '';
+
+    if (op === 'REUBICAR_CARRITO') {
+      if (esAreaScrap(areaDestTxt, destLocCode)) {
+        showScanFeedback(false, 'Destino es Scrap', 'Los envíos a Scrap requieren elegir defecto en la pestaña 3. REUBICAR.', { code, op: 'REUBICAR', detalle: 'Bloqueado Scrap', ruta: destLocCode, qtyTxt: '0' });
+        return;
+      }
+      const cart = containers.find(c => String(c.qr_code || '').toUpperCase() === code || String(c.location_code || '').toUpperCase() === code);
+      if (!cart) {
+        showScanFeedback(false, `Carrito "${code}" no encontrado`, 'Verifica el QR/código del contenedor móvil.', { code, op: 'REUBICAR', detalle: 'No existe', ruta: destLocCode, qtyTxt: '0' });
+        return;
+      }
+      if (cart.status_operativo === 'EN_REPARACION') {
+        showScanFeedback(false, `Carrito ${cart.location_code} EN REPARACIÓN`, 'Mantenimiento lo tiene bloqueado.', { code, op: 'REUBICAR', detalle: 'En reparación', ruta: destLocCode, qtyTxt: '0' });
+        return;
+      }
+      const { data: stockCart, error: stErr } = await _client
+        .from('v_inventory_by_location')
+        .select('*')
+        .eq('container_id', cart.id)
+        .gt('quantity', 0);
+      if (stErr || !stockCart || !stockCart.length) {
+        showScanFeedback(false, `Carrito ${cart.location_code} vacío`, 'No tiene inventario positivo para mover.', { code, op: 'REUBICAR', detalle: 'Sin stock', ruta: destLocCode, qtyTxt: '0' });
+        return;
+      }
+
+      const rows = [];
+      const paraEstatus = [];
+      let sumQty = 0;
+      stockCart.forEach((item, idx) => {
+        const groupId = `TR-SCAN-${Date.now()}-${idx}`;
+        const containerDestId = scanDestContId || item.container_id || null;
+        const q = Number(item.quantity) || 0;
+        sumQty += q;
+        const base = {
+          part_id: item.part_id,
+          uom: getPartUomById(item.part_id),
+          comment: `[ESCÁNER RÁPIDO CARRITO] ${cart.location_code} → ${destLocCode}`,
+          user_id: currentUserId,
+          lot_number: item.lot_number || null,
+          transfer_group_id: groupId,
+          orden_produccion_folio: ordenFolio
+        };
+        rows.push({
+          ...base,
+          area: item.area || '',
+          area_id: areaIdPorNombre(item.area),
+          quantity: -q,
+          from_location_id: item.location_id,
+          from_container_id: item.container_id || null,
+          movement_type: 'TRANSFERENCIA'
+        });
+        rows.push({
+          ...base,
+          area: areaDestTxt,
+          area_id: areaDestId,
+          quantity: q,
+          to_location_id: scanDestLocId,
+          to_container_id: containerDestId,
+          movement_type: 'TRANSFERENCIA'
+        });
+        paraEstatus.push({
+          part_id: item.part_id, part_number: item.part_number, lot: item.lot_number || null,
+          fromLocId: item.location_id, fromContId: item.container_id || null,
+          toLocId: scanDestLocId, toContId: containerDestId, area: areaDestTxt, todo: true
+        });
+      });
+
+      const { error } = await insertInventoryMovementsSafe(rows);
+      if (error) {
+        showScanFeedback(false, 'Error guardando transferencia', mensajeErrorMovimiento(error), { code, op: 'REUBICAR', detalle: 'Error BD', ruta: destLocCode, qtyTxt: '0' });
+        return;
+      }
+      await propagarEstatusTransferencia(currentUserId, paraEstatus);
+      scanSessionMovs += stockCart.length;
+      scanSessionTotalQty += sumQty;
+      const npResumen = stockCart.map(x => x.part_number).slice(0, 2).join(', ') + (stockCart.length > 2 ? ` +${stockCart.length - 2}` : '');
+      showScanFeedback(true, `${cart.location_code} → ${destLocCode} (${sumQty.toLocaleString()} unid.)`, `${stockCart.length} ítem(s): ${npResumen}`, {
+        code: cart.location_code, op: 'REUBICAR', detalle: npResumen, ruta: `${stockCart[0].location || '-'} → ${destLocCode}`, qtyTxt: sumQty.toLocaleString()
+      });
+    } else if (op === 'ENTRADA_RAPIDA') {
+      if (/REWORK|RETRABAJO/i.test(areaDestTxt) || /^RWK/i.test(destLocCode)) {
+        showScanFeedback(false, 'Bloqueado en Retrabajo', 'Las entradas directas a Retrabajo están prohibidas; usa Reubicar.', { code, op: 'ENTRADA', detalle: 'Bloqueado RWK', ruta: destLocCode, qtyTxt: '0' });
+        return;
+      }
+      if (esAreaScrap(areaDestTxt, destLocCode)) {
+        showScanFeedback(false, 'Destino es Scrap', 'Registra scrap con catálogo de defectos en pestaña 1 o 3.', { code, op: 'ENTRADA', detalle: 'Bloqueado Scrap', ruta: destLocCode, qtyTxt: '0' });
+        return;
+      }
+      const tokens = code.split('|');
+      const npRaw = tokens[0].trim();
+      const partObj = parts.find(p => String(p.part_number || '').toUpperCase() === npRaw);
+      if (!partObj) {
+        showScanFeedback(false, `N° Parte "${npRaw}" no encontrado`, 'Formato aceptado: NUMERO_PARTE o NUMERO_PARTE|CANTIDAD', { code, op: 'ENTRADA', detalle: 'No existe N/P', ruta: destLocCode, qtyTxt: '0' });
+        return;
+      }
+      const defInp = parseFloat(document.getElementById('scanDefaultQty')?.value || '');
+      const scannedQty = tokens[1] ? parseFloat(tokens[1].trim()) : NaN;
+      const qtyVal = (Number.isFinite(scannedQty) && scannedQty > 0)
+        ? scannedQty
+        : ((Number.isFinite(defInp) && defInp > 0) ? defInp : inferirStdPack(partObj));
+      const uom = getPartUomById(partObj.id);
+      const lotVal = calcularLoteEntradaRapida(partObj);
+
+      const { error } = await insertInventoryMovementsSafe([{
+        part_id: partObj.id,
+        uom,
+        area: areaDestTxt,
+        area_id: areaDestId,
+        comment: `[ESCÁNER RÁPIDO ENTRADA] → ${destLocCode}`,
+        user_id: currentUserId,
+        lot_number: lotVal,
+        quantity: qtyVal,
+        to_location_id: scanDestLocId,
+        to_container_id: scanDestContId || null,
+        movement_type: 'ENTRADA',
+        orden_produccion_folio: ordenFolio
+      }]);
+      if (error) {
+        showScanFeedback(false, 'Error guardando entrada', mensajeErrorMovimiento(error), { code, op: 'ENTRADA', detalle: partObj.part_number, ruta: destLocCode, qtyTxt: '0' });
+        return;
+      }
+      scanSessionMovs += 1;
+      scanSessionTotalQty += qtyVal;
+      showScanFeedback(true, `+${qtyVal} ${uom} · ${partObj.part_number}`, `Ingresado en ${destLocCode}${lotVal ? ' · Lote ' + lotVal : ''}`, {
+        code, op: 'ENTRADA', detalle: partObj.part_number, ruta: `→ ${destLocCode}`, qtyTxt: `${qtyVal} ${uom}`
+      });
+    } else if (op === 'SALIDA_FIFO') {
+      const maybeCart = !code.includes('|')
+        ? containers.find(c => String(c.qr_code || '').toUpperCase() === code || String(c.location_code || '').toUpperCase() === code)
+        : null;
+      if (maybeCart) {
+        const { data: stockCart } = await _client.from('v_inventory_by_location').select('*').eq('container_id', maybeCart.id).gt('quantity', 0);
+        if (!stockCart || !stockCart.length) {
+          showScanFeedback(false, `Carrito ${maybeCart.location_code} vacío`, 'Sin stock para salida.', { code, op: 'SALIDA', detalle: 'Sin stock', ruta: '-', qtyTxt: '0' });
+          return;
+        }
+        const rows = [];
+        let sumQty = 0;
+        for (const item of stockCart) {
+          if (esAreaReworkOCuarentena(item.area, item.location) || esAreaScrap(item.area, item.location)) continue;
+          const mapa = await obtenerMapaEstatusParte(item.part_id, item.part_number);
+          const st = consultarEstatusItem(item, mapa, true);
+          if (['CALIDAD', 'RETRABAJO', 'SCRAP'].includes(st.status)) continue;
+          const q = Number(item.quantity) || 0;
+          sumQty += q;
+          rows.push({
+            part_id: item.part_id,
+            uom: getPartUomById(item.part_id),
+            area: item.area || '',
+            area_id: areaIdPorNombre(item.area),
+            comment: `[ESCÁNER RÁPIDO SALIDA CARRITO] ${maybeCart.location_code}`,
+            user_id: currentUserId,
+            lot_number: item.lot_number || null,
+            quantity: -q,
+            from_location_id: item.location_id,
+            from_container_id: item.container_id || null,
+            movement_type: 'SALIDA',
+            orden_embarque_folio: ordenFolio
+          });
+        }
+        if (!rows.length) {
+          showScanFeedback(false, `Carrito ${maybeCart.location_code} bloqueado`, 'Todo el material está en Calidad/Retrabajo/Scrap.', { code, op: 'SALIDA', detalle: 'Bloqueado Calidad', ruta: maybeCart.location_code, qtyTxt: '0' });
+          return;
+        }
+        const { error } = await insertInventoryMovementsSafe(rows);
+        if (error) {
+          showScanFeedback(false, 'Error en salida de carrito', mensajeErrorMovimiento(error), { code, op: 'SALIDA', detalle: 'Error BD', ruta: maybeCart.location_code, qtyTxt: '0' });
+          return;
+        }
+        scanSessionMovs += rows.length;
+        scanSessionTotalQty += sumQty;
+        showScanFeedback(true, `Salida Carrito ${maybeCart.location_code} (-${sumQty.toLocaleString()})`, `${rows.length} línea(s) descontadas`, {
+          code: maybeCart.location_code, op: 'SALIDA', detalle: `${rows.length} ítem(s)`, ruta: `${maybeCart.location_code} → SALIDA`, qtyTxt: `-${sumQty}`
+        });
+        return;
+      }
+
+      const tokens = code.split('|');
+      const npRaw = tokens[0].trim();
+      const partObj = parts.find(p => String(p.part_number || '').toUpperCase() === npRaw);
+      if (!partObj) {
+        showScanFeedback(false, `Código "${npRaw}" no reconocido`, 'Escanea N° Parte, N/P|Cant o Carrito.', { code, op: 'SALIDA', detalle: 'No existe', ruta: '-', qtyTxt: '0' });
+        return;
+      }
+      const defInp = parseFloat(document.getElementById('scanDefaultQty')?.value || '');
+      const scannedQty = tokens[1] ? parseFloat(tokens[1].trim()) : NaN;
+      let targetQty = (Number.isFinite(scannedQty) && scannedQty > 0)
+        ? scannedQty
+        : ((Number.isFinite(defInp) && defInp > 0) ? defInp : inferirStdPack(partObj));
+      const uom = getPartUomById(partObj.id);
+
+      const { data: rawStock } = await _client.from('v_inventory_by_location').select('*').eq('part_id', partObj.id).gt('quantity', 0);
+      const mapa = await obtenerMapaEstatusParte(partObj.id, partObj.part_number);
+      const habiles = (rawStock || []).filter(item => {
+        if (esAreaReworkOCuarentena(item.area, item.location) || esAreaScrap(item.area, item.location)) return false;
+        const st = consultarEstatusItem(item, mapa, true);
+        return !['CALIDAD', 'RETRABAJO', 'SCRAP'].includes(st.status);
+      }).sort((a, b) => {
+        const ka = /^20\d{6}$/.test(String(a.lot_number || '')) ? String(a.lot_number) : '99999999';
+        const kb = /^20\d{6}$/.test(String(b.lot_number || '')) ? String(b.lot_number) : '99999999';
+        if (ka !== kb) return ka < kb ? -1 : 1;
+        return new Date(a.created_at || 0) - new Date(b.created_at || 0);
+      });
+
+      const totalHab = habiles.reduce((acc, x) => acc + (Number(x.quantity) || 0), 0);
+      if (totalHab < targetQty) {
+        showScanFeedback(false, `Stock hábil insuficiente (${totalHab} ${uom})`, `${partObj.part_number} requiere ${targetQty} ${uom}`, {
+          code, op: 'SALIDA', detalle: partObj.part_number, ruta: 'Stock insuficiente', qtyTxt: '0'
+        });
+        return;
+      }
+
+      let rem = targetQty;
+      const rows = [];
+      const locsUsed = [];
+      for (const item of habiles) {
+        if (rem <= 0) break;
+        const take = Math.min(rem, Number(item.quantity) || 0);
+        if (take <= 0) continue;
+        rem -= take;
+        locsUsed.push(item.location || '-');
+        rows.push({
+          part_id: partObj.id,
+          uom,
+          area: item.area || '',
+          area_id: areaIdPorNombre(item.area),
+          comment: `[ESCÁNER RÁPIDO SALIDA FIFO] ${item.location || ''}`,
+          user_id: currentUserId,
+          lot_number: item.lot_number || null,
+          quantity: -take,
+          from_location_id: item.location_id,
+          from_container_id: item.container_id || null,
+          movement_type: 'SALIDA',
+          orden_embarque_folio: ordenFolio
+        });
+      }
+      const { error } = await insertInventoryMovementsSafe(rows);
+      if (error) {
+        showScanFeedback(false, 'Error guardando salida FIFO', mensajeErrorMovimiento(error), { code, op: 'SALIDA', detalle: partObj.part_number, ruta: '-', qtyTxt: '0' });
+        return;
+      }
+      scanSessionMovs += rows.length;
+      scanSessionTotalQty += targetQty;
+      showScanFeedback(true, `-${targetQty} ${uom} · ${partObj.part_number} (FIFO)`, `Surtido desde: ${locsUsed.join(', ')}`, {
+        code, op: 'SALIDA', detalle: partObj.part_number, ruta: `${locsUsed[0] || '-'} → SALIDA`, qtyTxt: `-${targetQty} ${uom}`
+      });
+    }
+  } catch (err) {
+    showScanFeedback(false, 'Error procesando código', (err && err.message) || String(err), { code, op, detalle: 'Excepción', ruta: '-', qtyTxt: '0' });
+  } finally {
+    scanProcessing = false;
+    setTimeout(() => document.getElementById('scanRapidInput')?.focus(), 40);
+  }
+}
+
+function toggleCamaraContinua() {
+  if (rapidCamActive) {
+    cerrarCamaraContinua();
+    return;
+  }
+  const wrap = document.getElementById('rapidCamWrap');
+  const btn = document.getElementById('btnToggleCamCont');
+  if (wrap) wrap.style.display = 'block';
+  rapidCamActive = true;
+  if (btn) { btn.style.background = 'var(--danger)'; btn.innerHTML = '<i class="fas fa-stop"></i>&nbsp;Detener Cámara'; }
+
+  rapidQrScanner = new Html5Qrcode('rapidReader');
+  rapidQrScanner.start(
+    { facingMode: 'environment' },
+    { fps: 10, qrbox: { width: 240, height: 240 } },
+    (decodedText) => {
+      const clean = String(decodedText || '').trim().toUpperCase();
+      const now = Date.now();
+      if (!clean || (clean === lastRapidScanCode && (now - lastRapidScanAt) < 1800)) return;
+      lastRapidScanCode = clean;
+      lastRapidScanAt = now;
+      procesarCodigoRapido(clean);
+    }
+  ).catch(err => {
+    alert('No se pudo abrir la cámara continua: ' + err);
+    cerrarCamaraContinua();
+  });
+}
+
+function cerrarCamaraContinua() {
+  rapidCamActive = false;
+  const wrap = document.getElementById('rapidCamWrap');
+  const btn = document.getElementById('btnToggleCamCont');
+  if (wrap) wrap.style.display = 'none';
+  if (btn) { btn.style.background = '#0ea5e9'; btn.innerHTML = '<i class="fas fa-camera"></i>&nbsp;Cámara Continua'; }
+  if (rapidQrScanner) {
+    rapidQrScanner.stop().then(() => { rapidQrScanner = null; }).catch(() => { rapidQrScanner = null; });
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const inp = document.getElementById('scanRapidInput');
+  if (inp) {
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        procesarCodigoRapido();
+      }
+    });
+  }
+  const destInp = document.getElementById('scanDestLocInput');
+  if (destInp) {
+    destInp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        resolverDestinoScanner();
+      }
+    });
+  }
+  syncWmsMotivosFromSettings();
+});
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.23/jspdf.plugin.autotable.min.js"></script>
