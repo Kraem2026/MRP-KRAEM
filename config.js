@@ -4,6 +4,7 @@ const _supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
 
 var client = window.client || (typeof supabase !== 'undefined' ? supabase.createClient(_supabaseUrl, _supabaseKey) : null);
 window.client = client;
+window.supabaseClient = client;
 
 // ============================================================================
 // HELPER GLOBAL: Consulta Completa Paginada (Bypass al límite de 1000 de Supabase)

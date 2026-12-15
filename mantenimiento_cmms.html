@@ -608,7 +608,7 @@
 <div class="toast" id="toast"><i class="fas fa-check-circle" style="color:#4ade80"></i> <span id="toastTxt">Listo</span></div>
 
 <script>
-const client = window.supabaseClient;
+const cmmsDb = () => (window.getSupabaseClient ? window.getSupabaseClient() : (window.client || window.supabaseClient));
 const CMMS = {
   machines: [],
   areas: [],
@@ -725,12 +725,12 @@ function buildTechList(emps, profs) {
 async function cargarTodo() {
   try {
     const [rMach, rAreas, rEmps, rProfs, rPlans, rOrders] = await Promise.all([
-      client.from('mes_machines').select('id, machine_code, machine_name, production_area, area_general_id, tonnage, brand, model, maintenance_status, status, active').eq('active', true).order('machine_code'),
-      client.from('areas_generales').select('id, code, nombre').eq('active', true).order('nombre'),
-      client.from('rh_empleados').select('id, num_empleado, nombre_completo, estatus').eq('estatus', 'ACTIVO').order('nombre_completo'),
-      client.from('user_profiles').select('user_id, full_name, email, role, empleado_id, active').eq('active', true),
-      client.from('mtto_planes_preventivos').select('*').order('proximo_servicio', { ascending: true }),
-      client.from('mtto_ordenes_servicio').select('*').order('fecha_reporte', { ascending: false }).limit(400)
+      cmmsDb().from('mes_machines').select('id, machine_code, machine_name, production_area, area_general_id, tonnage, brand, model, maintenance_status, status, active').eq('active', true).order('machine_code'),
+      cmmsDb().from('areas_generales').select('id, code, nombre').eq('active', true).order('nombre'),
+      cmmsDb().from('rh_empleados').select('id, num_empleado, nombre_completo, estatus').eq('estatus', 'ACTIVO').order('nombre_completo'),
+      cmmsDb().from('user_profiles').select('user_id, full_name, email, role, empleado_id, active').eq('active', true),
+      cmmsDb().from('mtto_planes_preventivos').select('*').order('proximo_servicio', { ascending: true }),
+      cmmsDb().from('mtto_ordenes_servicio').select('*').order('fecha_reporte', { ascending: false }).limit(400)
     ]);
 
     CMMS.areas = rAreas.data || [];
@@ -1194,12 +1194,12 @@ async function saveNewTicket() {
     foto_falla_url: tFotoData
   };
 
-  const { data: ins, error } = await client.from('mtto_ordenes_servicio').insert(payload).select().single();
+  const { data: ins, error } = await cmmsDb().from('mtto_ordenes_servicio').insert(payload).select().single();
   if (error) return alert('Error creando ticket: ' + error.message);
 
   if (detenido && mach) {
     try {
-      await client.from('mes_machines').update({ maintenance_status: 'Paro Falla', last_status_change: new Date().toISOString() }).eq('id', mach.id);
+      await cmmsDb().from('mes_machines').update({ maintenance_status: 'Paro Falla', last_status_change: new Date().toISOString() }).eq('id', mach.id);
     } catch (_) {}
   }
 
@@ -1207,7 +1207,7 @@ async function saveNewTicket() {
     try {
       const maxStart = new Date(Date.now() + (detenido ? 15 : 120) * 60000).toISOString();
       const dueDate = new Date().toISOString().slice(0, 10);
-      const { data: tRow } = await client.from('erp_tareas').insert({
+      const { data: tRow } = await cmmsDb().from('erp_tareas').insert({
         planta_id: auth.plantId,
         folio: `TAR-${folio}`,
         modulo: 'MANTENIMIENTO',
@@ -1230,7 +1230,7 @@ async function saveNewTicket() {
         estatus: 'PENDIENTE'
       }).select('id').single();
       if (tRow && tRow.id) {
-        await client.from('mtto_ordenes_servicio').update({ tarea_erp_id: tRow.id }).eq('id', ins.id);
+        await cmmsDb().from('mtto_ordenes_servicio').update({ tarea_erp_id: tRow.id }).eq('id', ins.id);
       }
     } catch (_) {}
   }
@@ -1245,7 +1245,7 @@ async function startTicket(id) {
   if (!ot) return;
   const now = new Date();
   const respMin = Math.max(0, (now - new Date(ot.fecha_reporte)) / 60000);
-  const { error } = await client.from('mtto_ordenes_servicio').update({
+  const { error } = await cmmsDb().from('mtto_ordenes_servicio').update({
     estatus: 'EN_PROCESO',
     fecha_inicio_atencion: now.toISOString(),
     tiempo_respuesta_min: Number(respMin.toFixed(2)),
@@ -1253,7 +1253,7 @@ async function startTicket(id) {
   }).eq('id', id);
   if (error) return alert('Error iniciando ticket: ' + error.message);
   if (ot.machine_id && !ot.maquina_detenida) {
-    try { await client.from('mes_machines').update({ maintenance_status: 'En Mantenimiento' }).eq('id', ot.machine_id); } catch (_) {}
+    try { await cmmsDb().from('mes_machines').update({ maintenance_status: 'En Mantenimiento' }).eq('id', ot.machine_id); } catch (_) {}
   }
   toast(`Atención iniciada en ${ot.folio}`);
   await cargarTodo();
@@ -1328,11 +1328,11 @@ async function savePlan() {
 
   let err = null;
   if (editId) {
-    ({ error: err } = await client.from('mtto_planes_preventivos').update(payload).eq('id', Number(editId)));
+    ({ error: err } = await cmmsDb().from('mtto_planes_preventivos').update(payload).eq('id', Number(editId)));
   } else {
     payload.codigo = `PM-${mach.machine_code}-${String(Math.floor(100 + Math.random() * 900))}`;
     payload.created_by = auth.name;
-    ({ error: err } = await client.from('mtto_planes_preventivos').insert(payload));
+    ({ error: err } = await cmmsDb().from('mtto_planes_preventivos').insert(payload));
   }
   if (err) return alert('Error guardando plan PM: ' + err.message);
   closeModal('planModal');
@@ -1348,7 +1348,7 @@ async function executePmPlan(planId) {
   const tech = CMMS.staff.find(s => String(s.empleado_id) === String(plan.responsable_empleado_id) || s.nombre === plan.responsable_nombre) || null;
   const checklist = (Array.isArray(plan.checklist_items) ? plan.checklist_items : []).map(txt => ({ text: txt, ok: false }));
 
-  const { data: ins, error } = await client.from('mtto_ordenes_servicio').insert({
+  const { data: ins, error } = await cmmsDb().from('mtto_ordenes_servicio').insert({
     planta_id: auth.plantId,
     folio,
     tipo: 'PREVENTIVO',
@@ -1375,7 +1375,7 @@ async function executePmPlan(planId) {
 
   if (error) return alert('Error generando orden PM: ' + error.message);
   if (plan.machine_id) {
-    try { await client.from('mes_machines').update({ maintenance_status: 'En Mantenimiento' }).eq('id', plan.machine_id); } catch (_) {}
+    try { await cmmsDb().from('mes_machines').update({ maintenance_status: 'En Mantenimiento' }).eq('id', plan.machine_id); } catch (_) {}
   }
   await cargarTodo();
   if (ins && ins.id) openOtDrawer(ins.id);
@@ -1522,14 +1522,14 @@ async function saveOtDrawer(closeNow) {
     updated_at: now.toISOString()
   };
 
-  const { error } = await client.from('mtto_ordenes_servicio').update(upd).eq('id', ot.id);
+  const { error } = await cmmsDb().from('mtto_ordenes_servicio').update(upd).eq('id', ot.id);
   if (error) return alert('Error guardando OT: ' + error.message);
 
   if (nextStatus === 'CERRADO') {
     if (ot.machine_id) {
       const otherStop = CMMS.orders.some(x => x.id !== ot.id && x.machine_id === ot.machine_id && x.estatus !== 'CERRADO' && x.maquina_detenida);
       if (!otherStop) {
-        try { await client.from('mes_machines').update({ maintenance_status: 'Disponible', last_status_change: now.toISOString() }).eq('id', ot.machine_id); } catch (_) {}
+        try { await cmmsDb().from('mes_machines').update({ maintenance_status: 'Disponible', last_status_change: now.toISOString() }).eq('id', ot.machine_id); } catch (_) {}
       }
     }
     if (ot.plan_id) {
@@ -1537,7 +1537,7 @@ async function saveOtDrawer(closeNow) {
       if (plan) {
         const nextDue = new Date(now);
         nextDue.setDate(nextDue.getDate() + (Number(plan.frecuencia_dias) || 30));
-        await client.from('mtto_planes_preventivos').update({
+        await cmmsDb().from('mtto_planes_preventivos').update({
           ultimo_servicio_at: now.toISOString(),
           proximo_servicio: nextDue.toISOString().slice(0, 10),
           updated_at: now.toISOString()
@@ -1546,7 +1546,7 @@ async function saveOtDrawer(closeNow) {
     }
     if (ot.tarea_erp_id) {
       try {
-        await client.from('erp_tareas').update({
+        await cmmsDb().from('erp_tareas').update({
           estatus: 'COMPLETADA',
           fecha_cierre_real: now.toISOString(),
           respuesta_contramedida: accion || 'Orden cerrada desde CMMS',
