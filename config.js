@@ -83,7 +83,7 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
 
     // Mapa de módulos para control futuro por perfil/rol
     const MODULE_BY_PAGE = {
-        'dashboard.html': 'dashboard', 'dashboard_kpi.html': 'dashboard', 'mis_tareas.html': 'personal_tasks',
+        'dashboard.html': 'dashboard', 'dashboard_kpi.html': 'dashboard', 'mis_tareas.html': 'personal_tasks', 'juntas_calendario.html': 'personal_tasks',
         'configuracion_sistema.html': 'configuracion',
         'apex_clientes_admin.html': 'superadmin',
         'rh_empleados.html': 'rh_personal', 'admin_rh.html': 'rh_personal', 'rh_turnos.html': 'rh_personal',

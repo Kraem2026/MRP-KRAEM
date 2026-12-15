@@ -1,0 +1,1722 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Calendario, Juntas &amp; Salas de Video | KRAEM by GO·ON</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script src="kraem_plantas.js"></script>
+  <script src="kraem_nav.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <style>
+    :root {
+      --bg: #f8fafc; --card: #ffffff; --surface: #f1f5f9;
+      --text: #0f172a; --muted: #475569; --dim: #64748b;
+      --border: #cbd5e1; --primary: #2563eb; --primary-soft: rgba(37, 99, 235, 0.09);
+      --success: #16a34a; --success-soft: rgba(22, 163, 74, 0.12);
+      --warning: #d97706; --warning-soft: rgba(217, 119, 6, 0.12);
+      --danger: #dc2626; --danger-soft: rgba(220, 38, 38, 0.12);
+      --violet: #7c3aed; --violet-soft: rgba(124, 58, 237, 0.12);
+      --sky: #0284c7; --sky-soft: rgba(2, 132, 199, 0.12);
+    }
+    [data-theme="dark"] {
+      --bg: #090d16; --card: #0f1629; --surface: #151e34;
+      --text: #f8fafc; --muted: #94a3b8; --dim: #64748b;
+      --border: rgba(255, 255, 255, 0.09); --primary: #3b82f6; --primary-soft: rgba(59, 130, 246, 0.14);
+      --success: #10b981; --success-soft: rgba(16, 185, 129, 0.14);
+      --warning: #f59e0b; --warning-soft: rgba(245, 158, 11, 0.14);
+      --danger: #f43f5e; --danger-soft: rgba(244, 63, 94, 0.14);
+      --violet: #a78bfa; --violet-soft: rgba(167, 139, 250, 0.14);
+      --sky: #38bdf8; --sky-soft: rgba(56, 189, 248, 0.14);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px; line-height: 1.4;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    .wrap { max-width: 1560px; margin: 0 auto; padding: 14px 18px 40px; }
+
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 14px; margin-bottom: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-ico {
+      width: 38px; height: 38px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
+      background: var(--sky-soft); color: var(--sky); font-size: 17px; border: 1px solid rgba(56,189,248,0.28);
+    }
+    .brand h1 { margin: 0; font-size: 15px; font-weight: 800; }
+    .brand p { margin: 1px 0 0; font-size: 11px; color: var(--muted); }
+    .top-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 7px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      font-size: 12px; font-weight: 700; cursor: pointer; text-decoration: none; transition: all 0.12s;
+    }
+    .btn:hover { border-color: var(--primary); color: var(--primary); }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn-primary:hover { filter: brightness(1.08); color: #fff; }
+    .btn-success { background: var(--success); border-color: var(--success); color: #fff; }
+    .btn-success:hover { filter: brightness(1.08); color: #fff; }
+    .btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+    .btn-danger:hover { filter: brightness(1.08); color: #fff; }
+    .btn-sky { background: var(--sky); border-color: var(--sky); color: #fff; }
+    .btn-sky:hover { filter: brightness(1.08); color: #fff; }
+    .btn-sm { padding: 4px 8px; font-size: 11px; border-radius: 6px; }
+
+    .banner {
+      display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      background: var(--warning-soft); border: 1px solid rgba(245, 158, 11, 0.4);
+      border-radius: 8px; padding: 9px 13px; margin-bottom: 12px; font-size: 12px;
+    }
+
+    .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+    @media (max-width: 820px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; }
+    .kpi-lbl { font-size: 10px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.45px; }
+    .kpi-val { font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; margin-top: 2px; }
+    .kpi-sub { font-size: 10.5px; color: var(--dim); }
+
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+    .tab-btn {
+      padding: 8px 13px; border-radius: 8px; border: 1px solid var(--border); background: var(--card);
+      color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .tab-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+
+    /* Calendar Split Layout */
+    .cal-split { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr); gap: 12px; align-items: start; }
+    @media (max-width: 980px) { .cal-split { grid-template-columns: 1fr; } }
+
+    .cal-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+    .cal-dow {
+      text-align: center; font-size: 10.5px; font-weight: 800; color: var(--muted);
+      text-transform: uppercase; padding: 5px 2px;
+    }
+    .cal-day {
+      min-height: 86px; border: 1px solid var(--border); border-radius: 8px; padding: 5px;
+      background: var(--surface); cursor: pointer; display: flex; flex-direction: column; gap: 3px;
+      transition: border-color 0.12s; overflow: hidden;
+    }
+    .cal-day:hover { border-color: var(--primary); }
+    .cal-day.other { opacity: 0.4; }
+    .cal-day.today { border-color: var(--sky); box-shadow: inset 0 0 0 1px var(--sky); }
+    .cal-day.selected { background: var(--primary-soft); border-color: var(--primary); }
+    .cal-dnum { font-size: 11px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; }
+    .cal-ev {
+      font-size: 10px; font-weight: 700; padding: 2px 5px; border-radius: 4px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 3px solid var(--primary);
+      background: var(--card); color: var(--text);
+    }
+    .cal-ev.t-CALIDAD_8D { border-left-color: var(--warning); }
+    .cal-ev.t-MANTENIMIENTO { border-left-color: var(--violet); }
+    .cal-ev.t-PLANEACION_MRP { border-left-color: var(--success); }
+    .cal-ev.t-GERENCIAL { border-left-color: var(--danger); }
+    .cal-ev.live { background: var(--danger-soft); color: var(--danger); border-left-color: var(--danger); }
+
+    .agenda-item {
+      border: 1px solid var(--border); border-radius: 9px; padding: 10px 11px;
+      background: var(--surface); margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .agenda-item.live { border-color: rgba(244,63,94,0.45); background: var(--danger-soft); }
+
+    .chip {
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 5px;
+      font-size: 10.5px; font-weight: 800; border: 1px solid transparent; white-space: nowrap;
+    }
+    .c-ok { background: var(--success-soft); color: var(--success); border-color: rgba(16,185,129,0.28); }
+    .c-warn { background: var(--warning-soft); color: var(--warning); border-color: rgba(245,158,11,0.3); }
+    .c-err { background: var(--danger-soft); color: var(--danger); border-color: rgba(244,63,94,0.3); }
+    .c-info { background: var(--primary-soft); color: var(--primary); border-color: rgba(59,130,246,0.3); }
+    .c-neu { background: var(--card); color: var(--muted); border-color: var(--border); }
+
+    /* Tables & Toolbars */
+    .toolbar {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;
+      padding: 9px 11px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);
+    }
+    .toolbar input, .toolbar select {
+      padding: 6px 9px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 12px; font-weight: 600;
+    }
+    .toolbar .grow { flex: 1 1 200px; min-width: 160px; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; max-height: 540px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    thead th {
+      position: sticky; top: 0; z-index: 2; background: var(--surface); color: var(--muted);
+      font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.45px;
+      padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap;
+    }
+    tbody td { padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tbody tr:hover { background: var(--primary-soft); }
+
+    /* Teams-Style WebRTC Studio */
+    .call-shell {
+      display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px;
+      overflow: hidden; background: #0b1120; color: #f8fafc; min-height: 540px;
+    }
+    .call-topbar {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 10px 14px; background: #111827; border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .call-main { display: flex; flex: 1; min-height: 410px; position: relative; }
+    .video-grid {
+      flex: 1; display: grid; gap: 10px; padding: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      align-content: center; justify-items: stretch;
+    }
+    .v-tile {
+      position: relative; background: #1e293b; border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 9; min-height: 190px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .v-tile.hand-up { border: 2px solid #f59e0b; }
+    .v-tile video { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .v-tile video.mirror { transform: scaleX(-1); }
+    .v-avatar {
+      position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+      background: radial-gradient(circle at center, #1e293b, #0f172a);
+    }
+    .v-initials {
+      width: 64px; height: 64px; border-radius: 50%; background: #2563eb; color: #fff;
+      font-size: 22px; font-weight: 900; display: flex; align-items: center; justify-content: center;
+    }
+    .v-label {
+      position: absolute; left: 8px; bottom: 8px; right: 8px; display: flex; justify-content: space-between; align-items: center; gap: 6px;
+      pointer-events: none;
+    }
+    .v-name {
+      background: rgba(9, 13, 22, 0.78); color: #f8fafc; padding: 3px 8px; border-radius: 6px;
+      font-size: 11.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .call-side {
+      width: 340px; max-width: 100%; background: var(--card); color: var(--text);
+      border-left: 1px solid var(--border); display: none; flex-direction: column;
+    }
+    @media (max-width: 820px) { .call-main { flex-direction: column; } .call-side { width: 100%; border-left: none; border-top: 1px solid var(--border); max-height: 320px; } }
+    .call-side.open { display: flex; }
+    .call-side-head { padding: 10px 12px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-weight: 800; }
+    .call-side-body { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+    .call-side-foot { padding: 9px 12px; border-top: 1px solid var(--border); display: flex; gap: 6px; }
+    .chat-msg { padding: 7px 9px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border); font-size: 12px; }
+
+    .call-dock {
+      display: flex; justify-content: center; align-items: center; gap: 9px; flex-wrap: wrap;
+      padding: 11px 14px; background: #111827; border-top: 1px solid rgba(255,255,255,0.08);
+    }
+    .dock-btn {
+      display: inline-flex; align-items: center; gap: 7px; padding: 9px 14px; border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.14); background: #1e293b; color: #f8fafc;
+      font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .dock-btn:hover { background: #334155; }
+    .dock-btn.off { background: #dc2626; border-color: #dc2626; }
+    .dock-btn.on-alt { background: #2563eb; border-color: #2563eb; }
+    .dock-btn.hangup { background: #e11d48; border-color: #e11d48; }
+
+    /* Modals */
+    .modal-back {
+      position: fixed; inset: 0; background: rgba(9, 13, 22, 0.72); z-index: 3500;
+      display: none; align-items: center; justify-content: center; padding: 14px;
+    }
+    .modal-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      width: 100%; max-width: 720px; max-height: 90vh; overflow-y: auto; padding: 16px 18px;
+    }
+    .modal-head {
+      display: flex; justify-content: space-between; align-items: center; padding-bottom: 10px;
+      margin-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .modal-head h2 { margin: 0; font-size: 14.5px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 640px) { .form-grid { grid-template-columns: 1fr; } }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field.full { grid-column: 1 / -1; }
+    .field label { font-size: 10.5px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.35px; }
+    .field input, .field select, .field textarea {
+      padding: 7px 10px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font-size: 12.5px; font-family: inherit;
+    }
+
+    .part-picker {
+      border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
+      padding: 8px; max-height: 160px; overflow-y: auto; display: flex; flex-wrap: wrap; gap: 6px;
+    }
+    .part-chip {
+      display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--card); font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .part-chip.sel { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); font-weight: 800; }
+
+    .toast {
+      position: fixed; bottom: 18px; right: 18px; z-index: 4200; background: #0f172a; color: #fff;
+      padding: 10px 15px; border-radius: 8px; font-size: 12.5px; font-weight: 700; display: none; align-items: center; gap: 8px;
+      border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-ico"><i class="fas fa-video"></i></div>
+      <div>
+        <h1>Calendario de Juntas, Minutas &amp; Salas de Video KRAEM</h1>
+        <p>Agenda de planta, acuerdos directos a Mis Tareas y videoconferencias integradas estilo Teams</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button type="button" class="btn btn-primary" onclick="openJuntaModal()"><i class="fas fa-calendar-plus"></i> + Agendar Junta</button>
+      <button type="button" class="btn btn-sky" onclick="startInstantMeeting()"><i class="fas fa-bolt"></i> Videollamada Rápida</button>
+      <a href="mis_tareas.html" class="btn"><i class="fas fa-tasks" style="color:var(--warning)"></i> Mis Tareas SLA</a>
+      <button type="button" class="btn" onclick="toggleTheme()" title="Cambiar tema"><i class="fas fa-adjust"></i></button>
+      <a href="dashboard.html" class="btn"><i class="fas fa-home"></i> Dashboard</a>
+    </div>
+  </header>
+
+  <div class="banner" id="schemaBanner">
+    <span><i class="fas fa-database" style="color:var(--warning)"></i> <b>Falta crear tablas de Juntas en Supabase:</b> Ejecuta <code class="mono">juntas_calendario.sql</code> en <b>Supabase → SQL Editor</b>. Mientras tanto ya puedes probar salas de videollamada instantáneas.</span>
+    <button type="button" class="btn btn-sm" onclick="cargarTodo()"><i class="fas fa-sync-alt"></i> Reintentar</button>
+  </div>
+
+  <section class="kpis">
+    <div class="kpi"><div class="kpi-lbl">Juntas Hoy</div><div class="kpi-val mono" id="kpiHoy">0</div><div class="kpi-sub">Programadas para hoy</div></div>
+    <div class="kpi"><div class="kpi-lbl">En Curso Ahora</div><div class="kpi-val mono" id="kpiLive">0</div><div class="kpi-sub">Salas activas en vivo</div></div>
+    <div class="kpi"><div class="kpi-lbl">Próximas 7 Días</div><div class="kpi-val mono" id="kpiProx">0</div><div class="kpi-sub">Agenda semanal</div></div>
+    <div class="kpi"><div class="kpi-lbl">Acuerdos Pendientes</div><div class="kpi-val mono" id="kpiAcuerdos">0</div><div class="kpi-sub">Compromisos de minuta</div></div>
+  </section>
+
+  <nav class="tabs">
+    <button type="button" class="tab-btn active" id="tab-calendario" onclick="switchTab('calendario')"><i class="fas fa-calendar-alt"></i> Calendario &amp; Agenda</button>
+    <button type="button" class="tab-btn" id="tab-sala" onclick="switchTab('sala')"><i class="fas fa-video"></i> Sala de Videoconferencia <span id="tabLiveDot" style="display:none;width:8px;height:8px;border-radius:50%;background:#f43f5e;"></span></button>
+    <button type="button" class="tab-btn" id="tab-minutas" onclick="switchTab('minutas')"><i class="fas fa-clipboard-list"></i> Minutas &amp; Acuerdos → Tareas</button>
+  </nav>
+
+  <!-- TAB 1: CALENDARIO MENSUAL & AGENDA DEL DÍA -->
+  <section class="tab-pane active" id="pane-calendario">
+    <div class="cal-split">
+      <div class="card">
+        <div class="cal-head">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button type="button" class="btn btn-sm" onclick="shiftMonth(-1)"><i class="fas fa-chevron-left"></i></button>
+            <b id="calMonthTitle" style="font-size:14px;min-width:160px;text-align:center;">-</b>
+            <button type="button" class="btn btn-sm" onclick="shiftMonth(1)"><i class="fas fa-chevron-right"></i></button>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="btn btn-sm" onclick="goToday()">Hoy</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="openJuntaModal(null, state.selectedDate)"><i class="fas fa-plus"></i> Agendar este día</button>
+          </div>
+        </div>
+        <div class="cal-grid">
+          <div class="cal-dow">Lun</div><div class="cal-dow">Mar</div><div class="cal-dow">Mié</div>
+          <div class="cal-dow">Jue</div><div class="cal-dow">Vie</div><div class="cal-dow">Sáb</div><div class="cal-dow">Dom</div>
+        </div>
+        <div class="cal-grid" id="calDaysGrid"></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--border);">
+          <div>
+            <b id="agendaDayTitle" style="font-size:13.5px;">Agenda del Día</b>
+            <div id="agendaDaySub" style="font-size:11px;color:var(--muted);">-</div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="openJuntaModal(null, state.selectedDate)"><i class="fas fa-plus"></i></button>
+        </div>
+        <div id="dayAgendaList"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: SALA DE VIDEOCONFERENCIA ESTILO TEAMS -->
+  <section class="tab-pane" id="pane-sala">
+    <!-- Pre-join Lobby -->
+    <div class="card" id="callLobby">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px;align-items:center;">
+        <div>
+          <h2 style="margin:0 0 6px;font-size:16px;"><i class="fas fa-video" style="color:var(--sky)"></i> Sala de Videoconferencia KRAEM</h2>
+          <p style="margin:0 0 12px;color:var(--muted);font-size:12.5px;">
+            Conéctate directo con el personal de planta usando audio, cámara, chat y compartir pantalla sin instalar aplicaciones ni usar cuentas externas.
+          </p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <button type="button" class="btn btn-sky" onclick="startInstantMeeting()"><i class="fas fa-bolt"></i> Iniciar Sala Instantánea Ahora</button>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <input type="text" id="joinCodeInput" placeholder="Código de sala (ej. KRM-8421)" style="padding:8px 10px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:12.5px;flex:1;min-width:170px;">
+            <button type="button" class="btn btn-primary" onclick="joinByCodeInput()"><i class="fas fa-sign-in-alt"></i> Unirse a Sala</button>
+          </div>
+        </div>
+        <div style="border:1px solid var(--border);border-radius:9px;padding:12px;background:var(--surface);">
+          <b style="display:block;margin-bottom:8px;font-size:12px;"><i class="fas fa-calendar-day" style="color:var(--primary)"></i> Juntas de Hoy / Activas para Entrar</b>
+          <div id="lobbyQuickList" style="display:flex;flex-direction:column;gap:6px;max-height:200px;overflow-y:auto;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Active Teams-Style Call Studio -->
+    <div class="call-shell" id="callStudio" style="display:none;">
+      <div class="call-topbar">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span class="chip c-err"><i class="fas fa-circle" style="font-size:8px;"></i> EN VIVO</span>
+          <b id="callTitleLbl" style="font-size:13.5px;">Sala KRAEM</b>
+          <span class="mono" id="callTimerLbl" style="font-size:12px;color:#94a3b8;">00:00</span>
+          <span class="chip c-info mono" id="callCodeBadge">-</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+          <span class="chip c-neu" style="background:#1e293b;color:#e2e8f0;border-color:rgba(255,255,255,0.14);" id="callPartCount"><i class="fas fa-users"></i> 1</span>
+          <button type="button" class="btn btn-sm" style="background:#1e293b;color:#fff;border-color:rgba(255,255,255,0.18);" onclick="copyRoomInvite()"><i class="fas fa-link"></i> Copiar Link</button>
+        </div>
+      </div>
+
+      <div class="call-main">
+        <div class="video-grid" id="videoGrid"></div>
+        <aside class="call-side" id="callSidePanel">
+          <div class="call-side-head">
+            <span id="callSideTitle">Chat de Sala</span>
+            <button type="button" class="btn btn-sm" onclick="toggleCallPanel(null)"><i class="fas fa-times"></i></button>
+          </div>
+          <div class="call-side-body" id="callSideBody"></div>
+          <div class="call-side-foot" id="callSideFoot"></div>
+        </aside>
+      </div>
+
+      <div class="call-dock">
+        <button type="button" class="dock-btn" id="dockMic" onclick="toggleMic()"><i class="fas fa-microphone"></i> <span>Micrófono</span></button>
+        <button type="button" class="dock-btn" id="dockCam" onclick="toggleCam()"><i class="fas fa-video"></i> <span>Cámara</span></button>
+        <button type="button" class="dock-btn" id="dockScreen" onclick="toggleScreenShare()"><i class="fas fa-desktop"></i> <span>Compartir Pantalla</span></button>
+        <button type="button" class="dock-btn" id="dockHand" onclick="toggleRaiseHand()"><i class="fas fa-hand-paper"></i> <span>Levantar Mano</span></button>
+        <button type="button" class="dock-btn" id="dockChat" onclick="toggleCallPanel('chat')"><i class="fas fa-comments"></i> <span>Chat</span></button>
+        <button type="button" class="dock-btn" id="dockParts" onclick="toggleCallPanel('parts')"><i class="fas fa-users"></i> <span>Participantes</span></button>
+        <button type="button" class="dock-btn" id="dockMinuta" onclick="toggleCallPanel('minuta')"><i class="fas fa-clipboard-check"></i> <span>Minuta &amp; Acuerdos</span></button>
+        <button type="button" class="dock-btn hangup" onclick="leaveCall()"><i class="fas fa-phone-slash"></i> <span>Colgar</span></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: MINUTAS & ACUERDOS -> MIS TAREAS -->
+  <section class="tab-pane" id="pane-minutas">
+    <div class="card">
+      <div class="toolbar">
+        <select id="fMinTipo" onchange="renderMinutasTable()">
+          <option value="">Todos los Tipos</option>
+          <option value="DIARIA_PISO">Junta Diaria / Piso</option>
+          <option value="CALIDAD_8D">Calidad &amp; 8D</option>
+          <option value="PLANEACION_MRP">Planeación MRP / APS</option>
+          <option value="MANTENIMIENTO">Mantenimiento</option>
+          <option value="GERENCIAL">Gerencial / Dirección</option>
+          <option value="OPERATIVA">Operativa</option>
+        </select>
+        <select id="fMinStatus" onchange="renderMinutasTable()">
+          <option value="">Todos los Estatus</option>
+          <option value="PROGRAMADA">PROGRAMADA</option>
+          <option value="EN_CURSO">EN_CURSO</option>
+          <option value="FINALIZADA">FINALIZADA</option>
+          <option value="CANCELADA">CANCELADA</option>
+        </select>
+        <input type="text" id="fMinSearch" class="grow" placeholder="Buscar folio, título, organizador o área..." oninput="renderMinutasTable()">
+        <span id="minCount" class="mono" style="font-size:11px;color:var(--muted);font-weight:700;"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Folio / Fecha</th>
+              <th>Título &amp; Tipo</th>
+              <th>Modalidad / Área</th>
+              <th>Participantes</th>
+              <th>Acuerdos</th>
+              <th>Estatus</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyMinutas"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- MODAL: AGENDAR / EDITAR JUNTA -->
+<div class="modal-back" id="juntaModal" onclick="if(event.target===this)closeModal('juntaModal')">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h2 id="juntaModalTitle"><i class="fas fa-calendar-plus" style="color:var(--primary)"></i> Agendar Nueva Junta</h2>
+      <button type="button" class="btn btn-sm" onclick="closeModal('juntaModal')"><i class="fas fa-times"></i></button>
+    </div>
+    <input type="hidden" id="jId">
+    <div class="form-grid">
+      <div class="field full">
+        <label>Título de la Junta *</label>
+        <input type="text" id="jTitulo" placeholder="Ej. Junta Diaria Producción & Calidad Planta B">
+      </div>
+      <div class="field">
+        <label>Tipo de Junta</label>
+        <select id="jTipo">
+          <option value="DIARIA_PISO">Junta Diaria de Piso</option>
+          <option value="CALIDAD_8D">Calidad &amp; Revisión 8D</option>
+          <option value="PLANEACION_MRP">Planeación MRP / Entregas</option>
+          <option value="MANTENIMIENTO">Mantenimiento CMMS</option>
+          <option value="GERENCIAL">Gerencial / Dirección</option>
+          <option value="OPERATIVA">Operativa General</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Área</label>
+        <select id="jArea"><option value="PLANTA GENERAL">Planta General</option></select>
+      </div>
+      <div class="field">
+        <label>Fecha *</label>
+        <input type="date" id="jFecha">
+      </div>
+      <div class="field" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="field"><label>Hora Inicio *</label><input type="time" id="jHoraIni" value="08:30"></div>
+        <div class="field"><label>Hora Fin *</label><input type="time" id="jHoraFin" value="09:00"></div>
+      </div>
+      <div class="field">
+        <label>Modalidad</label>
+        <select id="jModalidad">
+          <option value="VIDEO_KRAEM">Videollamada Integrada KRAEM</option>
+          <option value="HIBRIDA">Híbrida (Sala Física + Video KRAEM)</option>
+          <option value="PRESENCIAL">Presencial en Planta</option>
+          <option value="EXTERNA">Enlace Externo (Teams / Meet)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Sala Física o Enlace Externo (Opcional)</label>
+        <input type="text" id="jUbicacion" placeholder="Ej. Sala Juntas 1 o https://teams.microsoft.com/...">
+      </div>
+      <div class="field full">
+        <label>Orden del Día / Agenda</label>
+        <textarea id="jAgenda" rows="2" placeholder="1. Revisión de PPMs y alertas abiertas&#10;2. Avance de contramedidas y paros de máquina"></textarea>
+      </div>
+      <div class="field full">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <label>Participantes Convocados (<span id="jPartSelCount">0</span>)</label>
+          <input type="text" id="jPartSearch" placeholder="Filtrar persona..." oninput="renderParticipantPicker()" style="padding:4px 8px;font-size:11px;width:190px;">
+        </div>
+        <div class="part-picker" id="jPartPicker"></div>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+      <button type="button" class="btn" onclick="closeModal('juntaModal')">Cancelar</button>
+      <button type="button" class="btn btn-primary" onclick="saveJunta()"><i class="fas fa-save"></i> Guardar Junta</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: MINUTA, ASISTENCIA Y ACUERDOS -> MIS TAREAS -->
+<div class="modal-back" id="minutaModal" onclick="if(event.target===this)closeModal('minutaModal')">
+  <div class="modal-box" style="max-width:780px;">
+    <div class="modal-head">
+      <div>
+        <h2 id="minModalTitle"><i class="fas fa-clipboard-list" style="color:var(--primary)"></i> Minuta de Junta</h2>
+        <div id="minModalSub" style="font-size:11px;color:var(--muted);margin-top:2px;">-</div>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="btn btn-sm" onclick="exportMinutaPdf(activeMinutaJuntaId)"><i class="fas fa-file-pdf" style="color:var(--danger)"></i> PDF</button>
+        <button type="button" class="btn btn-sm" onclick="closeModal('minutaModal')"><i class="fas fa-times"></i></button>
+      </div>
+    </div>
+    <div id="minModalBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"><i class="fas fa-check-circle" style="color:#4ade80"></i> <span id="toastTxt">Listo</span></div>
+
+<script>
+const jDb = () => (window.getSupabaseClient ? window.getSupabaseClient() : (window.client || window.supabaseClient));
+
+const state = {
+  juntas: [],
+  acuerdos: [],
+  staff: [],
+  areas: [],
+  schemaReady: true,
+  calYear: new Date().getFullYear(),
+  calMonth: new Date().getMonth(),
+  selectedDate: new Date().toISOString().slice(0, 10),
+  selectedParts: []
+};
+
+let activeMinutaJuntaId = null;
+
+/* WebRTC & Realtime Call State */
+const call = {
+  active: false,
+  roomCode: null,
+  juntaId: null,
+  title: 'Sala KRAEM',
+  channel: null,
+  myPeerId: 'p_' + Math.random().toString(36).slice(2, 10),
+  localStream: null,
+  screenStream: null,
+  micOn: true,
+  camOn: true,
+  screenOn: false,
+  handRaised: false,
+  sidePanel: null,
+  peers: {},       // peerId -> { pc, stream, name, role, micOn, camOn, handRaised }
+  chat: [],
+  startedAt: null,
+  timerHandle: null
+};
+
+const ICE_CFG = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+  ]
+};
+
+function esc(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function toast(msg) {
+  const el = document.getElementById('toast');
+  document.getElementById('toastTxt').textContent = msg;
+  el.style.display = 'flex';
+  clearTimeout(window._jToastT);
+  window._jToastT = setTimeout(() => { el.style.display = 'none'; }, 3400);
+}
+function isMissingSchemaError(err) {
+  if (!err) return false;
+  return err.code === '42P01' || err.code === 'PGRST205' || /does not exist|schema cache|relation/i.test(err.message || '');
+}
+function applyTheme() {
+  document.documentElement.setAttribute('data-theme', localStorage.getItem('theme') || 'dark');
+}
+function toggleTheme() {
+  const next = (document.documentElement.getAttribute('data-theme') === 'dark') ? 'light' : 'dark';
+  localStorage.setItem('theme', next);
+  applyTheme();
+}
+function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+function switchTab(tab) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  document.getElementById('tab-' + tab)?.classList.add('active');
+  document.getElementById('pane-' + tab)?.classList.add('active');
+}
+function getAuthInfo() {
+  const auth = window.KraemAuth || {};
+  return {
+    userId: auth.user?.id || null,
+    email: auth.user?.email || auth.profile?.email || '',
+    name: auth.profile?.full_name || auth.profile?.username || auth.user?.email || 'Usuario',
+    role: auth.role || 'OPERADOR',
+    plantId: auth.getPlantId ? (auth.getPlantId() || 1) : 1
+  };
+}
+function initialsOf(name) {
+  return String(name || 'KR').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || 'KR';
+}
+
+function buildStaffList(emps, profs) {
+  const profByEmp = {}, profByName = {};
+  (profs || []).forEach(p => {
+    if (p.empleado_id) profByEmp[String(p.empleado_id)] = p;
+    if (p.full_name) profByName[p.full_name.trim().toLowerCase()] = p;
+  });
+  const list = [], seenUid = new Set();
+  (emps || []).forEach(e => {
+    const p = profByEmp[String(e.id)] || profByName[(e.nombre_completo || '').trim().toLowerCase()] || null;
+    if (p) seenUid.add(p.user_id);
+    list.push({
+      key: `emp_${e.id}`,
+      empleado_id: e.id,
+      user_id: p ? p.user_id : null,
+      email: p ? p.email : null,
+      nombre: e.nombre_completo,
+      role: p ? p.role : 'PERSONAL'
+    });
+  });
+  (profs || []).forEach(p => {
+    if (seenUid.has(p.user_id)) return;
+    list.push({
+      key: `usr_${p.user_id}`,
+      empleado_id: p.empleado_id || null,
+      user_id: p.user_id,
+      email: p.email,
+      nombre: p.full_name || p.email,
+      role: p.role || 'USUARIO'
+    });
+  });
+  return list.sort((a, b) => a.nombre.localeCompare(b.nombre));
+}
+
+async function cargarTodo() {
+  try {
+    const db = jDb();
+    if (!db) return toast('Supabase no inicializado.');
+    const [rAreas, rEmps, rProfs, rJuntas, rAcuerdos] = await Promise.all([
+      db.from('areas_generales').select('id, nombre').eq('active', true).order('nombre'),
+      db.from('rh_empleados').select('id, nombre_completo, estatus').eq('estatus', 'ACTIVO').order('nombre_completo'),
+      db.from('user_profiles').select('user_id, full_name, email, role, empleado_id, active').eq('active', true),
+      db.from('erp_juntas').select('*').order('fecha', { ascending: true }).order('hora_inicio', { ascending: true }),
+      db.from('erp_juntas_acuerdos').select('*').order('created_at', { ascending: false })
+    ]);
+
+    state.areas = rAreas.data || [];
+    state.staff = buildStaffList(rEmps.data || [], rProfs.data || []);
+
+    const missing = isMissingSchemaError(rJuntas.error) || isMissingSchemaError(rAcuerdos.error);
+    state.schemaReady = !missing;
+    document.getElementById('schemaBanner').style.display = missing ? 'flex' : 'none';
+    state.juntas = missing ? [] : (rJuntas.data || []);
+    state.acuerdos = missing ? [] : (rAcuerdos.data || []);
+
+    const areaSel = document.getElementById('jArea');
+    if (areaSel) {
+      areaSel.innerHTML = '<option value="PLANTA GENERAL">Planta General</option>' +
+        state.areas.map(a => `<option value="${esc(a.nombre)}">${esc(a.nombre)}</option>`).join('');
+    }
+
+    renderKpis();
+    renderCalendar();
+    renderDayAgenda();
+    renderLobbyQuickList();
+    renderMinutasTable();
+    if (activeMinutaJuntaId) renderMinutaModalBody();
+    if (call.active && call.sidePanel === 'minuta') renderCallSidePanel();
+  } catch (err) {
+    console.error('Error juntas:', err);
+    toast('Error cargando datos: ' + (err.message || err));
+  }
+}
+
+function renderKpis() {
+  const today = new Date().toISOString().slice(0, 10);
+  const plus7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  const hoy = state.juntas.filter(j => j.fecha === today && j.estatus !== 'CANCELADA').length;
+  const live = state.juntas.filter(j => j.estatus === 'EN_CURSO').length;
+  const prox = state.juntas.filter(j => j.fecha >= today && j.fecha <= plus7 && !['FINALIZADA', 'CANCELADA'].includes(j.estatus)).length;
+  const pendAc = state.acuerdos.filter(a => a.estatus !== 'COMPLETADA').length;
+
+  document.getElementById('kpiHoy').textContent = hoy;
+  const elLive = document.getElementById('kpiLive');
+  elLive.textContent = live;
+  elLive.style.color = live > 0 ? 'var(--danger)' : 'var(--text)';
+  document.getElementById('kpiProx').textContent = prox;
+  document.getElementById('kpiAcuerdos').textContent = pendAc;
+}
+
+/* --- CALENDARIO MENSUAL --- */
+const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+function shiftMonth(delta) {
+  state.calMonth += delta;
+  if (state.calMonth < 0) { state.calMonth = 11; state.calYear--; }
+  if (state.calMonth > 11) { state.calMonth = 0; state.calYear++; }
+  renderCalendar();
+}
+function goToday() {
+  const now = new Date();
+  state.calYear = now.getFullYear();
+  state.calMonth = now.getMonth();
+  state.selectedDate = now.toISOString().slice(0, 10);
+  renderCalendar();
+  renderDayAgenda();
+}
+function selectCalDay(iso) {
+  state.selectedDate = iso;
+  renderCalendar();
+  renderDayAgenda();
+}
+
+function renderCalendar() {
+  document.getElementById('calMonthTitle').textContent = `${MESES[state.calMonth]} ${state.calYear}`;
+  const first = new Date(state.calYear, state.calMonth, 1);
+  const startDow = (first.getDay() + 6) % 7; // 0 = Lunes
+  const gridStart = new Date(state.calYear, state.calMonth, 1 - startDow);
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  const byDate = {};
+  state.juntas.forEach(j => {
+    if (j.estatus === 'CANCELADA') return;
+    if (!byDate[j.fecha]) byDate[j.fecha] = [];
+    byDate[j.fecha].push(j);
+  });
+
+  const cells = [];
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(gridStart);
+    d.setDate(gridStart.getDate() + i);
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const isOther = d.getMonth() !== state.calMonth;
+    const isToday = iso === todayIso;
+    const isSel = iso === state.selectedDate;
+    const list = byDate[iso] || [];
+    const evHtml = list.slice(0, 3).map(j =>
+      `<div class="cal-ev t-${esc(j.tipo)} ${j.estatus === 'EN_CURSO' ? 'live' : ''}" title="${esc(j.hora_inicio?.slice(0, 5) + ' ' + j.titulo)}">${j.estatus === 'EN_CURSO' ? '🔴 ' : ''}${esc(String(j.hora_inicio || '').slice(0, 5))} ${esc(j.titulo)}</div>`
+    ).join('') + (list.length > 3 ? `<div style="font-size:9.5px;color:var(--muted);font-weight:800;">+${list.length - 3} más</div>` : '');
+
+    cells.push(`<div class="cal-day ${isOther ? 'other' : ''} ${isToday ? 'today' : ''} ${isSel ? 'selected' : ''}" onclick="selectCalDay('${iso}')">
+      <div class="cal-dnum"><span>${d.getDate()}</span>${list.length ? `<span class="chip c-info" style="padding:0 5px;font-size:9px;">${list.length}</span>` : ''}</div>
+      ${evHtml}
+    </div>`);
+  }
+  document.getElementById('calDaysGrid').innerHTML = cells.join('');
+}
+
+function renderDayAgenda() {
+  const list = state.juntas.filter(j => j.fecha === state.selectedDate && j.estatus !== 'CANCELADA');
+  document.getElementById('agendaDayTitle').textContent = `Agenda: ${state.selectedDate}`;
+  document.getElementById('agendaDaySub').textContent = `${list.length} junta(s) programada(s)`;
+  const wrap = document.getElementById('dayAgendaList');
+  if (!list.length) {
+    wrap.innerHTML = `<div style="padding:26px;text-align:center;color:var(--muted);">No hay juntas agendadas para ${esc(state.selectedDate)}.<br><br><button type="button" class="btn btn-primary btn-sm" onclick="openJuntaModal(null,'${state.selectedDate}')"><i class="fas fa-plus"></i> Agendar junta este día</button></div>`;
+    return;
+  }
+  wrap.innerHTML = list.map(j => {
+    const parts = Array.isArray(j.participantes) ? j.participantes : [];
+    const isExt = j.ubicacion_o_link && /^https?:\/\//i.test(j.ubicacion_o_link);
+    const acCount = state.acuerdos.filter(a => a.junta_id === j.id).length;
+    return `<div class="agenda-item ${j.estatus === 'EN_CURSO' ? 'live' : ''}">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+        <div>
+          <span class="mono" style="font-weight:800;color:var(--primary);">${esc(String(j.hora_inicio || '').slice(0, 5))} - ${esc(String(j.hora_fin || '').slice(0, 5))}</span>
+          <span class="chip ${j.estatus === 'EN_CURSO' ? 'c-err' : (j.estatus === 'FINALIZADA' ? 'c-ok' : 'c-neu')}">${j.estatus === 'EN_CURSO' ? '🔴 EN VIVO' : esc(j.estatus)}</span>
+        </div>
+        <span class="mono" style="font-size:10.5px;color:var(--muted);">${esc(j.sala_codigo)}</span>
+      </div>
+      <div style="font-weight:800;font-size:13px;">${esc(j.titulo)}</div>
+      <div style="font-size:11px;color:var(--muted);">
+        <i class="fas fa-tag"></i> ${esc(j.tipo)} · <i class="fas fa-users"></i> ${parts.length} convocado(s) · <i class="fas fa-tasks"></i> ${acCount} acuerdo(s)
+      </div>
+      ${j.agenda ? `<div style="font-size:11px;color:var(--dim);white-space:pre-line;">${esc(j.agenda.slice(0, 140))}</div>` : ''}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
+        ${j.modalidad !== 'PRESENCIAL' ? `<button type="button" class="btn btn-sky btn-sm" onclick="joinMeetingRoom(${j.id})"><i class="fas fa-video"></i> Entrar Video</button>` : ''}
+        ${isExt ? `<a href="${esc(j.ubicacion_o_link)}" target="_blank" rel="noopener" class="btn btn-sm"><i class="fas fa-external-link-alt"></i> Link Externo</a>` : ''}
+        <button type="button" class="btn btn-sm" onclick="openMinutaModal(${j.id})"><i class="fas fa-clipboard-list"></i> Minuta (${acCount})</button>
+        <button type="button" class="btn btn-sm" onclick="openJuntaModal(${j.id})"><i class="fas fa-pen"></i></button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderLobbyQuickList() {
+  const today = new Date().toISOString().slice(0, 10);
+  const avail = state.juntas.filter(j => !['FINALIZADA', 'CANCELADA'].includes(j.estatus) && (j.fecha >= today || j.estatus === 'EN_CURSO')).slice(0, 8);
+  const wrap = document.getElementById('lobbyQuickList');
+  if (!avail.length) {
+    wrap.innerHTML = '<small style="color:var(--muted);">No hay juntas próximas programadas. Puedes iniciar una Sala Instantánea ahora mismo.</small>';
+    return;
+  }
+  wrap.innerHTML = avail.map(j => `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;background:var(--card);border:1px solid var(--border);">
+      <div style="min-width:0;">
+        <div style="font-weight:800;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${j.estatus === 'EN_CURSO' ? '🔴 ' : ''}${esc(j.titulo)}</div>
+        <div style="font-size:10.5px;color:var(--muted);" class="mono">${esc(j.fecha)} ${esc(String(j.hora_inicio || '').slice(0, 5))} · ${esc(j.sala_codigo)}</div>
+      </div>
+      <button type="button" class="btn btn-sky btn-sm" onclick="joinMeetingRoom(${j.id})"><i class="fas fa-video"></i> Entrar</button>
+    </div>
+  `).join('');
+}
+
+/* --- AGENDAR JUNTA & SELECTOR PARTICIPANTES --- */
+function renderParticipantPicker() {
+  const q = (document.getElementById('jPartSearch')?.value || '').trim().toLowerCase();
+  const selKeys = new Set(state.selectedParts.map(p => p.key));
+  const filtered = state.staff.filter(s => !q || `${s.nombre} ${s.role} ${s.email || ''}`.toLowerCase().includes(q)).slice(0, 80);
+  document.getElementById('jPartSelCount').textContent = state.selectedParts.length;
+  document.getElementById('jPartPicker').innerHTML = filtered.map(s => `
+    <button type="button" class="part-chip ${selKeys.has(s.key) ? 'sel' : ''}" onclick="toggleParticipant('${esc(s.key)}')">
+      <i class="fas ${selKeys.has(s.key) ? 'fa-check-circle' : 'fa-user'}"></i>
+      <span>${esc(s.nombre)}</span>
+    </button>
+  `).join('') || '<small style="color:var(--muted);">Sin coincidencias en directorio.</small>';
+}
+
+function toggleParticipant(key) {
+  const idx = state.selectedParts.findIndex(p => p.key === key);
+  if (idx >= 0) state.selectedParts.splice(idx, 1);
+  else {
+    const s = state.staff.find(x => x.key === key);
+    if (s) state.selectedParts.push({ ...s, asistio: true });
+  }
+  renderParticipantPicker();
+}
+
+function openJuntaModal(juntaId, presetDate) {
+  const j = juntaId ? state.juntas.find(x => x.id === juntaId) : null;
+  document.getElementById('jId').value = j ? j.id : '';
+  document.getElementById('juntaModalTitle').innerHTML = `<i class="fas fa-calendar-plus" style="color:var(--primary)"></i> ${j ? 'Editar Junta ' + esc(j.folio) : 'Agendar Nueva Junta'}`;
+  document.getElementById('jTitulo').value = j ? j.titulo : '';
+  document.getElementById('jTipo').value = j ? j.tipo : 'OPERATIVA';
+  document.getElementById('jArea').value = j ? (j.area_nombre || 'PLANTA GENERAL') : 'PLANTA GENERAL';
+  document.getElementById('jFecha').value = j ? j.fecha : (presetDate || state.selectedDate || new Date().toISOString().slice(0, 10));
+  document.getElementById('jHoraIni').value = j ? String(j.hora_inicio || '').slice(0, 5) : '09:00';
+  document.getElementById('jHoraFin').value = j ? String(j.hora_fin || '').slice(0, 5) : '09:30';
+  document.getElementById('jModalidad').value = j ? j.modalidad : 'VIDEO_KRAEM';
+  document.getElementById('jUbicacion').value = j ? (j.ubicacion_o_link || '') : '';
+  document.getElementById('jAgenda').value = j ? (j.agenda || '') : '';
+  document.getElementById('jPartSearch').value = '';
+  state.selectedParts = j && Array.isArray(j.participantes) ? JSON.parse(JSON.stringify(j.participantes)) : [];
+  renderParticipantPicker();
+  document.getElementById('juntaModal').style.display = 'flex';
+}
+
+async function saveJunta() {
+  if (!state.schemaReady) return alert('Primero ejecuta juntas_calendario.sql en Supabase.');
+  const db = jDb();
+  const editId = document.getElementById('jId').value;
+  const titulo = document.getElementById('jTitulo').value.trim();
+  const fecha = document.getElementById('jFecha').value;
+  const horaIni = document.getElementById('jHoraIni').value;
+  const horaFin = document.getElementById('jHoraFin').value;
+  if (!titulo || !fecha || !horaIni || !horaFin) return alert('Completa título, fecha y horarios.');
+
+  const auth = getAuthInfo();
+  const payload = {
+    planta_id: auth.plantId,
+    titulo,
+    tipo: document.getElementById('jTipo').value,
+    area_nombre: document.getElementById('jArea').value,
+    fecha,
+    hora_inicio: horaIni,
+    hora_fin: horaFin,
+    modalidad: document.getElementById('jModalidad').value,
+    ubicacion_o_link: document.getElementById('jUbicacion').value.trim() || null,
+    agenda: document.getElementById('jAgenda').value.trim() || null,
+    participantes: state.selectedParts,
+    updated_at: new Date().toISOString()
+  };
+
+  let err = null;
+  if (editId) {
+    ({ error: err } = await db.from('erp_juntas').update(payload).eq('id', Number(editId)));
+  } else {
+    payload.folio = `JNT-${fecha.replace(/-/g, '').slice(2)}-${String(Math.floor(100 + Math.random() * 900))}`;
+    payload.sala_codigo = `KRM-${String(Math.floor(1000 + Math.random() * 9000))}`;
+    payload.organizador_user_id = auth.userId;
+    payload.organizador_nombre = auth.name;
+    payload.organizador_email = auth.email;
+    ({ error: err } = await db.from('erp_juntas').insert(payload));
+  }
+  if (err) return alert('Error guardando junta: ' + err.message);
+  closeModal('juntaModal');
+  state.selectedDate = fecha;
+  toast('Junta agendada correctamente');
+  await cargarTodo();
+}
+
+/* --- MINUTAS, ACUERDOS -> MIS TAREAS & PDF --- */
+function renderMinutasTable() {
+  const fTipo = document.getElementById('fMinTipo').value;
+  const fSt = document.getElementById('fMinStatus').value;
+  const q = (document.getElementById('fMinSearch').value || '').trim().toLowerCase();
+
+  const list = state.juntas.filter(j => {
+    if (fTipo && j.tipo !== fTipo) return false;
+    if (fSt && j.estatus !== fSt) return false;
+    if (q && !`${j.folio} ${j.titulo} ${j.organizador_nombre || ''} ${j.area_nombre || ''}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  document.getElementById('minCount').textContent = `${list.length} juntas`;
+  const tbody = document.getElementById('tbodyMinutas');
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--muted);">No hay juntas registradas todavía.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(j => {
+    const parts = Array.isArray(j.participantes) ? j.participantes : [];
+    const acs = state.acuerdos.filter(a => a.junta_id === j.id);
+    const synced = acs.filter(a => a.tarea_erp_id).length;
+    const stCls = j.estatus === 'FINALIZADA' ? 'c-ok' : (j.estatus === 'EN_CURSO' ? 'c-err' : 'c-info');
+    return `<tr>
+      <td><b class="mono">${esc(j.folio)}</b><div style="font-size:10.5px;color:var(--muted);" class="mono">${esc(j.fecha)} ${esc(String(j.hora_inicio || '').slice(0, 5))}</div></td>
+      <td><b>${esc(j.titulo)}</b><div style="font-size:10.5px;color:var(--muted);">${esc(j.tipo)} · Org: ${esc(j.organizador_nombre || '—')}</div></td>
+      <td><span class="chip c-neu">${esc(j.modalidad)}</span><div style="font-size:10.5px;color:var(--muted);">${esc(j.area_nombre || 'Planta')}</div></td>
+      <td class="mono">${parts.length} persona(s)</td>
+      <td class="mono">${acs.length} acuerdo(s) ${synced ? `<span class="chip c-ok">${synced} en Tareas</span>` : ''}</td>
+      <td><span class="chip ${stCls}">${esc(j.estatus)}</span></td>
+      <td style="white-space:nowrap;">
+        <button type="button" class="btn btn-primary btn-sm" onclick="openMinutaModal(${j.id})"><i class="fas fa-clipboard-list"></i> Minuta</button>
+        <button type="button" class="btn btn-sky btn-sm" onclick="joinMeetingRoom(${j.id})" title="Entrar a Videollamada"><i class="fas fa-video"></i></button>
+        <button type="button" class="btn btn-sm" onclick="exportMinutaPdf(${j.id})" title="Exportar Minuta PDF"><i class="fas fa-file-pdf" style="color:var(--danger)"></i></button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+function openMinutaModal(juntaId) {
+  activeMinutaJuntaId = juntaId;
+  renderMinutaModalBody();
+  document.getElementById('minutaModal').style.display = 'flex';
+}
+
+function buildAcuerdosHtml(juntaId, prefix) {
+  const acs = state.acuerdos.filter(a => a.junta_id === juntaId);
+  const staffOpts = '<option value="">-- Responsable de acuerdo --</option>' +
+    state.staff.map((s, idx) => `<option value="${idx}">${esc(s.nombre)}</option>`).join('');
+  const defDue = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+
+  return `
+    <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">
+      ${acs.map(a => `
+        <div style="padding:7px 9px;border-radius:7px;background:var(--surface);border:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div style="min-width:0;">
+            <div style="font-weight:700;font-size:12px;">${esc(a.descripcion)}</div>
+            <div style="font-size:10.5px;color:var(--muted);">
+              Resp: <b>${esc(a.responsable_nombre || 'Sin asignar')}</b> · Compromiso: <span class="mono">${esc(a.fecha_compromiso || '—')}</span> · <span class="chip c-neu">${esc(a.prioridad)}</span>
+            </div>
+          </div>
+          <div style="flex-shrink:0;">
+            ${a.tarea_erp_id
+              ? `<span class="chip c-ok"><i class="fas fa-check"></i> En Mis Tareas</span>`
+              : `<button type="button" class="btn btn-primary btn-sm" onclick="sendAcuerdoToTasks(${a.id})"><i class="fas fa-share"></i> A Mis Tareas</button>`}
+          </div>
+        </div>
+      `).join('') || '<small style="color:var(--muted);">Aún no hay acuerdos registrados en esta junta.</small>'}
+    </div>
+    <div style="padding:9px;border-radius:8px;border:1px dashed var(--border);background:var(--surface);">
+      <b style="font-size:11px;display:block;margin-bottom:6px;color:var(--primary);">+ Agregar Acuerdo y Asignar Tarea</b>
+      <input type="text" id="${prefix}AcDesc" placeholder="Ej. Ajustar tolerancia de molde MLD-185 y liberar muestra..." style="width:100%;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:12px;margin-bottom:6px;">
+      <div style="display:grid;grid-template-columns:1.2fr 1fr 0.8fr;gap:6px;margin-bottom:6px;">
+        <select id="${prefix}AcResp" style="padding:6px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:11.5px;">${staffOpts}</select>
+        <input type="date" id="${prefix}AcFecha" value="${defDue}" style="padding:6px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:11.5px;">
+        <select id="${prefix}AcPrio" style="padding:6px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:11.5px;">
+          <option value="ALTA">ALTA</option>
+          <option value="MEDIA" selected>MEDIA</option>
+          <option value="CRITICA">CRITICA</option>
+        </select>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <label style="font-size:11px;display:flex;align-items:center;gap:5px;cursor:pointer;">
+          <input type="checkbox" id="${prefix}AcAutoTask" checked> Enviar directo a "Mis Tareas"
+        </label>
+        <button type="button" class="btn btn-success btn-sm" onclick="addAcuerdo(${juntaId}, '${prefix}')"><i class="fas fa-plus"></i> Guardar Acuerdo</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderMinutaModalBody() {
+  const j = state.juntas.find(x => x.id === activeMinutaJuntaId);
+  if (!j) return;
+  document.getElementById('minModalTitle').innerHTML = `<i class="fas fa-clipboard-list" style="color:var(--primary)"></i> Minuta: ${esc(j.titulo)}`;
+  document.getElementById('minModalSub').textContent = `${j.folio} · ${j.fecha} ${String(j.hora_inicio || '').slice(0, 5)} · Sala ${j.sala_codigo}`;
+
+  const parts = Array.isArray(j.participantes) ? j.participantes : [];
+  const attHtml = parts.length ? `
+    <div style="margin-bottom:10px;">
+      <label style="font-size:10.5px;font-weight:800;color:var(--muted);text-transform:uppercase;display:block;margin-bottom:4px;">Asistencia (${parts.filter(p => p.asistio !== false).length}/${parts.length})</label>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+        ${parts.map((p, idx) => `
+          <label class="part-chip ${p.asistio !== false ? 'sel' : ''}">
+            <input type="checkbox" ${p.asistio !== false ? 'checked' : ''} onchange="toggleMinutaAttendance(${j.id}, ${idx}, this.checked)">
+            <span>${esc(p.nombre)}</span>
+          </label>
+        `).join('')}
+      </div>
+    </div>
+  ` : '';
+
+  document.getElementById('minModalBody').innerHTML = `
+    ${attHtml}
+    <div class="field" style="margin-bottom:10px;">
+      <label>Notas y Resumen de Minuta</label>
+      <textarea id="minNotasInp" rows="4" placeholder="Escribe los puntos revisados y conclusiones de la reunión...">${esc(j.minuta_notas || '')}</textarea>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:14px;">
+      <button type="button" class="btn btn-sm" onclick="saveMinutaNotes(${j.id}, 'minNotasInp', false)"><i class="fas fa-save"></i> Guardar Notas</button>
+      ${j.estatus !== 'FINALIZADA' ? `<button type="button" class="btn btn-success btn-sm" onclick="saveMinutaNotes(${j.id}, 'minNotasInp', true)"><i class="fas fa-check-double"></i> Finalizar Junta</button>` : ''}
+    </div>
+    <label style="font-size:10.5px;font-weight:800;color:var(--muted);text-transform:uppercase;display:block;margin-bottom:6px;">Acuerdos y Compromisos</label>
+    ${buildAcuerdosHtml(j.id, 'min')}
+  `;
+}
+
+async function toggleMinutaAttendance(juntaId, idx, checked) {
+  const j = state.juntas.find(x => x.id === juntaId);
+  if (!j || !Array.isArray(j.participantes) || !j.participantes[idx]) return;
+  j.participantes[idx].asistio = checked;
+  await jDb().from('erp_juntas').update({ participantes: j.participantes, updated_at: new Date().toISOString() }).eq('id', juntaId);
+  renderMinutaModalBody();
+}
+
+async function saveMinutaNotes(juntaId, inpId, finalize) {
+  const notas = document.getElementById(inpId)?.value || '';
+  const upd = { minuta_notas: notas, updated_at: new Date().toISOString() };
+  if (finalize) {
+    upd.estatus = 'FINALIZADA';
+    upd.finalizada_at = new Date().toISOString();
+  }
+  const { error } = await jDb().from('erp_juntas').update(upd).eq('id', juntaId);
+  if (error) return alert('Error guardando minuta: ' + error.message);
+  toast(finalize ? 'Junta finalizada y minuta guardada' : 'Minuta guardada');
+  await cargarTodo();
+}
+
+async function addAcuerdo(juntaId, prefix) {
+  if (!state.schemaReady) return alert('Primero ejecuta juntas_calendario.sql en Supabase.');
+  const db = jDb();
+  const desc = document.getElementById(prefix + 'AcDesc')?.value.trim();
+  if (!desc) return alert('Escribe la descripción del acuerdo.');
+  const rIdx = document.getElementById(prefix + 'AcResp')?.value;
+  const resp = rIdx !== '' ? state.staff[Number(rIdx)] : null;
+  const fechaComp = document.getElementById(prefix + 'AcFecha')?.value || null;
+  const prio = document.getElementById(prefix + 'AcPrio')?.value || 'MEDIA';
+  const autoTask = document.getElementById(prefix + 'AcAutoTask')?.checked;
+  const auth = getAuthInfo();
+
+  const { data: acRow, error } = await db.from('erp_juntas_acuerdos').insert({
+    planta_id: auth.plantId,
+    junta_id: juntaId,
+    descripcion: desc,
+    responsable_empleado_id: resp ? resp.empleado_id : null,
+    responsable_user_id: resp ? resp.user_id : null,
+    responsable_nombre: resp ? resp.nombre : null,
+    responsable_email: resp ? resp.email : null,
+    fecha_compromiso: fechaComp,
+    prioridad: prio
+  }).select().single();
+
+  if (error) return alert('Error guardando acuerdo: ' + error.message);
+
+  if (autoTask && resp && acRow) {
+    await sendAcuerdoToTasks(acRow.id, true, acRow);
+  }
+  toast('Acuerdo guardado');
+  await cargarTodo();
+}
+
+async function sendAcuerdoToTasks(acuerdoId, silent, directRow) {
+  const db = jDb();
+  const ac = directRow || state.acuerdos.find(a => a.id === acuerdoId);
+  if (!ac) return;
+  const junta = state.juntas.find(j => j.id === ac.junta_id);
+  const auth = getAuthInfo();
+  const folio = `TAR-JNT-${ac.id}-${String(Math.floor(10 + Math.random() * 89))}`;
+  const maxStart = new Date(Date.now() + 24 * 3600000).toISOString();
+
+  const { data: tRow, error } = await db.from('erp_tareas').insert({
+    planta_id: auth.plantId,
+    folio,
+    modulo: 'JUNTAS',
+    tipo: 'ACUERDO_JUNTA',
+    referencia_folio: junta ? junta.folio : null,
+    area: junta ? (junta.area_nombre || 'PLANTA') : 'PLANTA',
+    titulo: ac.descripcion,
+    descripcion: junta ? `Acuerdo generado en junta: ${junta.titulo} (${junta.folio})` : 'Acuerdo de junta',
+    prioridad: ac.prioridad || 'MEDIA',
+    asignado_empleado_id: ac.responsable_empleado_id,
+    asignado_user_id: ac.responsable_user_id,
+    asignado_nombre: ac.responsable_nombre,
+    asignado_email: ac.responsable_email,
+    asignado_por_user_id: auth.userId,
+    asignado_por_email: auth.email,
+    asignado_por_nombre: auth.name,
+    fecha_max_inicio: maxStart,
+    fecha_compromiso: ac.fecha_compromiso,
+    estatus: 'PENDIENTE'
+  }).select('id').single();
+
+  if (error) {
+    if (!silent) alert('Error enviando a Mis Tareas: ' + error.message);
+    return;
+  }
+  if (tRow && tRow.id) {
+    await db.from('erp_juntas_acuerdos').update({ tarea_erp_id: tRow.id }).eq('id', ac.id);
+    if (!silent) {
+      toast('Acuerdo enviado a Mis Tareas del responsable');
+      await cargarTodo();
+    }
+  }
+}
+
+function exportMinutaPdf(juntaId) {
+  const j = state.juntas.find(x => x.id === juntaId);
+  if (!j || !window.jspdf) return;
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'letter' });
+  const acs = state.acuerdos.filter(a => a.junta_id === j.id);
+  const parts = Array.isArray(j.participantes) ? j.participantes : [];
+
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, 216, 24, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(14);
+  doc.text('KRAEM DE MÉXICO — MINUTA DE JUNTA', 14, 11);
+  doc.setFontSize(9.5);
+  doc.text(`Folio: ${j.folio}  |  Fecha: ${j.fecha} (${String(j.hora_inicio || '').slice(0, 5)}-${String(j.hora_fin || '').slice(0, 5)})  |  Tipo: ${j.tipo}`, 14, 18);
+
+  doc.setTextColor(15, 23, 42);
+  let y = 33;
+  doc.setFontSize(11); doc.setFont(undefined, 'bold');
+  doc.text(j.titulo, 14, y); y += 7;
+  doc.setFontSize(9.5); doc.setFont(undefined, 'normal');
+  doc.text(`Organizador: ${j.organizador_nombre || '—'}   |   Área: ${j.area_nombre || 'Planta'}   |   Estatus: ${j.estatus}`, 14, y); y += 8;
+
+  if (parts.length) {
+    doc.setFont(undefined, 'bold'); doc.text('Participantes / Asistencia:', 14, y); y += 5;
+    doc.setFont(undefined, 'normal');
+    const pTxt = parts.map(p => `${p.asistio !== false ? '[✓]' : '[ ]'} ${p.nombre}`).join(', ');
+    const lines = doc.splitTextToSize(pTxt, 185);
+    doc.text(lines, 14, y); y += lines.length * 4.8 + 4;
+  }
+
+  doc.setFont(undefined, 'bold'); doc.text('Notas y Conclusiones:', 14, y); y += 5;
+  doc.setFont(undefined, 'normal');
+  const nLines = doc.splitTextToSize(j.minuta_notas || j.agenda || 'Sin notas registradas.', 185);
+  doc.text(nLines, 14, y); y += nLines.length * 4.8 + 6;
+
+  doc.setFont(undefined, 'bold'); doc.text(`Acuerdos (${acs.length}):`, 14, y); y += 6;
+  doc.setFont(undefined, 'normal');
+  acs.forEach((a, i) => {
+    const row = `${i + 1}. ${a.descripcion} — Resp: ${a.responsable_nombre || 'N/A'} | Fecha: ${a.fecha_compromiso || 'N/A'}`;
+    const rLines = doc.splitTextToSize(row, 182);
+    doc.text(rLines, 16, y);
+    y += rLines.length * 4.8 + 2;
+  });
+  doc.save(`${j.folio}_Minuta.pdf`);
+}
+
+/* ============================================================================
+   SALA DE VIDEOCONFERENCIA WEBRTC + SUPABASE REALTIME (ESTILO TEAMS)
+   ============================================================================ */
+async function startInstantMeeting() {
+  const code = `KRM-${String(Math.floor(1000 + Math.random() * 9000))}`;
+  let createdId = null;
+  if (state.schemaReady) {
+    try {
+      const auth = getAuthInfo();
+      const now = new Date();
+      const fecha = now.toISOString().slice(0, 10);
+      const hi = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const finD = new Date(now.getTime() + 45 * 60000);
+      const hf = `${String(finD.getHours()).padStart(2, '0')}:${String(finD.getMinutes()).padStart(2, '0')}`;
+      const { data } = await jDb().from('erp_juntas').insert({
+        planta_id: auth.plantId,
+        folio: `JNT-LIVE-${String(Math.floor(1000 + Math.random() * 9000))}`,
+        titulo: `Videollamada Rápida (${auth.name})`,
+        tipo: 'OPERATIVA',
+        area_nombre: 'PLANTA GENERAL',
+        fecha,
+        hora_inicio: hi,
+        hora_fin: hf,
+        modalidad: 'VIDEO_KRAEM',
+        sala_codigo: code,
+        organizador_user_id: auth.userId,
+        organizador_nombre: auth.name,
+        organizador_email: auth.email,
+        estatus: 'EN_CURSO',
+        iniciada_at: now.toISOString()
+      }).select('id').single();
+      if (data && data.id) createdId = data.id;
+      await cargarTodo();
+    } catch (_) {}
+  }
+  await joinCallRoom(code, createdId, 'Videollamada Rápida KRAEM');
+}
+
+async function joinMeetingRoom(juntaId) {
+  const j = state.juntas.find(x => x.id === juntaId);
+  if (!j) return;
+  if (state.schemaReady && j.estatus === 'PROGRAMADA') {
+    try {
+      await jDb().from('erp_juntas').update({ estatus: 'EN_CURSO', iniciada_at: new Date().toISOString() }).eq('id', j.id);
+      cargarTodo();
+    } catch (_) {}
+  }
+  await joinCallRoom(j.sala_codigo, j.id, j.titulo);
+}
+
+function joinByCodeInput() {
+  const code = document.getElementById('joinCodeInput').value.trim().toUpperCase();
+  if (!code) return alert('Escribe el código de la sala (ej. KRM-1234).');
+  const existing = state.juntas.find(j => String(j.sala_codigo).toUpperCase() === code);
+  joinCallRoom(code, existing ? existing.id : null, existing ? existing.titulo : `Sala ${code}`);
+}
+
+async function joinCallRoom(roomCode, juntaId, title) {
+  if (call.active) await leaveCall();
+  switchTab('sala');
+  call.active = true;
+  call.roomCode = roomCode;
+  call.juntaId = juntaId || null;
+  call.title = title || `Sala ${roomCode}`;
+  call.peers = {};
+  call.chat = [];
+  call.micOn = true;
+  call.camOn = true;
+  call.screenOn = false;
+  call.handRaised = false;
+  call.startedAt = Date.now();
+
+  document.getElementById('callLobby').style.display = 'none';
+  document.getElementById('callStudio').style.display = 'flex';
+  document.getElementById('tabLiveDot').style.display = 'inline-block';
+  document.getElementById('callTitleLbl').textContent = call.title;
+  document.getElementById('callCodeBadge').textContent = roomCode;
+
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    try {
+      call.localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    } catch (err1) {
+      try {
+        call.localStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+        call.camOn = false;
+        toast('Cámara no disponible: conectado solo con audio.');
+      } catch (err2) {
+        call.localStream = null;
+        call.micOn = false;
+        call.camOn = false;
+        toast('Sin permisos de cámara/micrófono: conectado en modo espectador.');
+      }
+    }
+  }
+
+  updateDockButtons();
+  renderVideoGrid();
+
+  clearInterval(call.timerHandle);
+  call.timerHandle = setInterval(() => {
+    const sec = Math.floor((Date.now() - call.startedAt) / 1000);
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    const lbl = document.getElementById('callTimerLbl');
+    if (lbl) lbl.textContent = `${m}:${s}`;
+  }, 1000);
+
+  connectRealtimeSignaling(roomCode);
+}
+
+function connectRealtimeSignaling(roomCode) {
+  const db = jDb();
+  const auth = getAuthInfo();
+  const ch = db.channel('kraem-video-' + roomCode, {
+    config: { presence: { key: call.myPeerId }, broadcast: { self: false } }
+  });
+
+  ch.on('presence', { event: 'sync' }, () => {
+    const pres = ch.presenceState();
+    const activeIds = new Set();
+    Object.entries(pres).forEach(([pid, entries]) => {
+      if (pid === call.myPeerId) return;
+      activeIds.add(pid);
+      const info = (entries && entries[0]) || {};
+      const peer = ensurePeer(pid, info);
+      if (info.name) peer.name = info.name;
+      if (info.role) peer.role = info.role;
+      if (typeof info.micOn === 'boolean') peer.micOn = info.micOn;
+      if (typeof info.camOn === 'boolean') peer.camOn = info.camOn;
+      if (typeof info.handRaised === 'boolean') peer.handRaised = info.handRaised;
+
+      // Iniciador determinístico: evita cruce simultáneo de offers
+      if (call.myPeerId > pid && !peer.pc) {
+        startPeerConnection(pid, true);
+      }
+    });
+
+    Object.keys(call.peers).forEach(pid => {
+      if (!activeIds.has(pid)) removePeer(pid);
+    });
+    renderVideoGrid();
+    if (call.sidePanel === 'parts') renderCallSidePanel();
+  });
+
+  ch.on('broadcast', { event: 'sig' }, async ({ payload }) => {
+    if (!payload || (payload.to && payload.to !== call.myPeerId)) return;
+    const from = payload.from;
+    if (from === call.myPeerId) return;
+
+    if (payload.type === 'chat') {
+      call.chat.push({ name: payload.name, text: payload.text, ts: payload.ts });
+      if (call.sidePanel === 'chat') renderCallSidePanel();
+      else toast(`💬 ${payload.name}: ${payload.text.slice(0, 45)}`);
+      return;
+    }
+    if (payload.type === 'state') {
+      const p = ensurePeer(from, payload);
+      if (typeof payload.micOn === 'boolean') p.micOn = payload.micOn;
+      if (typeof payload.camOn === 'boolean') p.camOn = payload.camOn;
+      if (typeof payload.handRaised === 'boolean') p.handRaised = payload.handRaised;
+      renderVideoGrid();
+      return;
+    }
+
+    const peer = ensurePeer(from, payload);
+    const pc = peer.pc || startPeerConnection(from, false);
+
+    try {
+      if (payload.type === 'offer') {
+        await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+        const ans = await pc.createAnswer();
+        await pc.setLocalDescription(ans);
+        sendSignal({ type: 'answer', to: from, sdp: pc.localDescription });
+      } else if (payload.type === 'answer') {
+        await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
+      } else if (payload.type === 'ice' && payload.candidate) {
+        await pc.addIceCandidate(new RTCIceCandidate(payload.candidate));
+      }
+    } catch (e) {
+      console.warn('WebRTC sig error:', e);
+    }
+  });
+
+  ch.subscribe(async (status) => {
+    if (status === 'SUBSCRIBED') {
+      await ch.track({
+        name: auth.name,
+        role: auth.role,
+        micOn: call.micOn,
+        camOn: call.camOn,
+        handRaised: call.handRaised
+      });
+    }
+  });
+  call.channel = ch;
+}
+
+function sendSignal(payload) {
+  if (!call.channel) return;
+  const auth = getAuthInfo();
+  call.channel.send({
+    type: 'broadcast',
+    event: 'sig',
+    payload: { ...payload, from: call.myPeerId, name: auth.name, role: auth.role }
+  });
+}
+
+function ensurePeer(pid, info) {
+  if (!call.peers[pid]) {
+    call.peers[pid] = {
+      pc: null,
+      stream: new MediaStream(),
+      name: (info && info.name) || 'Participante',
+      role: (info && info.role) || '',
+      micOn: info && typeof info.micOn === 'boolean' ? info.micOn : true,
+      camOn: info && typeof info.camOn === 'boolean' ? info.camOn : true,
+      handRaised: Boolean(info && info.handRaised)
+    };
+  }
+  return call.peers[pid];
+}
+
+function startPeerConnection(pid, isInitiator) {
+  const peer = ensurePeer(pid);
+  if (peer.pc) return peer.pc;
+  const pc = new RTCPeerConnection(ICE_CFG);
+  peer.pc = pc;
+
+  const activeStream = call.localStream;
+  if (activeStream) {
+    activeStream.getTracks().forEach(track => {
+      if (call.screenOn && track.kind === 'video' && call.screenStream) {
+        const scrTrack = call.screenStream.getVideoTracks()[0];
+        if (scrTrack) { pc.addTrack(scrTrack, activeStream); return; }
+      }
+      pc.addTrack(track, activeStream);
+    });
+  }
+
+  pc.ontrack = (ev) => {
+    if (ev.streams && ev.streams[0]) peer.stream = ev.streams[0];
+    else peer.stream.addTrack(ev.track);
+    renderVideoGrid();
+  };
+  pc.onicecandidate = (ev) => {
+    if (ev.candidate) sendSignal({ type: 'ice', to: pid, candidate: ev.candidate });
+  };
+  pc.onnegotiationneeded = async () => {
+    if (!isInitiator && pc.signalingState !== 'stable') return;
+    if (call.myPeerId > pid) {
+      try {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        sendSignal({ type: 'offer', to: pid, sdp: pc.localDescription });
+      } catch (_) {}
+    }
+  };
+  return pc;
+}
+
+function removePeer(pid) {
+  const p = call.peers[pid];
+  if (p && p.pc) { try { p.pc.close(); } catch (_) {} }
+  delete call.peers[pid];
+}
+
+function renderVideoGrid() {
+  const grid = document.getElementById('videoGrid');
+  if (!grid) return;
+  const auth = getAuthInfo();
+  const peerIds = Object.keys(call.peers);
+  document.getElementById('callPartCount').innerHTML = `<i class="fas fa-users"></i> ${1 + peerIds.length}`;
+
+  const localHasVideo = call.screenOn || (call.camOn && call.localStream && call.localStream.getVideoTracks().some(t => t.enabled));
+  let html = `
+    <div class="v-tile ${call.handRaised ? 'hand-up' : ''}">
+      <video id="localVideoEl" autoplay muted playsinline class="${call.screenOn ? '' : 'mirror'}"></video>
+      <div class="v-avatar" style="display:${localHasVideo ? 'none' : 'flex'};">
+        <div class="v-initials">${esc(initialsOf(auth.name))}</div>
+        <div style="font-size:12px;color:#94a3b8;">${call.localStream ? 'Cámara apagada' : 'Modo espectador'}</div>
+      </div>
+      <div class="v-label">
+        <span class="v-name">${esc(auth.name)} (Tú) ${!call.micOn ? '<i class="fas fa-microphone-slash" style="color:#f43f5e;"></i>' : ''}</span>
+        ${call.handRaised ? '<span class="chip c-warn">✋ Mano</span>' : ''}
+      </div>
+    </div>
+  `;
+
+  peerIds.forEach(pid => {
+    const p = call.peers[pid];
+    const hasVid = p.camOn && p.stream && p.stream.getVideoTracks().length > 0;
+    html += `
+      <div class="v-tile ${p.handRaised ? 'hand-up' : ''}">
+        <video id="remoteVid_${esc(pid)}" autoplay playsinline></video>
+        <div class="v-avatar" style="display:${hasVid ? 'none' : 'flex'};">
+          <div class="v-initials" style="background:#0ea5e9;">${esc(initialsOf(p.name))}</div>
+          <div style="font-size:12px;color:#94a3b8;">${esc(p.name)}</div>
+        </div>
+        <div class="v-label">
+          <span class="v-name">${esc(p.name)} ${!p.micOn ? '<i class="fas fa-microphone-slash" style="color:#f43f5e;"></i>' : ''}</span>
+          ${p.handRaised ? '<span class="chip c-warn">✋ Mano</span>' : ''}
+        </div>
+      </div>
+    `;
+  });
+
+  grid.innerHTML = html;
+
+  const lv = document.getElementById('localVideoEl');
+  if (lv) {
+    lv.srcObject = call.screenOn && call.screenStream ? call.screenStream : call.localStream;
+  }
+  peerIds.forEach(pid => {
+    const rv = document.getElementById('remoteVid_' + pid);
+    if (rv && call.peers[pid].stream) rv.srcObject = call.peers[pid].stream;
+  });
+}
+
+function updateDockButtons() {
+  const bMic = document.getElementById('dockMic');
+  const bCam = document.getElementById('dockCam');
+  const bScr = document.getElementById('dockScreen');
+  const bHand = document.getElementById('dockHand');
+  if (bMic) {
+    bMic.classList.toggle('off', !call.micOn);
+    bMic.innerHTML = `<i class="fas ${call.micOn ? 'fa-microphone' : 'fa-microphone-slash'}"></i> <span>${call.micOn ? 'Micrófono' : 'Silenciado'}</span>`;
+  }
+  if (bCam) {
+    bCam.classList.toggle('off', !call.camOn);
+    bCam.innerHTML = `<i class="fas ${call.camOn ? 'fa-video' : 'fa-video-slash'}"></i> <span>${call.camOn ? 'Cámara' : 'Sin Cámara'}</span>`;
+  }
+  if (bScr) bScr.classList.toggle('on-alt', call.screenOn);
+  if (bHand) bHand.classList.toggle('on-alt', call.handRaised);
+}
+
+function broadcastMyCallState() {
+  const auth = getAuthInfo();
+  sendSignal({ type: 'state', micOn: call.micOn, camOn: call.camOn, handRaised: call.handRaised });
+  if (call.channel) {
+    call.channel.track({ name: auth.name, role: auth.role, micOn: call.micOn, camOn: call.camOn, handRaised: call.handRaised }).catch(() => {});
+  }
+}
+
+function toggleMic() {
+  if (!call.localStream) return toast('No hay micrófono activo.');
+  call.micOn = !call.micOn;
+  call.localStream.getAudioTracks().forEach(t => { t.enabled = call.micOn; });
+  updateDockButtons();
+  renderVideoGrid();
+  broadcastMyCallState();
+}
+
+function toggleCam() {
+  if (!call.localStream || !call.localStream.getVideoTracks().length) return toast('No se detectó cámara disponible.');
+  call.camOn = !call.camOn;
+  call.localStream.getVideoTracks().forEach(t => { t.enabled = call.camOn; });
+  updateDockButtons();
+  renderVideoGrid();
+  broadcastMyCallState();
+}
+
+async function toggleScreenShare() {
+  if (call.screenOn) {
+    stopScreenShare();
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    return alert('Tu navegador no permite compartir pantalla aquí.');
+  }
+  try {
+    const scr = await navigator.mediaDevices.getDisplayMedia({ video: true });
+    const scrTrack = scr.getVideoTracks()[0];
+    call.screenStream = scr;
+    call.screenOn = true;
+    scrTrack.onended = () => stopScreenShare();
+
+    Object.values(call.peers).forEach(p => {
+      if (!p.pc) return;
+      const sender = p.pc.getSenders().find(s => s.track && s.track.kind === 'video');
+      if (sender) sender.replaceTrack(scrTrack);
+    });
+    updateDockButtons();
+    renderVideoGrid();
+    broadcastMyCallState();
+  } catch (e) {
+    toast('Compartir pantalla cancelado.');
+  }
+}
+
+function stopScreenShare() {
+  if (call.screenStream) {
+    call.screenStream.getTracks().forEach(t => t.stop());
+    call.screenStream = null;
+  }
+  call.screenOn = false;
+  const camTrack = call.localStream && call.localStream.getVideoTracks()[0];
+  if (camTrack) {
+    Object.values(call.peers).forEach(p => {
+      if (!p.pc) return;
+      const sender = p.pc.getSenders().find(s => s.track && s.track.kind === 'video');
+      if (sender) sender.replaceTrack(camTrack);
+    });
+  }
+  updateDockButtons();
+  renderVideoGrid();
+  broadcastMyCallState();
+}
+
+function toggleRaiseHand() {
+  call.handRaised = !call.handRaised;
+  updateDockButtons();
+  renderVideoGrid();
+  broadcastMyCallState();
+}
+
+function toggleCallPanel(panel) {
+  const side = document.getElementById('callSidePanel');
+  if (!panel || call.sidePanel === panel) {
+    call.sidePanel = null;
+    side.classList.remove('open');
+    return;
+  }
+  call.sidePanel = panel;
+  side.classList.add('open');
+  renderCallSidePanel();
+}
+
+function renderCallSidePanel() {
+  const title = document.getElementById('callSideTitle');
+  const body = document.getElementById('callSideBody');
+  const foot = document.getElementById('callSideFoot');
+  if (call.sidePanel === 'chat') {
+    title.textContent = 'Chat de Videollamada';
+    body.innerHTML = call.chat.map(m => `
+      <div class="chat-msg">
+        <div style="font-size:10.5px;font-weight:800;color:var(--primary);">${esc(m.name)} <span style="color:var(--dim);font-weight:500;">${esc(m.ts)}</span></div>
+        <div>${esc(m.text)}</div>
+      </div>
+    `).join('') || '<small style="color:var(--muted);">Envía un mensaje a los participantes de la sala.</small>';
+    foot.innerHTML = `
+      <input type="text" id="callChatInp" placeholder="Escribir mensaje..." onkeydown="if(event.key==='Enter')sendCallChat()" style="flex:1;padding:7px 9px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:12px;">
+      <button type="button" class="btn btn-primary btn-sm" onclick="sendCallChat()"><i class="fas fa-paper-plane"></i></button>
+    `;
+  } else if (call.sidePanel === 'parts') {
+    const auth = getAuthInfo();
+    const list = [{ name: auth.name + ' (Tú)', role: auth.role, micOn: call.micOn, handRaised: call.handRaised }, ...Object.values(call.peers)];
+    title.textContent = `Participantes (${list.length})`;
+    body.innerHTML = list.map(p => `
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:7px 9px;border-radius:7px;background:var(--surface);border:1px solid var(--border);">
+        <div><b>${esc(p.name)}</b><div style="font-size:10.5px;color:var(--muted);">${esc(p.role || 'Equipo')}</div></div>
+        <div>${p.handRaised ? '✋ ' : ''}<i class="fas ${p.micOn ? 'fa-microphone' : 'fa-microphone-slash'}" style="color:${p.micOn ? 'var(--success)' : 'var(--danger)'};"></i></div>
+      </div>
+    `).join('');
+    foot.innerHTML = `<button type="button" class="btn btn-sm" style="width:100%;justify-content:center;" onclick="copyRoomInvite()"><i class="fas fa-link"></i> Copiar invitación a sala</button>`;
+  } else if (call.sidePanel === 'minuta') {
+    title.textContent = 'Minuta & Acuerdos en Vivo';
+    if (!call.juntaId) {
+      body.innerHTML = '<small style="color:var(--muted);">Esta es una sala rápida sin registro de calendario. Agenda una junta en el Calendario para guardar minutas y acuerdos ligados a Mis Tareas.</small>';
+      foot.innerHTML = '';
+    } else {
+      const j = state.juntas.find(x => x.id === call.juntaId);
+      body.innerHTML = `
+        <div class="field" style="margin-bottom:8px;">
+          <label>Notas Rápidas</label>
+          <textarea id="liveMinNotas" rows="3">${esc(j ? (j.minuta_notas || '') : '')}</textarea>
+        </div>
+        <button type="button" class="btn btn-sm" style="margin-bottom:10px;align-self:flex-end;" onclick="saveMinutaNotes(${call.juntaId},'liveMinNotas',false)"><i class="fas fa-save"></i> Guardar Notas</button>
+        ${buildAcuerdosHtml(call.juntaId, 'live')}
+      `;
+      foot.innerHTML = `<button type="button" class="btn btn-sm" style="width:100%;justify-content:center;" onclick="exportMinutaPdf(${call.juntaId})"><i class="fas fa-file-pdf" style="color:var(--danger)"></i> Descargar Minuta PDF</button>`;
+    }
+  }
+}
+
+function sendCallChat() {
+  const inp = document.getElementById('callChatInp');
+  const txt = (inp && inp.value || '').trim();
+  if (!txt) return;
+  const auth = getAuthInfo();
+  const ts = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+  call.chat.push({ name: auth.name, text: txt, ts });
+  sendSignal({ type: 'chat', text: txt, ts });
+  inp.value = '';
+  renderCallSidePanel();
+}
+
+function copyRoomInvite() {
+  const url = `${window.location.origin}${window.location.pathname}?tab=sala&room=${encodeURIComponent(call.roomCode)}`;
+  navigator.clipboard?.writeText(`Únete a la sala "${call.title}" en KRAEM ERP\nCódigo: ${call.roomCode}\nLink: ${url}`);
+  toast(`Código ${call.roomCode} y link copiados`);
+}
+
+async function leaveCall() {
+  clearInterval(call.timerHandle);
+  if (call.localStream) { call.localStream.getTracks().forEach(t => t.stop()); call.localStream = null; }
+  if (call.screenStream) { call.screenStream.getTracks().forEach(t => t.stop()); call.screenStream = null; }
+  Object.keys(call.peers).forEach(removePeer);
+  if (call.channel) {
+    try { await jDb().removeChannel(call.channel); } catch (_) {}
+    call.channel = null;
+  }
+  call.active = false;
+  call.sidePanel = null;
+  document.getElementById('callSidePanel').classList.remove('open');
+  document.getElementById('callStudio').style.display = 'none';
+  document.getElementById('callLobby').style.display = 'block';
+  document.getElementById('tabLiveDot').style.display = 'none';
+  toast('Saliste de la videoconferencia');
+}
+
+window.addEventListener('beforeunload', () => {
+  if (call.active && call.channel) {
+    try { jDb().removeChannel(call.channel); } catch (_) {}
+  }
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  applyTheme();
+  const params = new URLSearchParams(window.location.search);
+  const qTab = params.get('tab');
+  const qRoom = params.get('room');
+  if (qTab && ['calendario', 'sala', 'minutas'].includes(qTab)) switchTab(qTab);
+
+  const onReady = async () => {
+    await cargarTodo();
+    if (qRoom) {
+      const cleanCode = qRoom.trim().toUpperCase();
+      const found = state.juntas.find(j => String(j.sala_codigo).toUpperCase() === cleanCode);
+      joinCallRoom(cleanCode, found ? found.id : null, found ? found.titulo : `Sala ${cleanCode}`);
+    }
+  };
+  if (window.KraemAuth && window.KraemAuth.ready) onReady();
+  else document.addEventListener('kraem:authready', onReady, { once: true });
+});
+</script>
+</body>
+</html>
