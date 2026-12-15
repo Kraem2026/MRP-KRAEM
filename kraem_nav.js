@@ -569,4 +569,15 @@
   KraemNav.autoBind();
   window.KraemNav = KraemNav;
 
+  // Inyectar motor global de recordatorios 15m y timbre de videollamadas en la ventana principal
+  if (window.self === window.top && !window.KraemJuntasNotify) {
+    var fn = (window.location.pathname || '').toLowerCase().split('/').pop();
+    if (fn && fn !== 'index.html') {
+      var sNotify = document.createElement('script');
+      sNotify.src = 'kraem_juntas_notify.js';
+      sNotify.async = true;
+      (document.head || document.documentElement).appendChild(sNotify);
+    }
+  }
+
 })(window);

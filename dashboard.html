@@ -4380,13 +4380,34 @@ async function cargarContadorJuntasHoy() {
   try {
     const c = window.getSupabaseClient ? window.getSupabaseClient() : (window.client || window.supabaseClient);
     if (!c) return;
-    const today = new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const { data, error } = await c
       .from('erp_juntas')
-      .select('id, fecha, estatus')
+      .select('id, fecha, hora_fin, estatus, updated_at, iniciada_at, created_at')
       .or(`fecha.eq.${today},estatus.eq.EN_CURSO`);
     if (error) return;
-    const active = (data || []).filter(j => !['FINALIZADA', 'CANCELADA'].includes(j.estatus));
+    const staleIds = [];
+    const active = [];
+    (data || []).forEach(j => {
+      if (['FINALIZADA', 'CANCELADA'].includes(j.estatus)) return;
+      if (j.estatus === 'EN_CURSO' && j.fecha && j.hora_fin) {
+        const endDt = new Date(`${j.fecha}T${String(j.hora_fin).slice(0, 5)}:00`);
+        const lastTouch = new Date(j.updated_at || j.iniciada_at || j.created_at || 0);
+        if (now > endDt && (now - lastTouch) > 3 * 60000) {
+          staleIds.push(j.id);
+          return;
+        }
+      }
+      active.push(j);
+    });
+    if (staleIds.length) {
+      c.from('erp_juntas').update({
+        estatus: 'FINALIZADA',
+        finalizada_at: now.toISOString(),
+        updated_at: now.toISOString()
+      }).in('id', staleIds).then(() => {});
+    }
     const count = active.length;
     const topJ = document.getElementById('topJuntasBadge');
     const sideJ = document.getElementById('sideJuntasBadge');

@@ -8,6 +8,7 @@
   <script src="config.js"></script>
   <script src="kraem_plantas.js"></script>
   <script src="kraem_nav.js"></script>
+  <script src="kraem_juntas_notify.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
   <style>
@@ -279,6 +280,8 @@
     <div class="top-actions">
       <button type="button" class="btn btn-primary" onclick="openJuntaModal()"><i class="fas fa-calendar-plus"></i> + Agendar Junta</button>
       <button type="button" class="btn btn-sky" onclick="startInstantMeeting()"><i class="fas fa-bolt"></i> Videollamada Rápida</button>
+      <button type="button" class="btn" onclick="openRingPickerModal()"><i class="fas fa-phone-volume" style="color:var(--success)"></i> Llamar a Alguien</button>
+      <button type="button" class="btn" id="btnEnableNotif" onclick="enableMeetingAlerts()"><i class="fas fa-bell" style="color:var(--warning)"></i> Activar Alertas</button>
       <a href="mis_tareas.html" class="btn"><i class="fas fa-tasks" style="color:var(--warning)"></i> Mis Tareas SLA</a>
       <button type="button" class="btn" onclick="toggleTheme()" title="Cambiar tema"><i class="fas fa-adjust"></i></button>
       <a href="dashboard.html" class="btn"><i class="fas fa-home"></i> Dashboard</a>
@@ -350,6 +353,7 @@
           </p>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
             <button type="button" class="btn btn-sky" onclick="startInstantMeeting()"><i class="fas fa-bolt"></i> Iniciar Sala Instantánea Ahora</button>
+            <button type="button" class="btn btn-success" onclick="openRingPickerModal()"><i class="fas fa-phone-volume"></i> Llamar a Alguien</button>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <input type="text" id="joinCodeInput" placeholder="Código de sala (ej. KRM-8421)" style="padding:8px 10px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:12.5px;flex:1;min-width:170px;">
@@ -374,6 +378,7 @@
         </div>
         <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
           <span class="chip c-neu" style="background:#1e293b;color:#e2e8f0;border-color:rgba(255,255,255,0.14);" id="callPartCount"><i class="fas fa-users"></i> 1</span>
+          <button type="button" class="btn btn-success btn-sm" onclick="ringMeetingParticipants()"><i class="fas fa-phone-volume"></i> Timbrar Participantes</button>
           <button type="button" class="btn btn-sm" style="background:#1e293b;color:#fff;border-color:rgba(255,255,255,0.18);" onclick="copyRoomInvite()"><i class="fas fa-link"></i> Copiar Link</button>
         </div>
       </div>
@@ -398,6 +403,7 @@
         <button type="button" class="dock-btn" id="dockChat" onclick="toggleCallPanel('chat')"><i class="fas fa-comments"></i> <span>Chat</span></button>
         <button type="button" class="dock-btn" id="dockParts" onclick="toggleCallPanel('parts')"><i class="fas fa-users"></i> <span>Participantes</span></button>
         <button type="button" class="dock-btn" id="dockMinuta" onclick="toggleCallPanel('minuta')"><i class="fas fa-clipboard-check"></i> <span>Minuta &amp; Acuerdos</span></button>
+        <button type="button" class="dock-btn" id="dockEndAll" style="display:none;background:#991b1b;border-color:#dc2626;" onclick="endMeetingForAll(call.juntaId)"><i class="fas fa-stop-circle"></i> <span>Finalizar Junta</span></button>
         <button type="button" class="dock-btn hangup" onclick="leaveCall()"><i class="fas fa-phone-slash"></i> <span>Colgar</span></button>
       </div>
     </div>
@@ -531,10 +537,35 @@
   </div>
 </div>
 
+<!-- MODAL: TIMBRAR / LLAMAR A PERSONAS DEL EQUIPO -->
+<div class="modal-back" id="ringPickerModal" onclick="if(event.target===this)closeModal('ringPickerModal')">
+  <div class="modal-box" style="max-width:560px;">
+    <div class="modal-head">
+      <h2><i class="fas fa-phone-volume" style="color:var(--success)"></i> Llamar / Timbrar en el Sistema</h2>
+      <button type="button" class="btn btn-sm" onclick="closeModal('ringPickerModal')"><i class="fas fa-times"></i></button>
+    </div>
+    <p style="margin:0 0 10px;font-size:12px;color:var(--muted);">Selecciona a una o varias personas conectadas al ERP para mandarles timbre de llamada entrante con botón <b>Contestar</b> directo a esta sala.</p>
+    <input type="text" id="ringSearchInp" placeholder="Buscar nombre o rol..." oninput="renderRingPicker()" style="width:100%;padding:7px 10px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:12px;margin-bottom:8px;">
+    <div class="part-picker" id="ringPickerList" style="max-height:240px;"></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;">
+      <small id="ringSelCount" style="color:var(--muted);font-weight:700;">0 seleccionado(s)</small>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn" onclick="closeModal('ringPickerModal')">Cancelar</button>
+        <button type="button" class="btn btn-success" onclick="sendRingFromModal()"><i class="fas fa-phone"></i> Timbrar Ahora</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"><i class="fas fa-check-circle" style="color:#4ade80"></i> <span id="toastTxt">Listo</span></div>
 
 <script>
 const jDb = () => (window.getSupabaseClient ? window.getSupabaseClient() : (window.client || window.supabaseClient));
+
+function localTodayIso(offsetDays) {
+  const d = new Date(Date.now() + (offsetDays || 0) * 86400000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 const state = {
   juntas: [],
@@ -544,8 +575,9 @@ const state = {
   schemaReady: true,
   calYear: new Date().getFullYear(),
   calMonth: new Date().getMonth(),
-  selectedDate: new Date().toISOString().slice(0, 10),
-  selectedParts: []
+  selectedDate: localTodayIso(),
+  selectedParts: [],
+  ringSelected: []
 };
 
 let activeMinutaJuntaId = null;
@@ -568,7 +600,8 @@ const call = {
   peers: {},       // peerId -> { pc, stream, name, role, micOn, camOn, handRaised }
   chat: [],
   startedAt: null,
-  timerHandle: null
+  timerHandle: null,
+  heartbeatHandle: null
 };
 
 const ICE_CFG = {
@@ -674,6 +707,7 @@ async function cargarTodo() {
     document.getElementById('schemaBanner').style.display = missing ? 'flex' : 'none';
     state.juntas = missing ? [] : (rJuntas.data || []);
     state.acuerdos = missing ? [] : (rAcuerdos.data || []);
+    if (!missing) await autoFinalizeExpiredMeetings(state.juntas);
 
     const areaSel = document.getElementById('jArea');
     if (areaSel) {
@@ -694,9 +728,97 @@ async function cargarTodo() {
   }
 }
 
+function canCloseMeeting(j) {
+  if (!j) return false;
+  const auth = getAuthInfo();
+  if (auth.userId && j.organizador_user_id === auth.userId) return true;
+  if (auth.email && j.organizador_email && j.organizador_email.toLowerCase() === auth.email.toLowerCase()) return true;
+  if (window.KraemAuth && typeof KraemAuth.isHighRank === 'function' && KraemAuth.isHighRank()) return true;
+  if (String(j.folio || '').startsWith('JNT-LIVE-')) return true;
+  return false;
+}
+
+async function autoFinalizeExpiredMeetings(list) {
+  const now = new Date();
+  const stale = (list || []).filter(j => {
+    if (j.estatus !== 'EN_CURSO') return false;
+    if (call.active && call.juntaId === j.id) return false; // La sala donde estoy conectado sigue activa
+    if (!j.fecha || !j.hora_fin) return false;
+    const endDt = new Date(`${j.fecha}T${String(j.hora_fin).slice(0, 5)}:00`);
+    const lastTouch = new Date(j.updated_at || j.iniciada_at || j.created_at || 0);
+    return now > endDt && (now - lastTouch) > 3 * 60000;
+  });
+  if (!stale.length) return;
+  const ids = stale.map(j => j.id);
+  try {
+    const nowIso = now.toISOString();
+    await jDb().from('erp_juntas').update({
+      estatus: 'FINALIZADA',
+      finalizada_at: nowIso,
+      updated_at: nowIso
+    }).in('id', ids);
+    stale.forEach(j => { j.estatus = 'FINALIZADA'; j.finalizada_at = nowIso; });
+  } catch (_) {}
+}
+
+async function endMeetingForAll(juntaId, skipConfirm) {
+  if (!juntaId) return;
+  const j = state.juntas.find(x => x.id === juntaId);
+  if (!skipConfirm && !confirm(`¿Cerrar y finalizar "${j ? j.titulo : 'esta junta'}" para todos los participantes?`)) return;
+  const nowIso = new Date().toISOString();
+  const { error } = await jDb().from('erp_juntas').update({
+    estatus: 'FINALIZADA',
+    finalizada_at: nowIso,
+    updated_at: nowIso
+  }).eq('id', juntaId);
+  if (error) return alert('Error cerrando junta: ' + error.message);
+
+  if (j && window.KraemJuntasNotify) {
+    KraemJuntasNotify.cancelRing(j.sala_codigo).catch(() => {});
+  }
+  if (call.active && call.juntaId === juntaId) {
+    sendSignal({ type: 'meeting-ended' });
+    await leaveCall(true);
+  }
+  toast('Junta finalizada correctamente');
+  await cargarTodo();
+}
+
+function syncNotifBtnState() {
+  const btn = document.getElementById('btnEnableNotif');
+  if (!btn) return;
+  if (!('Notification' in window)) {
+    btn.style.display = 'none';
+    return;
+  }
+  if (Notification.permission === 'granted') {
+    btn.innerHTML = '<i class="fas fa-bell" style="color:var(--success)"></i> Alertas Activas';
+    btn.style.borderColor = 'rgba(16,185,129,0.4)';
+  } else if (Notification.permission === 'denied') {
+    btn.innerHTML = '<i class="fas fa-bell-slash" style="color:var(--danger)"></i> Alertas Bloqueadas';
+  } else {
+    btn.innerHTML = '<i class="fas fa-bell" style="color:var(--warning)"></i> Activar Alertas';
+  }
+}
+
+async function enableMeetingAlerts() {
+  if (!window.KraemJuntasNotify) return;
+  const res = await KraemJuntasNotify.requestPermission();
+  syncNotifBtnState();
+  KraemJuntasNotify.playChime();
+  if (res === 'granted') {
+    toast('Alertas de 15 min y timbre de llamadas activados');
+    KraemJuntasNotify.checkUpcomingMeetings();
+  } else if (res === 'denied') {
+    alert('Las notificaciones están bloqueadas en este navegador. Habilítalas en el ícono de candado junto a la URL para recibir avisos del sistema.');
+  } else {
+    toast('Sonido activado en esta pestaña');
+  }
+}
+
 function renderKpis() {
-  const today = new Date().toISOString().slice(0, 10);
-  const plus7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  const today = localTodayIso();
+  const plus7 = localTodayIso(7);
   const hoy = state.juntas.filter(j => j.fecha === today && j.estatus !== 'CANCELADA').length;
   const live = state.juntas.filter(j => j.estatus === 'EN_CURSO').length;
   const prox = state.juntas.filter(j => j.fecha >= today && j.fecha <= plus7 && !['FINALIZADA', 'CANCELADA'].includes(j.estatus)).length;
@@ -738,7 +860,7 @@ function renderCalendar() {
   const first = new Date(state.calYear, state.calMonth, 1);
   const startDow = (first.getDay() + 6) % 7; // 0 = Lunes
   const gridStart = new Date(state.calYear, state.calMonth, 1 - startDow);
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = localTodayIso();
 
   const byDate = {};
   state.juntas.forEach(j => {
@@ -795,7 +917,8 @@ function renderDayAgenda() {
       </div>
       ${j.agenda ? `<div style="font-size:11px;color:var(--dim);white-space:pre-line;">${esc(j.agenda.slice(0, 140))}</div>` : ''}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
-        ${j.modalidad !== 'PRESENCIAL' ? `<button type="button" class="btn btn-sky btn-sm" onclick="joinMeetingRoom(${j.id})"><i class="fas fa-video"></i> Entrar Video</button>` : ''}
+        ${j.modalidad !== 'PRESENCIAL' && j.estatus !== 'FINALIZADA' ? `<button type="button" class="btn btn-sky btn-sm" onclick="joinMeetingRoom(${j.id})"><i class="fas fa-video"></i> Entrar Video</button>` : ''}
+        ${j.estatus === 'EN_CURSO' && canCloseMeeting(j) ? `<button type="button" class="btn btn-danger btn-sm" onclick="endMeetingForAll(${j.id})"><i class="fas fa-stop-circle"></i> Finalizar</button>` : ''}
         ${isExt ? `<a href="${esc(j.ubicacion_o_link)}" target="_blank" rel="noopener" class="btn btn-sm"><i class="fas fa-external-link-alt"></i> Link Externo</a>` : ''}
         <button type="button" class="btn btn-sm" onclick="openMinutaModal(${j.id})"><i class="fas fa-clipboard-list"></i> Minuta (${acCount})</button>
         <button type="button" class="btn btn-sm" onclick="openJuntaModal(${j.id})"><i class="fas fa-pen"></i></button>
@@ -805,7 +928,7 @@ function renderDayAgenda() {
 }
 
 function renderLobbyQuickList() {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localTodayIso();
   const avail = state.juntas.filter(j => !['FINALIZADA', 'CANCELADA'].includes(j.estatus) && (j.fecha >= today || j.estatus === 'EN_CURSO')).slice(0, 8);
   const wrap = document.getElementById('lobbyQuickList');
   if (!avail.length) {
@@ -818,7 +941,10 @@ function renderLobbyQuickList() {
         <div style="font-weight:800;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${j.estatus === 'EN_CURSO' ? '🔴 ' : ''}${esc(j.titulo)}</div>
         <div style="font-size:10.5px;color:var(--muted);" class="mono">${esc(j.fecha)} ${esc(String(j.hora_inicio || '').slice(0, 5))} · ${esc(j.sala_codigo)}</div>
       </div>
-      <button type="button" class="btn btn-sky btn-sm" onclick="joinMeetingRoom(${j.id})"><i class="fas fa-video"></i> Entrar</button>
+      <div style="display:flex;gap:5px;flex-shrink:0;">
+        <button type="button" class="btn btn-sky btn-sm" onclick="joinMeetingRoom(${j.id})"><i class="fas fa-video"></i> Entrar</button>
+        ${j.estatus === 'EN_CURSO' && canCloseMeeting(j) ? `<button type="button" class="btn btn-danger btn-sm" onclick="endMeetingForAll(${j.id})" title="Finalizar junta"><i class="fas fa-stop"></i></button>` : ''}
+      </div>
     </div>
   `).join('');
 }
@@ -943,7 +1069,8 @@ function renderMinutasTable() {
       <td><span class="chip ${stCls}">${esc(j.estatus)}</span></td>
       <td style="white-space:nowrap;">
         <button type="button" class="btn btn-primary btn-sm" onclick="openMinutaModal(${j.id})"><i class="fas fa-clipboard-list"></i> Minuta</button>
-        <button type="button" class="btn btn-sky btn-sm" onclick="joinMeetingRoom(${j.id})" title="Entrar a Videollamada"><i class="fas fa-video"></i></button>
+        ${j.estatus !== 'FINALIZADA' ? `<button type="button" class="btn btn-sky btn-sm" onclick="joinMeetingRoom(${j.id})" title="Entrar a Videollamada"><i class="fas fa-video"></i></button>` : ''}
+        ${j.estatus === 'EN_CURSO' && canCloseMeeting(j) ? `<button type="button" class="btn btn-danger btn-sm" onclick="endMeetingForAll(${j.id})" title="Finalizar Junta"><i class="fas fa-stop-circle"></i></button>` : ''}
         <button type="button" class="btn btn-sm" onclick="exportMinutaPdf(${j.id})" title="Exportar Minuta PDF"><i class="fas fa-file-pdf" style="color:var(--danger)"></i></button>
       </td>
     </tr>`;
@@ -1193,7 +1320,7 @@ async function startInstantMeeting() {
     try {
       const auth = getAuthInfo();
       const now = new Date();
-      const fecha = now.toISOString().slice(0, 10);
+      const fecha = localTodayIso();
       const hi = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
       const finD = new Date(now.getTime() + 45 * 60000);
       const hf = `${String(finD.getHours()).padStart(2, '0')}:${String(finD.getMinutes()).padStart(2, '0')}`;
@@ -1260,6 +1387,20 @@ async function joinCallRoom(roomCode, juntaId, title) {
   document.getElementById('tabLiveDot').style.display = 'inline-block';
   document.getElementById('callTitleLbl').textContent = call.title;
   document.getElementById('callCodeBadge').textContent = roomCode;
+
+  const jObj = call.juntaId ? state.juntas.find(x => x.id === call.juntaId) : null;
+  const endBtn = document.getElementById('dockEndAll');
+  if (endBtn) endBtn.style.display = (call.juntaId && (!jObj || canCloseMeeting(jObj))) ? 'inline-flex' : 'none';
+
+  clearInterval(call.heartbeatHandle);
+  if (call.juntaId && state.schemaReady) {
+    const touchHeart = () => {
+      if (!call.active || !call.juntaId) return;
+      jDb().from('erp_juntas').update({ updated_at: new Date().toISOString() }).eq('id', call.juntaId).then(() => {});
+    };
+    touchHeart();
+    call.heartbeatHandle = setInterval(touchHeart, 90000);
+  }
 
   if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
     try {
@@ -1336,6 +1477,12 @@ function connectRealtimeSignaling(roomCode) {
       call.chat.push({ name: payload.name, text: payload.text, ts: payload.ts });
       if (call.sidePanel === 'chat') renderCallSidePanel();
       else toast(`💬 ${payload.name}: ${payload.text.slice(0, 45)}`);
+      return;
+    }
+    if (payload.type === 'meeting-ended') {
+      toast(`La junta fue finalizada por ${payload.name || 'el organizador'}`);
+      await leaveCall(true);
+      await cargarTodo();
       return;
     }
     if (payload.type === 'state') {
@@ -1675,8 +1822,13 @@ function copyRoomInvite() {
   toast(`Código ${call.roomCode} y link copiados`);
 }
 
-async function leaveCall() {
+async function leaveCall(fromRemoteEnd) {
+  const closingJuntaId = call.juntaId;
+  const closingRoomCode = call.roomCode;
+  const remainingPeers = Object.keys(call.peers).length;
+
   clearInterval(call.timerHandle);
+  clearInterval(call.heartbeatHandle);
   if (call.localStream) { call.localStream.getTracks().forEach(t => t.stop()); call.localStream = null; }
   if (call.screenStream) { call.screenStream.getTracks().forEach(t => t.stop()); call.screenStream = null; }
   Object.keys(call.peers).forEach(removePeer);
@@ -1685,15 +1837,110 @@ async function leaveCall() {
     call.channel = null;
   }
   call.active = false;
+  call.juntaId = null;
+  call.roomCode = null;
   call.sidePanel = null;
   document.getElementById('callSidePanel').classList.remove('open');
   document.getElementById('callStudio').style.display = 'none';
   document.getElementById('callLobby').style.display = 'block';
   document.getElementById('tabLiveDot').style.display = 'none';
-  toast('Saliste de la videoconferencia');
+
+  if (!fromRemoteEnd && closingRoomCode && window.KraemJuntasNotify && remainingPeers === 0) {
+    KraemJuntasNotify.cancelRing(closingRoomCode).catch(() => {});
+  }
+
+  if (!fromRemoteEnd && closingJuntaId && state.schemaReady && remainingPeers === 0) {
+    const j = state.juntas.find(x => x.id === closingJuntaId);
+    if (j && j.estatus === 'EN_CURSO') {
+      const now = new Date();
+      const endDt = j.fecha && j.hora_fin ? new Date(`${j.fecha}T${String(j.hora_fin).slice(0, 5)}:00`) : null;
+      const isInstant = String(j.folio || '').startsWith('JNT-LIVE-');
+      const shouldAutoClose = isInstant || (endDt && now >= endDt);
+      if (shouldAutoClose || (canCloseMeeting(j) && confirm('Ya no quedan participantes en la sala. ¿Finalizar la junta ahora?'))) {
+        try {
+          await jDb().from('erp_juntas').update({
+            estatus: 'FINALIZADA',
+            finalizada_at: now.toISOString(),
+            updated_at: now.toISOString()
+          }).eq('id', closingJuntaId);
+          toast('Último participante salió · Junta finalizada');
+          await cargarTodo();
+          return;
+        } catch (_) {}
+      }
+    }
+  }
+  if (!fromRemoteEnd) toast('Saliste de la videoconferencia');
+}
+
+/* --- LLAMAR / TIMBRAR A COLEGAS EN EL SISTEMA --- */
+function openRingPickerModal() {
+  state.ringSelected = [];
+  if (document.getElementById('ringSearchInp')) document.getElementById('ringSearchInp').value = '';
+  renderRingPicker();
+  document.getElementById('ringPickerModal').style.display = 'flex';
+}
+
+function renderRingPicker() {
+  const q = (document.getElementById('ringSearchInp')?.value || '').trim().toLowerCase();
+  const selKeys = new Set(state.ringSelected.map(p => p.key));
+  const filtered = state.staff.filter(s => s.user_id || s.email).filter(s => !q || `${s.nombre} ${s.role} ${s.email || ''}`.toLowerCase().includes(q)).slice(0, 80);
+  document.getElementById('ringSelCount').textContent = `${state.ringSelected.length} seleccionado(s)`;
+  document.getElementById('ringPickerList').innerHTML = filtered.map(s => `
+    <button type="button" class="part-chip ${selKeys.has(s.key) ? 'sel' : ''}" onclick="toggleRingTarget('${esc(s.key)}')">
+      <i class="fas ${selKeys.has(s.key) ? 'fa-check-circle' : 'fa-user'}"></i>
+      <span>${esc(s.nombre)}</span>
+    </button>
+  `).join('') || '<small style="color:var(--muted);">Sin usuarios activos que coincidan.</small>';
+}
+
+function toggleRingTarget(key) {
+  const idx = state.ringSelected.findIndex(p => p.key === key);
+  if (idx >= 0) state.ringSelected.splice(idx, 1);
+  else {
+    const s = state.staff.find(x => x.key === key);
+    if (s) state.ringSelected.push(s);
+  }
+  renderRingPicker();
+}
+
+async function sendRingFromModal() {
+  if (!state.ringSelected.length) return alert('Selecciona al menos una persona para timbrar.');
+  const targets = state.ringSelected.map(s => ({ user_id: s.user_id, empleado_id: s.empleado_id, email: s.email, nombre: s.nombre }));
+  closeModal('ringPickerModal');
+  if (!call.active) {
+    await startInstantMeeting();
+  }
+  if (window.KraemJuntasNotify) {
+    await KraemJuntasNotify.ringUsers({
+      roomCode: call.roomCode,
+      title: call.title,
+      juntaId: call.juntaId,
+      targets
+    });
+    toast(`Timbrando a ${targets.length} persona(s)...`);
+  }
+}
+
+async function ringMeetingParticipants() {
+  if (!call.active) return;
+  const j = call.juntaId ? state.juntas.find(x => x.id === call.juntaId) : null;
+  const parts = j && Array.isArray(j.participantes) ? j.participantes : [];
+  if (parts.length && window.KraemJuntasNotify) {
+    await KraemJuntasNotify.ringUsers({
+      roomCode: call.roomCode,
+      title: call.title,
+      juntaId: call.juntaId,
+      targets: parts
+    });
+    toast(`Timbrando a ${parts.length} participante(s) de la junta...`);
+  } else {
+    openRingPickerModal();
+  }
 }
 
 window.addEventListener('beforeunload', () => {
+  clearInterval(call.heartbeatHandle);
   if (call.active && call.channel) {
     try { jDb().removeChannel(call.channel); } catch (_) {}
   }
@@ -1701,6 +1948,7 @@ window.addEventListener('beforeunload', () => {
 
 document.addEventListener('DOMContentLoaded', () => {
   applyTheme();
+  syncNotifBtnState();
   const params = new URLSearchParams(window.location.search);
   const qTab = params.get('tab');
   const qRoom = params.get('room');
@@ -1708,6 +1956,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const onReady = async () => {
     await cargarTodo();
+    setInterval(() => {
+      if (state.schemaReady && state.juntas.some(j => j.estatus === 'EN_CURSO')) {
+        autoFinalizeExpiredMeetings(state.juntas).then(() => {
+          renderKpis(); renderCalendar(); renderDayAgenda(); renderLobbyQuickList(); renderMinutasTable();
+        });
+      }
+    }, 60000);
     if (qRoom) {
       const cleanCode = qRoom.trim().toUpperCase();
       const found = state.juntas.find(j => String(j.sala_codigo).toUpperCase() === cleanCode);
