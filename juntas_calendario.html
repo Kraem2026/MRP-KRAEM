@@ -142,6 +142,45 @@
     }
     .ev-mode-btn.active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
 
+    /* Weekly Hourly View */
+    .view-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; background: var(--surface); }
+    .view-sw-btn {
+      border: none; background: transparent; color: var(--muted); font-size: 11px; font-weight: 800;
+      padding: 5px 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+    }
+    .view-sw-btn.active { background: var(--primary); color: #fff; }
+    .wk-wrap { border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: var(--surface); }
+    .wk-head { display: grid; grid-template-columns: 54px repeat(7, minmax(0, 1fr)); background: var(--card); border-bottom: 1px solid var(--border); }
+    .wk-hday {
+      padding: 7px 4px; text-align: center; font-size: 11px; font-weight: 800; cursor: pointer;
+      border-left: 1px solid var(--border); transition: background 0.12s;
+    }
+    .wk-hday:hover { background: var(--primary-soft); }
+    .wk-hday.today { color: var(--sky); }
+    .wk-hday.selected { background: var(--primary-soft); color: var(--primary); }
+    .wk-body { display: grid; grid-template-columns: 54px repeat(7, minmax(0, 1fr)); max-height: 560px; overflow-y: auto; position: relative; }
+    .wk-time-col { background: var(--card); }
+    .wk-hour-lbl {
+      height: 48px; padding: 3px 6px 0 0; text-align: right; font-size: 10px; font-weight: 700; color: var(--dim);
+      border-bottom: 1px solid var(--border);
+    }
+    .wk-day-col { position: relative; height: 768px; border-left: 1px solid var(--border); background: var(--surface); }
+    .wk-day-col.today-col { background: rgba(56, 189, 248, 0.04); }
+    .wk-slot { height: 48px; border-bottom: 1px dashed var(--border); cursor: crosshair; transition: background 0.1s; }
+    .wk-slot:hover { background: var(--primary-soft); }
+    .wk-ev {
+      position: absolute; border-radius: 6px; padding: 3px 5px; font-size: 10px; font-weight: 700;
+      overflow: hidden; cursor: pointer; z-index: 2; border-left: 3px solid var(--primary);
+      background: var(--card); color: var(--text); box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+      border-top: 1px solid var(--border); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);
+    }
+    .wk-ev.t-PERSONAL { border-left-color: var(--success); background: var(--success-soft); }
+    .wk-ev.t-TRABAJO_REVISION, .wk-ev.t-TRABAJO_PENDIENTE, .wk-ev.t-TRABAJO_SEGUIMIENTO, .wk-ev.t-TRABAJO_AUDITORIA { border-left-color: var(--warning); background: var(--warning-soft); }
+    .wk-ev.live { border-left-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
+    .wk-ev.ev-done { opacity: 0.6; text-decoration: line-through; }
+    .wk-now-line { position: absolute; left: 0; right: 0; height: 2px; background: #f43f5e; z-index: 4; pointer-events: none; }
+    .wk-now-line::before { content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: #f43f5e; }
+
     .agenda-item {
       border: 1px solid var(--border); border-radius: 9px; padding: 10px 11px;
       background: var(--surface); margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px;
@@ -328,11 +367,15 @@
       <div class="card">
         <div class="cal-head">
           <div style="display:flex;align-items:center;gap:8px;">
-            <button type="button" class="btn btn-sm" onclick="shiftMonth(-1)"><i class="fas fa-chevron-left"></i></button>
-            <b id="calMonthTitle" style="font-size:14px;min-width:160px;text-align:center;">-</b>
-            <button type="button" class="btn btn-sm" onclick="shiftMonth(1)"><i class="fas fa-chevron-right"></i></button>
+            <button type="button" class="btn btn-sm" onclick="shiftPeriod(-1)"><i class="fas fa-chevron-left"></i></button>
+            <b id="calMonthTitle" style="font-size:14px;min-width:165px;text-align:center;">-</b>
+            <button type="button" class="btn btn-sm" onclick="shiftPeriod(1)"><i class="fas fa-chevron-right"></i></button>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <div class="view-switch">
+              <button type="button" class="view-sw-btn active" id="btnViewMes" onclick="setCalView('MONTH')">Mes</button>
+              <button type="button" class="view-sw-btn" id="btnViewSem" onclick="setCalView('WEEK')">Semana</button>
+            </div>
             <button type="button" class="btn btn-sm" onclick="goToday()">Hoy</button>
             <button type="button" class="btn btn-primary btn-sm" onclick="openJuntaModal(null, state.selectedDate)"><i class="fas fa-plus"></i> Agendar este día</button>
           </div>
@@ -343,11 +386,14 @@
           <button type="button" class="cal-pill" data-filter="TRABAJO" onclick="setCalFilter('TRABAJO')">💼 Trabajo</button>
           <button type="button" class="cal-pill" data-filter="PERSONAL" onclick="setCalFilter('PERSONAL')">🔒 Personal</button>
         </div>
-        <div class="cal-grid">
-          <div class="cal-dow">Lun</div><div class="cal-dow">Mar</div><div class="cal-dow">Mié</div>
-          <div class="cal-dow">Jue</div><div class="cal-dow">Vie</div><div class="cal-dow">Sáb</div><div class="cal-dow">Dom</div>
+        <div id="calMonthWrap">
+          <div class="cal-grid">
+            <div class="cal-dow">Lun</div><div class="cal-dow">Mar</div><div class="cal-dow">Mié</div>
+            <div class="cal-dow">Jue</div><div class="cal-dow">Vie</div><div class="cal-dow">Sáb</div><div class="cal-dow">Dom</div>
+          </div>
+          <div class="cal-grid" id="calDaysGrid"></div>
         </div>
-        <div class="cal-grid" id="calDaysGrid"></div>
+        <div id="calWeekWrap" style="display:none;"></div>
       </div>
 
       <div class="card">
@@ -621,6 +667,7 @@ const state = {
   schemaReady: true,
   calYear: new Date().getFullYear(),
   calMonth: new Date().getMonth(),
+  calView: 'MONTH',
   selectedDate: localTodayIso(),
   calFilter: 'ALL',
   modalMode: 'JUNTA',
@@ -911,13 +958,19 @@ function syncNotifBtnState() {
 }
 
 async function enableMeetingAlerts() {
-  if (!window.KraemJuntasNotify) return;
-  const res = await KraemJuntasNotify.requestPermission();
+  const n = getTopNotify();
+  if (!n) return;
+  const res = await n.requestPermission();
   syncNotifBtnState();
-  KraemJuntasNotify.playChime();
+  n.playChime();
   if (res === 'granted') {
-    toast('Alertas de 15 min y timbre de llamadas activados');
-    KraemJuntasNotify.checkUpcomingMeetings();
+    const pRes = typeof n.testBackgroundPush === 'function' ? await n.testBackgroundPush() : null;
+    if (pRes && pRes.ok && pRes.sent > 0) {
+      toast('Alertas y notificaciones Push en segundo plano activadas y probadas');
+    } else {
+      toast('Alertas activadas (Push de navegador listo)');
+    }
+    n.checkUpcomingMeetings();
   } else if (res === 'denied') {
     alert('Las notificaciones están bloqueadas en este navegador. Habilítalas en el ícono de candado junto a la URL para recibir avisos del sistema.');
   } else {
@@ -963,8 +1016,35 @@ function renderKpis() {
   document.getElementById('kpiAcuerdos').textContent = pendAc;
 }
 
-/* --- CALENDARIO MENSUAL --- */
+/* --- CALENDARIO MENSUAL & SEMANAL POR HORAS --- */
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const MESES_CORTO = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+const DOW_CORTO = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+
+function setCalView(view) {
+  state.calView = view === 'WEEK' ? 'WEEK' : 'MONTH';
+  document.getElementById('btnViewMes')?.classList.toggle('active', state.calView === 'MONTH');
+  document.getElementById('btnViewSem')?.classList.toggle('active', state.calView === 'WEEK');
+  const mWrap = document.getElementById('calMonthWrap');
+  const wWrap = document.getElementById('calWeekWrap');
+  if (mWrap) mWrap.style.display = state.calView === 'MONTH' ? 'block' : 'none';
+  if (wWrap) wWrap.style.display = state.calView === 'WEEK' ? 'block' : 'none';
+  renderCalendar();
+}
+
+function shiftPeriod(delta) {
+  if (state.calView === 'WEEK') {
+    const base = new Date(`${state.selectedDate || localTodayIso()}T12:00:00`);
+    base.setDate(base.getDate() + delta * 7);
+    state.calYear = base.getFullYear();
+    state.calMonth = base.getMonth();
+    state.selectedDate = `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(base.getDate()).padStart(2, '0')}`;
+    renderCalendar();
+    renderDayAgenda();
+  } else {
+    shiftMonth(delta);
+  }
+}
 
 function shiftMonth(delta) {
   state.calMonth += delta;
@@ -986,7 +1066,140 @@ function selectCalDay(iso) {
   renderDayAgenda();
 }
 
+function getWeekDates(anchorIso) {
+  const base = new Date(`${anchorIso || localTodayIso()}T12:00:00`);
+  const dow = (base.getDay() + 6) % 7;
+  const mon = new Date(base);
+  mon.setDate(base.getDate() - dow);
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(mon);
+    d.setDate(mon.getDate() + i);
+    days.push({
+      iso: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
+      dowLabel: DOW_CORTO[i],
+      dayNum: d.getDate(),
+      monthShort: MESES_CORTO[d.getMonth()],
+      year: d.getFullYear()
+    });
+  }
+  return days;
+}
+
+function timeToMinutes(hhmm, fallback) {
+  const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return fallback;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function layoutDayOverlap(events, startHour, pxPerHr) {
+  const sorted = [...events].map(ev => {
+    const sMin = Math.max(startHour * 60, timeToMinutes(ev.hora_inicio, 9 * 60));
+    const rawEnd = timeToMinutes(ev.hora_fin, sMin + 30);
+    const eMin = Math.min(22 * 60, Math.max(sMin + 25, rawEnd));
+    return { ev, sMin, eMin };
+  }).sort((a, b) => a.sMin - b.sMin || a.eMin - b.eMin);
+
+  const colEnds = [];
+  sorted.forEach(item => {
+    let col = colEnds.findIndex(endMin => endMin <= item.sMin);
+    if (col === -1) {
+      col = colEnds.length;
+      colEnds.push(item.eMin);
+    } else {
+      colEnds[col] = item.eMin;
+    }
+    item.col = col;
+  });
+
+  return sorted.map(item => {
+    const concurrent = sorted.filter(o => o.sMin < item.eMin && o.eMin > item.sMin);
+    const maxCol = Math.max(...concurrent.map(o => o.col), 0);
+    const cols = maxCol + 1;
+    const top = ((item.sMin - startHour * 60) / 60) * pxPerHr;
+    const height = Math.max(22, ((item.eMin - item.sMin) / 60) * pxPerHr - 2);
+    const widthPct = 100 / cols;
+    const leftPct = item.col * widthPct;
+    return { ...item, top, height, widthPct, leftPct };
+  });
+}
+
+function renderWeekView() {
+  const wrap = document.getElementById('calWeekWrap');
+  if (!wrap) return;
+  const days = getWeekDates(state.selectedDate);
+  const first = days[0], last = days[6];
+  document.getElementById('calMonthTitle').textContent = `${first.dayNum} ${first.monthShort} – ${last.dayNum} ${last.monthShort} ${last.year}`;
+
+  const todayIso = localTodayIso();
+  const START_H = 6;
+  const END_H = 22;
+  const PX_PER_HR = 48;
+  const byDate = {};
+  state.juntas.forEach(j => {
+    if (!passesCalFilter(j)) return;
+    if (!byDate[j.fecha]) byDate[j.fecha] = [];
+    byDate[j.fecha].push(j);
+  });
+
+  const headHtml = '<div style="padding:7px 4px;text-align:center;font-size:10px;font-weight:800;color:var(--dim);">Hora</div>' +
+    days.map(d => {
+      const cnt = (byDate[d.iso] || []).length;
+      return `<div class="wk-hday ${d.iso === todayIso ? 'today' : ''} ${d.iso === state.selectedDate ? 'selected' : ''}" onclick="selectCalDay('${d.iso}')">
+        <div>${d.dowLabel} ${d.dayNum}</div>
+        ${cnt ? `<span class="chip c-info" style="padding:0 5px;font-size:9px;margin-top:2px;">${cnt}</span>` : ''}
+      </div>`;
+    }).join('');
+
+  let hoursColHtml = '';
+  for (let h = START_H; h < END_H; h++) {
+    hoursColHtml += `<div class="wk-hour-lbl mono">${String(h).padStart(2, '0')}:00</div>`;
+  }
+
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const showNowLine = nowMin >= START_H * 60 && nowMin <= END_H * 60;
+  const nowTop = ((nowMin - START_H * 60) / 60) * PX_PER_HR;
+
+  const colsHtml = days.map(d => {
+    let slots = '';
+    for (let h = START_H; h < END_H; h++) {
+      const sTime = `${String(h).padStart(2, '0')}:00`;
+      const eTime = `${String(h + 1).padStart(2, '0')}:00`;
+      slots += `<div class="wk-slot" title="Agendar ${d.iso} ${sTime}" onclick="openJuntaModal(null,'${d.iso}',null,'${sTime}','${eTime}')"></div>`;
+    }
+    const laid = layoutDayOverlap(byDate[d.iso] || [], START_H, PX_PER_HR);
+    const evsHtml = laid.map(item => {
+      const j = item.ev;
+      const isPers = isPersonalEvent(j);
+      const isWork = isWorkEvent(j);
+      const isMeet = isMeetingEvent(j);
+      const isDone = !isMeet && j.estatus === 'FINALIZADA';
+      const ico = j.estatus === 'EN_CURSO' && isMeet ? '🔴 ' : (isDone ? '✓ ' : (isPers ? '🔒 ' : (isWork ? '💼 ' : '')));
+      return `<div class="wk-ev t-${esc(j.tipo)} ${j.estatus === 'EN_CURSO' && isMeet ? 'live' : ''} ${isDone ? 'ev-done' : ''}"
+        style="top:${item.top.toFixed(1)}px;height:${item.height.toFixed(1)}px;left:calc(${item.leftPct.toFixed(2)}% + 2px);width:calc(${item.widthPct.toFixed(2)}% - 4px);"
+        title="${esc(String(j.hora_inicio || '').slice(0, 5) + '-' + String(j.hora_fin || '').slice(0, 5) + ' ' + j.titulo)}"
+        onclick="event.stopPropagation();selectCalDay('${d.iso}');openJuntaModal(${j.id})">
+        <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${ico}${esc(String(j.hora_inicio || '').slice(0, 5))} ${esc(j.titulo)}</div>
+      </div>`;
+    }).join('');
+    const nowLineHtml = (d.iso === todayIso && showNowLine) ? `<div class="wk-now-line" style="top:${nowTop.toFixed(1)}px;"></div>` : '';
+    return `<div class="wk-day-col ${d.iso === todayIso ? 'today-col' : ''}">${slots}${evsHtml}${nowLineHtml}</div>`;
+  }).join('');
+
+  wrap.innerHTML = `<div class="wk-wrap"><div class="wk-head">${headHtml}</div><div class="wk-body"><div class="wk-time-col">${hoursColHtml}</div>${colsHtml}</div></div>`;
+  const bodyEl = wrap.querySelector('.wk-body');
+  if (bodyEl && !wrap.dataset.scrolled) {
+    bodyEl.scrollTop = 2 * PX_PER_HR; // Empieza visible a las 08:00 AM
+    wrap.dataset.scrolled = '1';
+  }
+}
+
 function renderCalendar() {
+  if (state.calView === 'WEEK') {
+    renderWeekView();
+    return;
+  }
   document.getElementById('calMonthTitle').textContent = `${MESES[state.calMonth]} ${state.calYear}`;
   const first = new Date(state.calYear, state.calMonth, 1);
   const startDow = (first.getDay() + 6) % 7; // 0 = Lunes
@@ -1193,7 +1406,7 @@ function setEventModalMode(mode) {
   renderWorkVisibilityUI();
 }
 
-function openJuntaModal(juntaId, presetDate, presetMode) {
+function openJuntaModal(juntaId, presetDate, presetMode, presetStart, presetEnd) {
   const j = juntaId ? state.juntas.find(x => x.id === juntaId) : null;
   let mode = presetMode || 'JUNTA';
   if (j) {
@@ -1209,8 +1422,8 @@ function openJuntaModal(juntaId, presetDate, presetMode) {
   document.getElementById('jVisTrabajo').value = (j && isWorkEvent(j) && j.modalidad === 'RECORDATORIO_EQUIPO') ? 'RECORDATORIO_EQUIPO' : 'RECORDATORIO_PRIVADO';
   document.getElementById('jArea').value = j ? (j.area_nombre || 'PLANTA GENERAL') : 'PLANTA GENERAL';
   document.getElementById('jFecha').value = j ? j.fecha : (presetDate || state.selectedDate || localTodayIso());
-  document.getElementById('jHoraIni').value = j ? String(j.hora_inicio || '').slice(0, 5) : '09:00';
-  document.getElementById('jHoraFin').value = j ? String(j.hora_fin || '').slice(0, 5) : '09:30';
+  document.getElementById('jHoraIni').value = j ? String(j.hora_inicio || '').slice(0, 5) : (presetStart || '09:00');
+  document.getElementById('jHoraFin').value = j ? String(j.hora_fin || '').slice(0, 5) : (presetEnd || '09:30');
   document.getElementById('jModalidad').value = (j && isMeetingEvent(j)) ? j.modalidad : 'VIDEO_KRAEM';
   document.getElementById('jUbicacion').value = j ? (j.ubicacion_o_link || '') : '';
   document.getElementById('jAgenda').value = j ? (j.agenda || '') : '';

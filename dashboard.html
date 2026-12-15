@@ -2142,6 +2142,10 @@
           <span>Juntas</span>
           <span id="topJuntasBadge" style="display:none;background:#0ea5e9;color:#fff;font-size:0.62rem;font-weight:800;padding:1px 6px;border-radius:999px;">0</span>
         </a>
+        <button type="button" class="btn-top" id="btnTopPush" onclick="activarNotificacionesPush()" title="Notificaciones Push en segundo plano">
+          <i class="fas fa-bell" style="color:#f59e0b;"></i>
+          <span id="topPushTxt">Push</span>
+        </button>
         <button type="button" class="btn-top" id="btnInstallPwa" onclick="instalarPwaApp()" title="Instalar KRAEM ERP como App" style="display:none;">
           <i class="fas fa-download" style="color:#10b981;"></i>
           <span>Instalar App</span>
@@ -4753,8 +4757,64 @@ if (typeof window.toggleTheme === 'function') {
   };
 }
 
+function syncTopPushBtn() {
+  const btn = document.getElementById('btnTopPush');
+  const txt = document.getElementById('topPushTxt');
+  if (!btn || !txt) return;
+  if (!('Notification' in window)) {
+    btn.style.display = 'none';
+    return;
+  }
+  const ico = btn.querySelector('i');
+  if (Notification.permission === 'granted') {
+    txt.textContent = 'Push ON';
+    if (ico) { ico.className = 'fas fa-bell'; ico.style.color = '#10b981'; }
+    btn.style.borderColor = 'rgba(16, 185, 129, 0.35)';
+    btn.title = 'Push activo en segundo plano (clic para probar envío)';
+  } else if (Notification.permission === 'denied') {
+    txt.textContent = 'Bloqueado';
+    if (ico) { ico.className = 'fas fa-bell-slash'; ico.style.color = '#f43f5e'; }
+    btn.title = 'Notificaciones bloqueadas en el navegador';
+  } else {
+    txt.textContent = 'Activar Push';
+    if (ico) { ico.className = 'fas fa-bell'; ico.style.color = '#f59e0b'; }
+    btn.title = 'Activar notificaciones Push aunque la app esté cerrada';
+  }
+}
+
+async function activarNotificacionesPush() {
+  const n = window.KraemJuntasNotify;
+  if (!n) return alert('Servicio de notificaciones cargando, intenta en un segundo.');
+  const res = await n.requestPermission();
+  syncTopPushBtn();
+  if (res === 'denied') {
+    alert('Las notificaciones están bloqueadas en tu navegador. Habilítalas en el ícono de candado junto a la URL.');
+    return;
+  }
+  if (res !== 'granted') return;
+  n.playChime();
+  const testRes = await n.testBackgroundPush();
+  syncTopPushBtn();
+  if (testRes && testRes.ok && testRes.sent > 0) {
+    alert('🔔 Notificaciones Push activadas y probadas. Ya recibirás avisos de llamadas, tareas y juntas aunque cierres la app.');
+  } else if (testRes && testRes.fallbackOs) {
+    alert('Alertas de navegador activadas. Falta verificar la Edge Function kraem-web-push en Supabase para Push con app cerrada.');
+  } else {
+    alert('Permiso de notificaciones concedido y suscripción registrada.');
+  }
+}
+
+syncTopPushBtn();
+document.addEventListener('kraem:authready', syncTopPushBtn, { once: true });
+
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('message', (ev) => {
+    const msg = ev && ev.data;
+    if (msg && msg.type === 'KRAEM_OPEN_URL' && msg.url) {
+      openModuleInShell(msg.url);
+    }
+  });
 }
 </script>
 </body>

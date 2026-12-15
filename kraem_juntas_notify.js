@@ -147,16 +147,128 @@
     if (ringTimeout) { clearTimeout(ringTimeout); ringTimeout = null; }
   }
 
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  }
+
+  async function ensurePushSubscription() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+      return { ok: false, reason: 'unsupported' };
+    }
+    if (Notification.permission !== 'granted') {
+      return { ok: false, reason: 'not-granted' };
+    }
+    const db = getDb();
+    const auth = getAuth();
+    if (!db || !auth.userId) return { ok: false, reason: 'no-auth' };
+
+    try {
+      await navigator.serviceWorker.register('./sw.js');
+      const reg = await navigator.serviceWorker.ready;
+      if (!reg || !reg.pushManager) return { ok: false, reason: 'no-push-manager' };
+
+      let pubKey = localStorage.getItem('kraem_vapid_pub') || '';
+      if (!pubKey) {
+        const { data: fnData, error: fnErr } = await db.functions.invoke('kraem-web-push', {
+          body: { action: 'public-key' }
+        });
+        if (fnErr || !fnData || !fnData.publicKey) {
+          return { ok: false, fallbackOs: true, reason: (fnErr && fnErr.message) || 'edge-unavailable' };
+        }
+        pubKey = fnData.publicKey;
+        localStorage.setItem('kraem_vapid_pub', pubKey);
+      }
+
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(pubKey)
+        });
+      }
+      const subJson = sub.toJSON ? sub.toJSON() : JSON.parse(JSON.stringify(sub));
+      if (!subJson || !subJson.endpoint || !subJson.keys) {
+        return { ok: false, reason: 'invalid-subscription' };
+      }
+
+      const { error: upErr } = await db.from('erp_push_subscriptions').upsert({
+        user_id: auth.userId,
+        empleado_id: auth.empId,
+        email: auth.email || null,
+        endpoint: subJson.endpoint,
+        p256dh: subJson.keys.p256dh,
+        auth_key: subJson.keys.auth,
+        user_agent: (navigator.userAgent || '').slice(0, 220),
+        active: true,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'endpoint' });
+
+      if (upErr) {
+        return { ok: false, fallbackOs: true, reason: upErr.message };
+      }
+      return { ok: true, endpoint: subJson.endpoint };
+    } catch (err) {
+      return { ok: false, fallbackOs: true, reason: (err && err.message) || String(err) };
+    }
+  }
+
+  async function sendBackgroundPush(payload) {
+    if (window.self !== window.top && window.parent && window.parent.KraemJuntasNotify && window.parent.KraemJuntasNotify !== window.KraemJuntasNotify) {
+      return window.parent.KraemJuntasNotify.sendBackgroundPush(payload);
+    }
+    const db = getDb();
+    if (!db) return { ok: false, reason: 'no-db' };
+    try {
+      const { data, error } = await db.functions.invoke('kraem-web-push', {
+        body: { action: 'send', ...(payload || {}) }
+      });
+      if (error) return { ok: false, reason: error.message };
+      return data || { ok: true };
+    } catch (err) {
+      return { ok: false, reason: (err && err.message) || String(err) };
+    }
+  }
+
+  async function testBackgroundPush() {
+    const perm = await requestPermission();
+    if (perm !== 'granted') return { ok: false, reason: perm };
+    const subRes = await ensurePushSubscription();
+    if (!subRes.ok) return subRes;
+    const db = getDb();
+    if (!db) return { ok: false, reason: 'no-db' };
+    try {
+      const { data, error } = await db.functions.invoke('kraem-web-push', {
+        body: { action: 'test' }
+      });
+      if (error) return { ok: false, fallbackOs: true, reason: error.message };
+      return data || { ok: true };
+    } catch (err) {
+      return { ok: false, fallbackOs: true, reason: (err && err.message) || String(err) };
+    }
+  }
+
   async function requestPermission() {
     ensureAudio();
     if (!('Notification' in window)) return 'unsupported';
-    if (Notification.permission === 'granted') return 'granted';
-    if (Notification.permission === 'denied') return 'denied';
-    try {
-      return await Notification.requestPermission();
-    } catch (_) {
-      return Notification.permission;
+    let perm = Notification.permission;
+    if (perm !== 'granted' && perm !== 'denied') {
+      try {
+        perm = await Notification.requestPermission();
+      } catch (_) {
+        perm = Notification.permission;
+      }
     }
+    if (perm === 'granted') {
+      await ensurePushSubscription();
+    }
+    return perm;
   }
 
   function showOsNotification(title, body, url) {
@@ -421,6 +533,14 @@
         fromEmail: auth.email
       }
     });
+    sendBackgroundPush({
+      targets: finalTargets,
+      title: `📞 Llamada entrante: ${title || 'Sala KRAEM'}`,
+      body: `${auth.name || 'Equipo'} te está llamando · Toca para entrar`,
+      url: `./juntas_calendario.html?tab=sala&room=${encodeURIComponent(roomCode)}`,
+      tag: `kraem-call-${roomCode}`,
+      requireInteraction: true
+    }).catch(() => {});
     return true;
   }
 
@@ -547,6 +667,45 @@
     if (ch) {
       ch.send({ type: 'broadcast', event: 'task', payload }).catch(() => {});
     }
+    if (payload.type === 'task-assigned') {
+      sendBackgroundPush({
+        targets: [{
+          user_id: payload.asignado_user_id || null,
+          empleado_id: payload.asignado_empleado_id || null,
+          email: payload.asignado_email || null
+        }],
+        title: `📋 Nueva tarea asignada (${payload.folio || 'Nueva'})`,
+        body: `${auth.name || 'Equipo'} te asignó: ${payload.titulo || ''}`,
+        url: './mis_tareas.html',
+        tag: `kraem-task-${payload.folio || Date.now()}`
+      }).catch(() => {});
+    } else if (payload.type === 'task-submitted') {
+      sendBackgroundPush({
+        targets: [{
+          user_id: payload.asignado_por_user_id || null,
+          email: payload.asignado_por_email || null
+        }],
+        notifyValidators: true,
+        title: `✅ Tarea concluida por validar (${payload.folio || ''})`,
+        body: `${auth.name || payload.asignado_nombre || 'Responsable'} concluyó: ${payload.titulo || ''}`,
+        url: './mis_tareas.html?tab=planta',
+        tag: `kraem-val-${payload.folio || Date.now()}`,
+        requireInteraction: true
+      }).catch(() => {});
+    } else if (payload.type === 'task-validated') {
+      const ok = payload.estatus === 'COMPLETADA';
+      sendBackgroundPush({
+        targets: [{
+          user_id: payload.asignado_user_id || null,
+          empleado_id: payload.asignado_empleado_id || null,
+          email: payload.asignado_email || null
+        }],
+        title: ok ? `✔ Tarea aprobada (${payload.folio || ''})` : `↩ Tarea devuelta (${payload.folio || ''})`,
+        body: payload.titulo || '',
+        url: './mis_tareas.html',
+        tag: `kraem-res-${payload.folio || Date.now()}`
+      }).catch(() => {});
+    }
     refreshAllTaskCountersAndFrames(payload);
     if (window.self !== window.top && window.parent) {
       try { window.parent.postMessage({ type: 'KRAEM_TASKS_UPDATED', detail: payload }, '*'); } catch (_) {}
@@ -563,6 +722,9 @@
       ensureGlobalCallChannel(true);
       ensureGlobalTaskChannel(true);
       checkUpcomingMeetings();
+      if ('Notification' in window && Notification.permission === 'granted') {
+        ensurePushSubscription().catch(() => {});
+      }
       if (!pollerHandle) {
         pollerHandle = setInterval(checkUpcomingMeetings, 30000);
       }
@@ -582,6 +744,9 @@
 
   window.KraemJuntasNotify = {
     requestPermission,
+    ensurePushSubscription,
+    testBackgroundPush,
+    sendBackgroundPush,
     playChime,
     playRingtone,
     stopRingtone,
