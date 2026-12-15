@@ -63,10 +63,32 @@ DROP POLICY IF EXISTS "erp_juntas_select_auth" ON public.erp_juntas;
 DROP POLICY IF EXISTS "erp_juntas_insert_auth" ON public.erp_juntas;
 DROP POLICY IF EXISTS "erp_juntas_update_auth" ON public.erp_juntas;
 DROP POLICY IF EXISTS "erp_juntas_delete_auth" ON public.erp_juntas;
-CREATE POLICY "erp_juntas_select_auth" ON public.erp_juntas FOR SELECT TO authenticated USING ((select auth.uid()) IS NOT NULL);
+CREATE POLICY "erp_juntas_select_auth" ON public.erp_juntas FOR SELECT TO authenticated
+  USING (
+    (select auth.uid()) IS NOT NULL
+    AND (
+      (modalidad NOT IN ('PERSONAL_PRIVADO', 'RECORDATORIO_PRIVADO') AND tipo <> 'PERSONAL')
+      OR organizador_user_id = (select auth.uid())
+    )
+  );
 CREATE POLICY "erp_juntas_insert_auth" ON public.erp_juntas FOR INSERT TO authenticated WITH CHECK ((select auth.uid()) IS NOT NULL);
-CREATE POLICY "erp_juntas_update_auth" ON public.erp_juntas FOR UPDATE TO authenticated USING ((select auth.uid()) IS NOT NULL) WITH CHECK ((select auth.uid()) IS NOT NULL);
-CREATE POLICY "erp_juntas_delete_auth" ON public.erp_juntas FOR DELETE TO authenticated USING ((select auth.uid()) IS NOT NULL);
+CREATE POLICY "erp_juntas_update_auth" ON public.erp_juntas FOR UPDATE TO authenticated
+  USING (
+    (select auth.uid()) IS NOT NULL
+    AND (
+      (modalidad NOT IN ('PERSONAL_PRIVADO', 'RECORDATORIO_PRIVADO') AND tipo <> 'PERSONAL')
+      OR organizador_user_id = (select auth.uid())
+    )
+  )
+  WITH CHECK ((select auth.uid()) IS NOT NULL);
+CREATE POLICY "erp_juntas_delete_auth" ON public.erp_juntas FOR DELETE TO authenticated
+  USING (
+    (select auth.uid()) IS NOT NULL
+    AND (
+      (modalidad NOT IN ('PERSONAL_PRIVADO', 'RECORDATORIO_PRIVADO') AND tipo <> 'PERSONAL')
+      OR organizador_user_id = (select auth.uid())
+    )
+  );
 
 DROP POLICY IF EXISTS "erp_acuerdos_select_auth" ON public.erp_juntas_acuerdos;
 DROP POLICY IF EXISTS "erp_acuerdos_insert_auth" ON public.erp_juntas_acuerdos;

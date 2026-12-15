@@ -11,8 +11,68 @@
   let globalCallChannel = null;
   let globalTaskChannel = null;
   let activeRingRoom = null;
+  const activeRooms = new Set();
   let pollerHandle = null;
   let taskPollerHandle = null;
+
+  function normRoom(roomCode) {
+    return String(roomCode || '').trim().toUpperCase();
+  }
+
+  function registerActiveRoom(roomCode) {
+    const code = normRoom(roomCode);
+    if (!code) return;
+    activeRooms.add(code);
+    if (window.self !== window.top && window.parent && window.parent.KraemJuntasNotify && window.parent.KraemJuntasNotify !== window.KraemJuntasNotify) {
+      try { window.parent.KraemJuntasNotify.registerActiveRoom(code); } catch (_) {}
+    }
+  }
+
+  function unregisterActiveRoom(roomCode) {
+    const code = normRoom(roomCode);
+    if (!code) return;
+    activeRooms.delete(code);
+    if (window.self !== window.top && window.parent && window.parent.KraemJuntasNotify && window.parent.KraemJuntasNotify !== window.KraemJuntasNotify) {
+      try { window.parent.KraemJuntasNotify.unregisterActiveRoom(code); } catch (_) {}
+    }
+  }
+
+  function isAlreadyInRoom(roomCode) {
+    const code = normRoom(roomCode);
+    if (!code) return false;
+    if (activeRooms.has(code)) return true;
+    if (window.location.search && window.location.search.toUpperCase().includes(code)) return true;
+    const frames = document.querySelectorAll('#appWorkspaceFrame, .sap-tab-frame');
+    for (const fr of frames) {
+      if (fr && fr.src && fr.src.toUpperCase().includes(code)) return true;
+      try {
+        if (fr && fr.contentWindow && normRoom(fr.contentWindow.__kraemActiveRoom) === code) return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  function isPersonalEvent(j) {
+    return Boolean(j && (j.tipo === 'PERSONAL' || j.modalidad === 'PERSONAL_PRIVADO'));
+  }
+
+  function isWorkEvent(j) {
+    return Boolean(j && (
+      ['TRABAJO_REVISION', 'TRABAJO_PENDIENTE', 'TRABAJO_SEGUIMIENTO', 'TRABAJO_AUDITORIA'].includes(j.tipo) ||
+      ['RECORDATORIO_PRIVADO', 'RECORDATORIO_EQUIPO'].includes(j.modalidad)
+    ));
+  }
+
+  function isPrivateEvent(j) {
+    return Boolean(j && (isPersonalEvent(j) || j.modalidad === 'RECORDATORIO_PRIVADO'));
+  }
+
+  function isOwner(j, auth) {
+    if (!j || !auth) return false;
+    if (auth.userId && j.organizador_user_id && j.organizador_user_id === auth.userId) return true;
+    if (auth.email && j.organizador_email && j.organizador_email.toLowerCase() === auth.email) return true;
+    return false;
+  }
 
   function getDb() {
     return window.getSupabaseClient ? window.getSupabaseClient() : (window.client || window.supabaseClient || null);
@@ -159,18 +219,29 @@
     dismissReminderBanner();
     const host = ensureToastContainer();
     const el = document.createElement('div');
+    const isPers = isPersonalEvent(junta);
+    const isWork = isWorkEvent(junta);
+    const isCalOnly = isPers || isWork || junta.modalidad === 'PRESENCIAL';
+    const accent = isPers ? '#10b981' : (isWork ? '#f59e0b' : '#3b82f6');
+    const url = isCalOnly
+      ? 'juntas_calendario.html'
+      : `juntas_calendario.html?tab=sala&room=${encodeURIComponent(junta.sala_codigo)}`;
+    const hora = escHtml(String(junta.hora_inicio || '').slice(0, 5));
+    const subLine = isPers
+      ? `${hora} · 🔒 Evento Personal`
+      : (isWork ? `${hora} · 💼 Recordatorio de Trabajo` : (junta.modalidad === 'PRESENCIAL' ? `${hora} · 📍 Presencial` : `${hora} · Sala ${escHtml(junta.sala_codigo)}`));
+    const btnText = isCalOnly ? '📅 Abrir Calendario' : '🎥 Unirme a Sala';
     el.id = 'kraemRemToast';
-    el.style.cssText = 'pointer-events:auto;background:#0f172a;color:#f8fafc;border:1px solid rgba(59,130,246,0.5);border-left:5px solid #3b82f6;border-radius:12px;padding:12px 14px;box-shadow:0 12px 30px rgba(0,0,0,0.4);font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;';
-    const url = `juntas_calendario.html?tab=sala&room=${encodeURIComponent(junta.sala_codigo)}`;
+    el.style.cssText = `pointer-events:auto;background:#0f172a;color:#f8fafc;border:1px solid ${accent};border-left:5px solid ${accent};border-radius:12px;padding:12px 14px;box-shadow:0 12px 30px rgba(0,0,0,0.4);font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;`;
     el.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-        <div style="font-size:12px;font-weight:800;color:#60a5fa;"><i class="fas fa-bell"></i> ${escHtml(minsLabel)}</div>
+        <div style="font-size:12px;font-weight:800;color:${accent};"><i class="fas fa-bell"></i> ${escHtml(minsLabel)}</div>
         <button type="button" id="krRemClose" style="border:none;background:transparent;color:#94a3b8;cursor:pointer;font-size:13px;">✕</button>
       </div>
       <div style="font-size:13px;font-weight:800;margin:4px 0 2px;">${escHtml(junta.titulo)}</div>
-      <div style="font-size:11px;color:#94a3b8;margin-bottom:9px;">${escHtml(String(junta.hora_inicio || '').slice(0, 5))} · Sala ${escHtml(junta.sala_codigo)}</div>
+      <div style="font-size:11px;color:#94a3b8;margin-bottom:9px;">${subLine}</div>
       <div style="display:flex;gap:7px;">
-        <button type="button" id="krRemJoin" style="flex:1;border:none;background:#0ea5e9;color:#fff;border-radius:7px;padding:7px 10px;font-size:12px;font-weight:800;cursor:pointer;">🎥 Unirme a Sala</button>
+        <button type="button" id="krRemJoin" style="flex:1;border:none;background:${isCalOnly ? accent : '#0ea5e9'};color:#fff;border-radius:7px;padding:7px 10px;font-size:12px;font-weight:800;cursor:pointer;">${btnText}</button>
         <button type="button" id="krRemLater" style="border:1px solid rgba(255,255,255,0.18);background:transparent;color:#cbd5e1;border-radius:7px;padding:7px 10px;font-size:11.5px;font-weight:700;cursor:pointer;">Luego</button>
       </div>
     `;
@@ -206,8 +277,8 @@
   }
 
   function isUserInvited(junta, auth) {
-    if (auth.userId && junta.organizador_user_id === auth.userId) return true;
-    if (auth.email && junta.organizador_email && junta.organizador_email.toLowerCase() === auth.email) return true;
+    if (isPrivateEvent(junta)) return isOwner(junta, auth);
+    if (isOwner(junta, auth)) return true;
     const parts = Array.isArray(junta.participantes) ? junta.participantes : [];
     if (!parts.length) return true; // Juntas abiertas de planta si no listaron específicos
     return parts.some(p => {
@@ -229,32 +300,51 @@
     try {
       const { data, error } = await db
         .from('erp_juntas')
-        .select('id, titulo, fecha, hora_inicio, hora_fin, sala_codigo, organizador_user_id, organizador_email, participantes, estatus')
+        .select('id, folio, titulo, tipo, modalidad, fecha, hora_inicio, hora_fin, sala_codigo, organizador_user_id, organizador_email, participantes, estatus')
         .eq('fecha', today)
         .in('estatus', ['PROGRAMADA', 'EN_CURSO']);
       if (error || !Array.isArray(data)) return;
 
       data.forEach(j => {
+        if (String(j.folio || '').startsWith('JNT-LIVE-')) return;
         if (!isUserInvited(j, auth)) return;
+        if (isAlreadyInRoom(j.sala_codigo)) return;
+        if (j.estatus === 'EN_CURSO' && isOwner(j, auth)) return;
+
         const startDt = new Date(`${j.fecha}T${String(j.hora_inicio || '00:00').slice(0, 5)}:00`);
         const minsLeft = (startDt - now) / 60000;
-        const url = `juntas_calendario.html?tab=sala&room=${encodeURIComponent(j.sala_codigo)}`;
+        const isPers = isPersonalEvent(j);
+        const isWork = isWorkEvent(j);
+        const isCalOnly = isPers || isWork || j.modalidad === 'PRESENCIAL';
+        const url = isCalOnly
+          ? 'juntas_calendario.html'
+          : `juntas_calendario.html?tab=sala&room=${encodeURIComponent(j.sala_codigo)}`;
+        const horaStr = String(j.hora_inicio || '').slice(0, 5);
 
         if (minsLeft <= 15 && minsLeft > 2) {
           const k15 = `kraem_rem_15m_${j.id}_${j.fecha}`;
           if (!localStorage.getItem(k15)) {
             localStorage.setItem(k15, '1');
             playChime();
-            showOsNotification(`⏰ Junta en ${Math.max(1, Math.round(minsLeft))} min: ${j.titulo}`, `Inicia ${String(j.hora_inicio || '').slice(0, 5)} · Sala ${j.sala_codigo}`, url);
-            showReminderBanner(j, `Recordatorio: inicia en ${Math.max(1, Math.round(minsLeft))} min`);
+            const minsR = Math.max(1, Math.round(minsLeft));
+            const osTitle = isPers
+              ? `🔒 En ${minsR} min: ${j.titulo}`
+              : (isWork ? `💼 En ${minsR} min: ${j.titulo}` : `⏰ Junta en ${minsR} min: ${j.titulo}`);
+            const osBody = isCalOnly ? `Hora: ${horaStr}` : `Inicia ${horaStr} · Sala ${j.sala_codigo}`;
+            showOsNotification(osTitle, osBody, url);
+            showReminderBanner(j, `Recordatorio: inicia en ${minsR} min`);
           }
         } else if (minsLeft <= 2 && minsLeft >= -3) {
           const kNow = `kraem_rem_now_${j.id}_${j.fecha}`;
           if (!localStorage.getItem(kNow)) {
             localStorage.setItem(kNow, '1');
             playChime();
-            showOsNotification(`🎥 Tu junta inicia ahora: ${j.titulo}`, `Sala ${j.sala_codigo} lista para entrar`, url);
-            showReminderBanner(j, '¡Tu junta inicia ahora!');
+            const osTitle = isPers
+              ? `🔒 Evento personal ahora: ${j.titulo}`
+              : (isWork ? `💼 Pendiente de trabajo ahora: ${j.titulo}` : `🎥 Tu junta inicia ahora: ${j.titulo}`);
+            const osBody = isCalOnly ? `Programado para las ${horaStr}` : `Sala ${j.sala_codigo} lista para entrar`;
+            showOsNotification(osTitle, osBody, url);
+            showReminderBanner(j, isPers ? '¡Recordatorio personal ahora!' : (isWork ? '¡Recordatorio de trabajo ahora!' : '¡Tu junta inicia ahora!'));
           }
         }
       });
@@ -264,15 +354,10 @@
   function isRingTargetForMe(payload, auth) {
     if (!payload) return false;
     if (auth.userId && payload.fromUserId && payload.fromUserId === auth.userId) return false;
+    if (auth.empId && payload.fromEmpId && String(payload.fromEmpId) === String(auth.empId)) return false;
     if (auth.email && payload.fromEmail && payload.fromEmail.toLowerCase() === auth.email) return false;
     // Evitar timbrar si ya está en esa misma sala
-    if (window.location.search && window.location.search.toUpperCase().includes(String(payload.roomCode || '').toUpperCase())) {
-      return false;
-    }
-    const frames = document.querySelectorAll('#appWorkspaceFrame, .sap-tab-frame');
-    for (const fr of frames) {
-      if (fr && fr.src && fr.src.toUpperCase().includes(String(payload.roomCode || '').toUpperCase())) return false;
-    }
+    if (isAlreadyInRoom(payload.roomCode)) return false;
     if (!payload.targets || payload.targets === 'ALL') return true;
     const arr = Array.isArray(payload.targets) ? payload.targets : [];
     return arr.some(t => {
@@ -310,7 +395,15 @@
   }
 
   async function ringUsers({ roomCode, title, juntaId, targets }) {
+    if (window.self !== window.top && window.parent && window.parent.KraemJuntasNotify && window.parent.KraemJuntasNotify !== window.KraemJuntasNotify) {
+      return window.parent.KraemJuntasNotify.ringUsers({ roomCode, title, juntaId, targets });
+    }
     const auth = getAuth();
+    let finalTargets = targets || 'ALL';
+    if (Array.isArray(finalTargets)) {
+      finalTargets = finalTargets.filter(t => !matchesPerson(t.user_id, t.empleado_id, t.email, auth));
+      if (!finalTargets.length) return false;
+    }
     const ch = ensureGlobalCallChannel(window.self === window.top);
     if (!ch) return false;
     await ch.send({
@@ -321,9 +414,10 @@
         roomCode,
         title: title || `Sala ${roomCode}`,
         juntaId: juntaId || null,
-        targets: targets || 'ALL',
+        targets: finalTargets,
         fromName: auth.name,
         fromUserId: auth.userId,
+        fromEmpId: auth.empId,
         fromEmail: auth.email
       }
     });
@@ -331,6 +425,9 @@
   }
 
   async function cancelRing(roomCode) {
+    if (window.self !== window.top && window.parent && window.parent.KraemJuntasNotify && window.parent.KraemJuntasNotify !== window.KraemJuntasNotify) {
+      return window.parent.KraemJuntasNotify.cancelRing(roomCode);
+    }
     const ch = ensureGlobalCallChannel(window.self === window.top);
     if (!ch) return;
     await ch.send({
@@ -490,6 +587,8 @@
     stopRingtone,
     ringUsers,
     cancelRing,
+    registerActiveRoom,
+    unregisterActiveRoom,
     emitTaskEvent,
     checkUpcomingMeetings
   };

@@ -4079,6 +4079,41 @@ function openModuleInShell(url, title, group, opts) {
   }
 
   const options = opts || {};
+  if (!options.forceNew && cleanUrl === 'juntas_calendario.html') {
+    const qRoom = new URLSearchParams(url.includes('?') ? url.split('?')[1] : '').get('room');
+    if (qRoom) {
+      const roomUp = qRoom.trim().toUpperCase();
+      const sameRoomTab = sapTabs.find(t => {
+        if (t.file !== 'juntas_calendario.html') return false;
+        try {
+          return String(t.frameEl?.contentWindow?.__kraemActiveRoom || '').toUpperCase() === roomUp;
+        } catch (_) { return false; }
+      });
+      if (sameRoomTab) {
+        activateSapTab(sameRoomTab.id);
+        return;
+      }
+      const idleCalTab = sapTabs.find(t => {
+        if (t.file !== 'juntas_calendario.html') return false;
+        try {
+          return !t.frameEl?.contentWindow?.__kraemActiveRoom;
+        } catch (_) { return false; }
+      });
+      if (idleCalTab) {
+        activateSapTab(idleCalTab.id);
+        try {
+          if (idleCalTab.frameEl && idleCalTab.frameEl.contentWindow) {
+            idleCalTab.frameEl.contentWindow.postMessage({ type: 'KRAEM_JOIN_ROOM', roomCode: roomUp }, '*');
+          } else if (idleCalTab.frameEl) {
+            idleCalTab.frameEl.src = url;
+          }
+        } catch (_) {
+          if (idleCalTab.frameEl) idleCalTab.frameEl.src = url;
+        }
+        return;
+      }
+    }
+  }
   const existing = !options.forceNew ? sapTabs.find(t => t.url === url) : null;
   if (existing) {
     activateSapTab(existing.id);
@@ -4621,18 +4656,24 @@ async function cargarContadorJuntasHoy() {
   try {
     const c = window.getSupabaseClient ? window.getSupabaseClient() : (window.client || window.supabaseClient);
     if (!c) return;
+    const auth = window.KraemAuth || {};
+    const uid = auth.user?.id || null;
+    const email = (auth.user?.email || auth.profile?.email || '').toLowerCase();
     const now = new Date();
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const { data, error } = await c
       .from('erp_juntas')
-      .select('id, fecha, hora_fin, estatus, updated_at, iniciada_at, created_at')
+      .select('id, folio, tipo, modalidad, organizador_user_id, organizador_email, fecha, hora_fin, estatus, updated_at, iniciada_at, created_at')
       .or(`fecha.eq.${today},estatus.eq.EN_CURSO`);
     if (error) return;
     const staleIds = [];
     const active = [];
     (data || []).forEach(j => {
       if (['FINALIZADA', 'CANCELADA'].includes(j.estatus)) return;
-      if (j.estatus === 'EN_CURSO' && j.fecha && j.hora_fin) {
+      const isPriv = j.tipo === 'PERSONAL' || j.modalidad === 'PERSONAL_PRIVADO' || j.modalidad === 'RECORDATORIO_PRIVADO';
+      const isMine = (uid && j.organizador_user_id === uid) || (email && j.organizador_email && j.organizador_email.toLowerCase() === email);
+      if (isPriv && !isMine) return;
+      if (!isPriv && j.estatus === 'EN_CURSO' && j.fecha && j.hora_fin) {
         const endDt = new Date(`${j.fecha}T${String(j.hora_fin).slice(0, 5)}:00`);
         const lastTouch = new Date(j.updated_at || j.iniciada_at || j.created_at || 0);
         if (now > endDt && (now - lastTouch) > 3 * 60000) {

@@ -124,7 +124,23 @@
     .cal-ev.t-MANTENIMIENTO { border-left-color: var(--violet); }
     .cal-ev.t-PLANEACION_MRP { border-left-color: var(--success); }
     .cal-ev.t-GERENCIAL { border-left-color: var(--danger); }
+    .cal-ev.t-PERSONAL { border-left-color: var(--success); background: var(--success-soft); }
+    .cal-ev.t-TRABAJO_REVISION, .cal-ev.t-TRABAJO_PENDIENTE, .cal-ev.t-TRABAJO_SEGUIMIENTO, .cal-ev.t-TRABAJO_AUDITORIA { border-left-color: var(--warning); background: var(--warning-soft); }
+    .cal-ev.ev-done { opacity: 0.6; text-decoration: line-through; }
     .cal-ev.live { background: var(--danger-soft); color: var(--danger); border-left-color: var(--danger); }
+
+    .cal-filter-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+    .cal-pill {
+      padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
+      color: var(--muted); font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .cal-pill.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .ev-mode-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+    .ev-mode-btn {
+      padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface);
+      color: var(--muted); font-size: 11.5px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .ev-mode-btn.active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
 
     .agenda-item {
       border: 1px solid var(--border); border-radius: 9px; padding: 10px 11px;
@@ -273,12 +289,12 @@
     <div class="brand">
       <div class="brand-ico"><i class="fas fa-video"></i></div>
       <div>
-        <h1>Calendario de Juntas, Minutas &amp; Salas de Video KRAEM</h1>
-        <p>Agenda de planta, acuerdos directos a Mis Tareas y videoconferencias integradas estilo Teams</p>
+        <h1>Mi Calendario, Juntas &amp; Salas de Video KRAEM</h1>
+        <p>Agenda personal y de trabajo, juntas de planta, minutas a Mis Tareas y videoconferencias integradas</p>
       </div>
     </div>
     <div class="top-actions">
-      <button type="button" class="btn btn-primary" onclick="openJuntaModal()"><i class="fas fa-calendar-plus"></i> + Agendar Junta</button>
+      <button type="button" class="btn btn-primary" onclick="openJuntaModal()"><i class="fas fa-calendar-plus"></i> + Nuevo Evento / Junta</button>
       <button type="button" class="btn btn-sky" onclick="startInstantMeeting()"><i class="fas fa-bolt"></i> Videollamada Rápida</button>
       <button type="button" class="btn" onclick="openRingPickerModal()"><i class="fas fa-phone-volume" style="color:var(--success)"></i> Llamar a Alguien</button>
       <button type="button" class="btn" id="btnEnableNotif" onclick="enableMeetingAlerts()"><i class="fas fa-bell" style="color:var(--warning)"></i> Activar Alertas</button>
@@ -294,9 +310,9 @@
   </div>
 
   <section class="kpis">
-    <div class="kpi"><div class="kpi-lbl">Juntas Hoy</div><div class="kpi-val mono" id="kpiHoy">0</div><div class="kpi-sub">Programadas para hoy</div></div>
+    <div class="kpi"><div class="kpi-lbl">Agenda Hoy</div><div class="kpi-val mono" id="kpiHoy">0</div><div class="kpi-sub" id="kpiHoySub">Eventos y juntas para hoy</div></div>
     <div class="kpi"><div class="kpi-lbl">En Curso Ahora</div><div class="kpi-val mono" id="kpiLive">0</div><div class="kpi-sub">Salas activas en vivo</div></div>
-    <div class="kpi"><div class="kpi-lbl">Próximas 7 Días</div><div class="kpi-val mono" id="kpiProx">0</div><div class="kpi-sub">Agenda semanal</div></div>
+    <div class="kpi"><div class="kpi-lbl">Próximos 7 Días</div><div class="kpi-val mono" id="kpiProx">0</div><div class="kpi-sub">Agenda semanal</div></div>
     <div class="kpi"><div class="kpi-lbl">Acuerdos Pendientes</div><div class="kpi-val mono" id="kpiAcuerdos">0</div><div class="kpi-sub">Compromisos de minuta</div></div>
   </section>
 
@@ -320,6 +336,12 @@
             <button type="button" class="btn btn-sm" onclick="goToday()">Hoy</button>
             <button type="button" class="btn btn-primary btn-sm" onclick="openJuntaModal(null, state.selectedDate)"><i class="fas fa-plus"></i> Agendar este día</button>
           </div>
+        </div>
+        <div class="cal-filter-bar" id="calFilterBar">
+          <button type="button" class="cal-pill active" data-filter="ALL" onclick="setCalFilter('ALL')">Todos</button>
+          <button type="button" class="cal-pill" data-filter="JUNTAS" onclick="setCalFilter('JUNTAS')">🎥 Juntas</button>
+          <button type="button" class="cal-pill" data-filter="TRABAJO" onclick="setCalFilter('TRABAJO')">💼 Trabajo</button>
+          <button type="button" class="cal-pill" data-filter="PERSONAL" onclick="setCalFilter('PERSONAL')">🔒 Personal</button>
         </div>
         <div class="cal-grid">
           <div class="cal-dow">Lun</div><div class="cal-dow">Mar</div><div class="cal-dow">Mié</div>
@@ -452,20 +474,28 @@
   </section>
 </div>
 
-<!-- MODAL: AGENDAR / EDITAR JUNTA -->
+<!-- MODAL: AGENDAR / EDITAR EVENTO O JUNTA -->
 <div class="modal-back" id="juntaModal" onclick="if(event.target===this)closeModal('juntaModal')">
   <div class="modal-box">
     <div class="modal-head">
-      <h2 id="juntaModalTitle"><i class="fas fa-calendar-plus" style="color:var(--primary)"></i> Agendar Nueva Junta</h2>
+      <h2 id="juntaModalTitle"><i class="fas fa-calendar-plus" style="color:var(--primary)"></i> Nuevo Evento en Calendario</h2>
       <button type="button" class="btn btn-sm" onclick="closeModal('juntaModal')"><i class="fas fa-times"></i></button>
     </div>
     <input type="hidden" id="jId">
+    <div class="ev-mode-tabs" id="evModeTabs">
+      <button type="button" class="ev-mode-btn active" data-mode="JUNTA" onclick="setEventModalMode('JUNTA')">🎥 Junta / Video</button>
+      <button type="button" class="ev-mode-btn" data-mode="TRABAJO" onclick="setEventModalMode('TRABAJO')">💼 Trabajo / Revisión</button>
+      <button type="button" class="ev-mode-btn" data-mode="PERSONAL" onclick="setEventModalMode('PERSONAL')">🔒 Personal (Privado)</button>
+    </div>
+    <div id="personalPrivacyNote" style="display:none;margin-bottom:10px;padding:8px 10px;border-radius:8px;background:var(--success-soft);border:1px solid rgba(16,185,129,0.35);font-size:11.5px;font-weight:700;color:var(--success);">
+      <i class="fas fa-lock"></i> Solo tú podrás ver este evento en tu calendario y recibir sus recordatorios.
+    </div>
     <div class="form-grid">
       <div class="field full">
-        <label>Título de la Junta *</label>
+        <label id="lblJTitulo">Título *</label>
         <input type="text" id="jTitulo" placeholder="Ej. Junta Diaria Producción & Calidad Planta B">
       </div>
-      <div class="field">
+      <div class="field" id="wrapTipoJunta">
         <label>Tipo de Junta</label>
         <select id="jTipo">
           <option value="DIARIA_PISO">Junta Diaria de Piso</option>
@@ -476,7 +506,16 @@
           <option value="OPERATIVA">Operativa General</option>
         </select>
       </div>
-      <div class="field">
+      <div class="field" id="wrapTipoTrabajo" style="display:none;">
+        <label>Categoría de Trabajo</label>
+        <select id="jTipoTrabajo">
+          <option value="TRABAJO_REVISION">Revisión / Auditoría / Inspección</option>
+          <option value="TRABAJO_PENDIENTE">Pendiente de Trabajo</option>
+          <option value="TRABAJO_SEGUIMIENTO">Seguimiento con Proveedor / Cliente</option>
+          <option value="TRABAJO_AUDITORIA">Cierre / Corte / Inventario</option>
+        </select>
+      </div>
+      <div class="field" id="wrapArea">
         <label>Área</label>
         <select id="jArea"><option value="PLANTA GENERAL">Planta General</option></select>
       </div>
@@ -488,7 +527,7 @@
         <div class="field"><label>Hora Inicio *</label><input type="time" id="jHoraIni" value="08:30"></div>
         <div class="field"><label>Hora Fin *</label><input type="time" id="jHoraFin" value="09:00"></div>
       </div>
-      <div class="field">
+      <div class="field" id="wrapModalidadJunta">
         <label>Modalidad</label>
         <select id="jModalidad">
           <option value="VIDEO_KRAEM">Videollamada Integrada KRAEM</option>
@@ -497,15 +536,22 @@
           <option value="EXTERNA">Enlace Externo (Teams / Meet)</option>
         </select>
       </div>
-      <div class="field">
+      <div class="field" id="wrapVisTrabajo" style="display:none;">
+        <label>Visibilidad</label>
+        <select id="jVisTrabajo" onchange="renderWorkVisibilityUI()">
+          <option value="RECORDATORIO_PRIVADO">Solo en mi calendario (Privado)</option>
+          <option value="RECORDATORIO_EQUIPO">Compartido con participantes</option>
+        </select>
+      </div>
+      <div class="field" id="wrapUbicacion">
         <label>Sala Física o Enlace Externo (Opcional)</label>
         <input type="text" id="jUbicacion" placeholder="Ej. Sala Juntas 1 o https://teams.microsoft.com/...">
       </div>
       <div class="field full">
-        <label>Orden del Día / Agenda</label>
+        <label id="lblJAgenda">Orden del Día / Notas</label>
         <textarea id="jAgenda" rows="2" placeholder="1. Revisión de PPMs y alertas abiertas&#10;2. Avance de contramedidas y paros de máquina"></textarea>
       </div>
-      <div class="field full">
+      <div class="field full" id="wrapParticipantes">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <label>Participantes Convocados (<span id="jPartSelCount">0</span>)</label>
           <input type="text" id="jPartSearch" placeholder="Filtrar persona..." oninput="renderParticipantPicker()" style="padding:4px 8px;font-size:11px;width:190px;">
@@ -515,7 +561,7 @@
     </div>
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
       <button type="button" class="btn" onclick="closeModal('juntaModal')">Cancelar</button>
-      <button type="button" class="btn btn-primary" onclick="saveJunta()"><i class="fas fa-save"></i> Guardar Junta</button>
+      <button type="button" class="btn btn-primary" onclick="saveJunta()"><i class="fas fa-save"></i> Guardar</button>
     </div>
   </div>
 </div>
@@ -576,11 +622,69 @@ const state = {
   calYear: new Date().getFullYear(),
   calMonth: new Date().getMonth(),
   selectedDate: localTodayIso(),
+  calFilter: 'ALL',
+  modalMode: 'JUNTA',
   selectedParts: [],
   ringSelected: []
 };
 
 let activeMinutaJuntaId = null;
+
+function getTopNotify() {
+  if (window.self !== window.top && window.parent && window.parent.KraemJuntasNotify) {
+    return window.parent.KraemJuntasNotify;
+  }
+  return window.KraemJuntasNotify || null;
+}
+
+function isPersonalEvent(j) {
+  return Boolean(j && (j.tipo === 'PERSONAL' || j.modalidad === 'PERSONAL_PRIVADO'));
+}
+function isWorkEvent(j) {
+  return Boolean(j && (
+    ['TRABAJO_REVISION', 'TRABAJO_PENDIENTE', 'TRABAJO_SEGUIMIENTO', 'TRABAJO_AUDITORIA'].includes(j.tipo) ||
+    ['RECORDATORIO_PRIVADO', 'RECORDATORIO_EQUIPO'].includes(j.modalidad)
+  ));
+}
+function isMeetingEvent(j) {
+  return Boolean(j && !isPersonalEvent(j) && !isWorkEvent(j));
+}
+function isPrivateEvent(j) {
+  return Boolean(j && (isPersonalEvent(j) || j.modalidad === 'RECORDATORIO_PRIVADO'));
+}
+function isMyOwnedEvent(j, auth) {
+  const a = auth || getAuthInfo();
+  if (!j) return false;
+  if (a.userId && j.organizador_user_id === a.userId) return true;
+  if (a.email && j.organizador_email && j.organizador_email.toLowerCase() === a.email.toLowerCase()) return true;
+  return false;
+}
+function canSeeCalendarItem(j, auth) {
+  if (!j) return false;
+  if (isPrivateEvent(j)) return isMyOwnedEvent(j, auth);
+  return true;
+}
+function getEventCategoryLabel(j) {
+  if (isPersonalEvent(j)) return 'Personal (Privado)';
+  const workMap = {
+    TRABAJO_REVISION: 'Trabajo · Revisión / Auditoría',
+    TRABAJO_PENDIENTE: 'Trabajo · Pendiente',
+    TRABAJO_SEGUIMIENTO: 'Trabajo · Seguimiento',
+    TRABAJO_AUDITORIA: 'Trabajo · Cierre / Corte'
+  };
+  if (workMap[j.tipo]) return workMap[j.tipo];
+  if (isWorkEvent(j)) return 'Recordatorio de Trabajo';
+  return j.tipo || 'Junta';
+}
+function notifyParentCounters() {
+  try {
+    if (window.self !== window.top && window.parent && typeof window.parent.cargarContadorJuntasHoy === 'function') {
+      window.parent.cargarContadorJuntasHoy();
+    } else if (typeof window.cargarContadorJuntasHoy === 'function') {
+      window.cargarContadorJuntasHoy();
+    }
+  } catch (_) {}
+}
 
 /* WebRTC & Realtime Call State */
 const call = {
@@ -644,6 +748,7 @@ function getAuthInfo() {
   const auth = window.KraemAuth || {};
   return {
     userId: auth.user?.id || null,
+    empId: auth.profile?.empleado_id || null,
     email: auth.user?.email || auth.profile?.email || '',
     name: auth.profile?.full_name || auth.profile?.username || auth.user?.email || 'Usuario',
     role: auth.role || 'OPERADOR',
@@ -702,10 +807,11 @@ async function cargarTodo() {
     state.areas = rAreas.data || [];
     state.staff = buildStaffList(rEmps.data || [], rProfs.data || []);
 
+    const auth = getAuthInfo();
     const missing = isMissingSchemaError(rJuntas.error) || isMissingSchemaError(rAcuerdos.error);
     state.schemaReady = !missing;
     document.getElementById('schemaBanner').style.display = missing ? 'flex' : 'none';
-    state.juntas = missing ? [] : (rJuntas.data || []);
+    state.juntas = missing ? [] : (rJuntas.data || []).filter(j => canSeeCalendarItem(j, auth));
     state.acuerdos = missing ? [] : (rAcuerdos.data || []);
     if (!missing) await autoFinalizeExpiredMeetings(state.juntas);
 
@@ -741,6 +847,7 @@ function canCloseMeeting(j) {
 async function autoFinalizeExpiredMeetings(list) {
   const now = new Date();
   const stale = (list || []).filter(j => {
+    if (!isMeetingEvent(j)) return false;
     if (j.estatus !== 'EN_CURSO') return false;
     if (call.active && call.juntaId === j.id) return false; // La sala donde estoy conectado sigue activa
     if (!j.fecha || !j.hora_fin) return false;
@@ -773,14 +880,16 @@ async function endMeetingForAll(juntaId, skipConfirm) {
   }).eq('id', juntaId);
   if (error) return alert('Error cerrando junta: ' + error.message);
 
-  if (j && window.KraemJuntasNotify) {
-    KraemJuntasNotify.cancelRing(j.sala_codigo).catch(() => {});
+  const n = getTopNotify();
+  if (j && n) {
+    n.cancelRing(j.sala_codigo).catch(() => {});
   }
   if (call.active && call.juntaId === juntaId) {
     sendSignal({ type: 'meeting-ended' });
     await leaveCall(true);
   }
   toast('Junta finalizada correctamente');
+  notifyParentCounters();
   await cargarTodo();
 }
 
@@ -816,15 +925,37 @@ async function enableMeetingAlerts() {
   }
 }
 
+function passesCalFilter(j) {
+  if (!j || j.estatus === 'CANCELADA') return false;
+  if (state.calFilter === 'PERSONAL') return isPersonalEvent(j);
+  if (state.calFilter === 'TRABAJO') return isWorkEvent(j);
+  if (state.calFilter === 'JUNTAS') return isMeetingEvent(j);
+  return true;
+}
+
+function setCalFilter(mode) {
+  state.calFilter = mode || 'ALL';
+  document.querySelectorAll('#calFilterBar .cal-pill').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.filter === state.calFilter);
+  });
+  renderCalendar();
+  renderDayAgenda();
+}
+
 function renderKpis() {
   const today = localTodayIso();
   const plus7 = localTodayIso(7);
-  const hoy = state.juntas.filter(j => j.fecha === today && j.estatus !== 'CANCELADA').length;
-  const live = state.juntas.filter(j => j.estatus === 'EN_CURSO').length;
+  const todayList = state.juntas.filter(j => j.fecha === today && j.estatus !== 'CANCELADA');
+  const hoy = todayList.length;
+  const hoyJuntas = todayList.filter(j => isMeetingEvent(j)).length;
+  const hoyOtros = hoy - hoyJuntas;
+  const live = state.juntas.filter(j => isMeetingEvent(j) && j.estatus === 'EN_CURSO').length;
   const prox = state.juntas.filter(j => j.fecha >= today && j.fecha <= plus7 && !['FINALIZADA', 'CANCELADA'].includes(j.estatus)).length;
   const pendAc = state.acuerdos.filter(a => a.estatus !== 'COMPLETADA').length;
 
   document.getElementById('kpiHoy').textContent = hoy;
+  const subHoy = document.getElementById('kpiHoySub');
+  if (subHoy) subHoy.textContent = `${hoyJuntas} junta(s) · ${hoyOtros} trabajo/personal`;
   const elLive = document.getElementById('kpiLive');
   elLive.textContent = live;
   elLive.style.color = live > 0 ? 'var(--danger)' : 'var(--text)';
@@ -845,7 +976,7 @@ function goToday() {
   const now = new Date();
   state.calYear = now.getFullYear();
   state.calMonth = now.getMonth();
-  state.selectedDate = now.toISOString().slice(0, 10);
+  state.selectedDate = localTodayIso();
   renderCalendar();
   renderDayAgenda();
 }
@@ -864,7 +995,7 @@ function renderCalendar() {
 
   const byDate = {};
   state.juntas.forEach(j => {
-    if (j.estatus === 'CANCELADA') return;
+    if (!passesCalFilter(j)) return;
     if (!byDate[j.fecha]) byDate[j.fecha] = [];
     byDate[j.fecha].push(j);
   });
@@ -878,9 +1009,15 @@ function renderCalendar() {
     const isToday = iso === todayIso;
     const isSel = iso === state.selectedDate;
     const list = byDate[iso] || [];
-    const evHtml = list.slice(0, 3).map(j =>
-      `<div class="cal-ev t-${esc(j.tipo)} ${j.estatus === 'EN_CURSO' ? 'live' : ''}" title="${esc(j.hora_inicio?.slice(0, 5) + ' ' + j.titulo)}">${j.estatus === 'EN_CURSO' ? '🔴 ' : ''}${esc(String(j.hora_inicio || '').slice(0, 5))} ${esc(j.titulo)}</div>`
-    ).join('') + (list.length > 3 ? `<div style="font-size:9.5px;color:var(--muted);font-weight:800;">+${list.length - 3} más</div>` : '');
+    const evHtml = list.slice(0, 3).map(j => {
+      const isPers = isPersonalEvent(j);
+      const isWork = isWorkEvent(j);
+      const isDone = !isMeetingEvent(j) && j.estatus === 'FINALIZADA';
+      const ico = j.estatus === 'EN_CURSO' && isMeetingEvent(j)
+        ? '🔴 '
+        : (isDone ? '✓ ' : (isPers ? '🔒 ' : (isWork ? '💼 ' : '')));
+      return `<div class="cal-ev t-${esc(j.tipo)} ${j.estatus === 'EN_CURSO' && isMeetingEvent(j) ? 'live' : ''} ${isDone ? 'ev-done' : ''}" title="${esc(String(j.hora_inicio || '').slice(0, 5) + ' ' + j.titulo)}">${ico}${esc(String(j.hora_inicio || '').slice(0, 5))} ${esc(j.titulo)}</div>`;
+    }).join('') + (list.length > 3 ? `<div style="font-size:9.5px;color:var(--muted);font-weight:800;">+${list.length - 3} más</div>` : '');
 
     cells.push(`<div class="cal-day ${isOther ? 'other' : ''} ${isToday ? 'today' : ''} ${isSel ? 'selected' : ''}" onclick="selectCalDay('${iso}')">
       <div class="cal-dnum"><span>${d.getDate()}</span>${list.length ? `<span class="chip c-info" style="padding:0 5px;font-size:9px;">${list.length}</span>` : ''}</div>
@@ -891,18 +1028,50 @@ function renderCalendar() {
 }
 
 function renderDayAgenda() {
-  const list = state.juntas.filter(j => j.fecha === state.selectedDate && j.estatus !== 'CANCELADA');
+  const list = state.juntas.filter(j => j.fecha === state.selectedDate && passesCalFilter(j));
   document.getElementById('agendaDayTitle').textContent = `Agenda: ${state.selectedDate}`;
-  document.getElementById('agendaDaySub').textContent = `${list.length} junta(s) programada(s)`;
+  document.getElementById('agendaDaySub').textContent = `${list.length} evento(s) para este día`;
   const wrap = document.getElementById('dayAgendaList');
   if (!list.length) {
-    wrap.innerHTML = `<div style="padding:26px;text-align:center;color:var(--muted);">No hay juntas agendadas para ${esc(state.selectedDate)}.<br><br><button type="button" class="btn btn-primary btn-sm" onclick="openJuntaModal(null,'${state.selectedDate}')"><i class="fas fa-plus"></i> Agendar junta este día</button></div>`;
+    wrap.innerHTML = `<div style="padding:26px;text-align:center;color:var(--muted);">No hay eventos ni juntas para ${esc(state.selectedDate)}.<br><br><div style="display:flex;gap:6px;justify-content:center;flex-wrap:wrap;"><button type="button" class="btn btn-primary btn-sm" onclick="openJuntaModal(null,'${state.selectedDate}','JUNTA')"><i class="fas fa-video"></i> + Junta</button><button type="button" class="btn btn-sm" onclick="openJuntaModal(null,'${state.selectedDate}','TRABAJO')">💼 + Trabajo</button><button type="button" class="btn btn-sm" onclick="openJuntaModal(null,'${state.selectedDate}','PERSONAL')">🔒 + Personal</button></div></div>`;
     return;
   }
+  const auth = getAuthInfo();
+  const isHigh = window.KraemAuth && typeof KraemAuth.isHighRank === 'function' && KraemAuth.isHighRank();
   wrap.innerHTML = list.map(j => {
+    const isPers = isPersonalEvent(j);
+    const isWork = isWorkEvent(j);
+    const isMeet = isMeetingEvent(j);
+    const owned = isMyOwnedEvent(j, auth);
     const parts = Array.isArray(j.participantes) ? j.participantes : [];
     const isExt = j.ubicacion_o_link && /^https?:\/\//i.test(j.ubicacion_o_link);
     const acCount = state.acuerdos.filter(a => a.junta_id === j.id).length;
+    const isDone = j.estatus === 'FINALIZADA';
+
+    if (!isMeet) {
+      const catBadge = isPers
+        ? '<span class="chip c-ok"><i class="fas fa-lock"></i> Personal (Privado)</span>'
+        : `<span class="chip c-warn"><i class="fas fa-briefcase"></i> ${esc(getEventCategoryLabel(j))} · ${j.modalidad === 'RECORDATORIO_PRIVADO' ? 'Solo yo' : 'Equipo'}</span>`;
+      const stChip = `<span class="chip ${isDone ? 'c-ok' : 'c-info'}">${isDone ? '✔ HECHO' : 'PENDIENTE'}</span>`;
+      return `<div class="agenda-item">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;flex-wrap:wrap;">
+          <div>
+            <span class="mono" style="font-weight:800;color:var(--primary);">${esc(String(j.hora_inicio || '').slice(0, 5))} - ${esc(String(j.hora_fin || '').slice(0, 5))}</span>
+            ${catBadge} ${stChip}
+          </div>
+          <span class="mono" style="font-size:10.5px;color:var(--muted);">${esc(j.folio)}</span>
+        </div>
+        <div style="font-weight:800;font-size:13px;${isDone ? 'text-decoration:line-through;opacity:0.65;' : ''}">${esc(j.titulo)}</div>
+        ${isWork ? `<div style="font-size:11px;color:var(--muted);"><i class="fas fa-industry"></i> ${esc(j.area_nombre || 'Planta General')}${parts.length ? ` · <i class="fas fa-users"></i> ${parts.length} persona(s)` : ''}</div>` : ''}
+        ${j.agenda ? `<div style="font-size:11px;color:var(--dim);white-space:pre-line;">${esc(j.agenda.slice(0, 180))}</div>` : ''}
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:2px;">
+          <button type="button" class="btn ${isDone ? '' : 'btn-success'} btn-sm" onclick="toggleEventDone(${j.id})"><i class="fas ${isDone ? 'fa-undo' : 'fa-check'}"></i> ${isDone ? 'Reabrir' : 'Marcar Hecho'}</button>
+          <button type="button" class="btn btn-sm" onclick="openJuntaModal(${j.id})"><i class="fas fa-pen"></i> Editar</button>
+          ${(owned || (isHigh && !isPers)) ? `<button type="button" class="btn btn-danger btn-sm" onclick="deleteCalendarItem(${j.id})" title="Eliminar"><i class="fas fa-trash"></i></button>` : ''}
+        </div>
+      </div>`;
+    }
+
     return `<div class="agenda-item ${j.estatus === 'EN_CURSO' ? 'live' : ''}">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
         <div>
@@ -922,6 +1091,7 @@ function renderDayAgenda() {
         ${isExt ? `<a href="${esc(j.ubicacion_o_link)}" target="_blank" rel="noopener" class="btn btn-sm"><i class="fas fa-external-link-alt"></i> Link Externo</a>` : ''}
         <button type="button" class="btn btn-sm" onclick="openMinutaModal(${j.id})"><i class="fas fa-clipboard-list"></i> Minuta (${acCount})</button>
         <button type="button" class="btn btn-sm" onclick="openJuntaModal(${j.id})"><i class="fas fa-pen"></i></button>
+        ${j.estatus !== 'EN_CURSO' && (owned || isHigh) ? `<button type="button" class="btn btn-danger btn-sm" onclick="deleteCalendarItem(${j.id})" title="Eliminar"><i class="fas fa-trash"></i></button>` : ''}
       </div>
     </div>`;
   }).join('');
@@ -929,7 +1099,7 @@ function renderDayAgenda() {
 
 function renderLobbyQuickList() {
   const today = localTodayIso();
-  const avail = state.juntas.filter(j => !['FINALIZADA', 'CANCELADA'].includes(j.estatus) && (j.fecha >= today || j.estatus === 'EN_CURSO')).slice(0, 8);
+  const avail = state.juntas.filter(j => isMeetingEvent(j) && !['FINALIZADA', 'CANCELADA'].includes(j.estatus) && (j.fecha >= today || j.estatus === 'EN_CURSO')).slice(0, 8);
   const wrap = document.getElementById('lobbyQuickList');
   if (!avail.length) {
     wrap.innerHTML = '<small style="color:var(--muted);">No hay juntas próximas programadas. Puedes iniciar una Sala Instantánea ahora mismo.</small>';
@@ -949,7 +1119,7 @@ function renderLobbyQuickList() {
   `).join('');
 }
 
-/* --- AGENDAR JUNTA & SELECTOR PARTICIPANTES --- */
+/* --- AGENDAR JUNTA / EVENTO & SELECTOR PARTICIPANTES --- */
 function renderParticipantPicker() {
   const q = (document.getElementById('jPartSearch')?.value || '').trim().toLowerCase();
   const selKeys = new Set(state.selectedParts.map(p => p.key));
@@ -973,22 +1143,81 @@ function toggleParticipant(key) {
   renderParticipantPicker();
 }
 
-function openJuntaModal(juntaId, presetDate) {
+function renderWorkVisibilityUI() {
+  const mode = state.modalMode;
+  const vis = document.getElementById('jVisTrabajo')?.value || 'RECORDATORIO_PRIVADO';
+  const wrapParts = document.getElementById('wrapParticipantes');
+  if (!wrapParts) return;
+  if (mode === 'PERSONAL') wrapParts.style.display = 'none';
+  else if (mode === 'TRABAJO') wrapParts.style.display = vis === 'RECORDATORIO_EQUIPO' ? 'flex' : 'none';
+  else wrapParts.style.display = 'flex';
+}
+
+function setEventModalMode(mode) {
+  state.modalMode = ['JUNTA', 'TRABAJO', 'PERSONAL'].includes(mode) ? mode : 'JUNTA';
+  document.querySelectorAll('#evModeTabs .ev-mode-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.mode === state.modalMode);
+  });
+  const isPers = state.modalMode === 'PERSONAL';
+  const isWork = state.modalMode === 'TRABAJO';
+  const isMeet = state.modalMode === 'JUNTA';
+
+  document.getElementById('personalPrivacyNote').style.display = isPers ? 'block' : 'none';
+  document.getElementById('wrapTipoJunta').style.display = isMeet ? 'flex' : 'none';
+  document.getElementById('wrapTipoTrabajo').style.display = isWork ? 'flex' : 'none';
+  document.getElementById('wrapArea').style.display = isPers ? 'none' : 'flex';
+  document.getElementById('wrapModalidadJunta').style.display = isMeet ? 'flex' : 'none';
+  document.getElementById('wrapVisTrabajo').style.display = isWork ? 'flex' : 'none';
+  document.getElementById('wrapUbicacion').style.display = isMeet ? 'flex' : 'none';
+
+  const lblTit = document.getElementById('lblJTitulo');
+  const inpTit = document.getElementById('jTitulo');
+  const lblAg = document.getElementById('lblJAgenda');
+  const inpAg = document.getElementById('jAgenda');
+  if (isPers) {
+    lblTit.textContent = 'Título del Evento Personal *';
+    inpTit.placeholder = 'Ej. Cita médica, trámite bancario, recoger paquete...';
+    lblAg.textContent = 'Notas Privadas';
+    inpAg.placeholder = 'Detalles visibles únicamente para ti...';
+  } else if (isWork) {
+    lblTit.textContent = 'Título del Pendiente o Revisión *';
+    inpTit.placeholder = 'Ej. Revisar inventario crítico de resina PP, auditoría línea 3...';
+    lblAg.textContent = 'Detalles / Puntos a Revisar';
+    inpAg.placeholder = 'Qué revisar, números de parte o pendientes a verificar...';
+  } else {
+    lblTit.textContent = 'Título de la Junta *';
+    inpTit.placeholder = 'Ej. Junta Diaria Producción & Calidad Planta B';
+    lblAg.textContent = 'Orden del Día / Agenda';
+    inpAg.placeholder = '1. Revisión de PPMs y alertas abiertas\n2. Avance de contramedidas y paros de máquina';
+  }
+  renderWorkVisibilityUI();
+}
+
+function openJuntaModal(juntaId, presetDate, presetMode) {
   const j = juntaId ? state.juntas.find(x => x.id === juntaId) : null;
+  let mode = presetMode || 'JUNTA';
+  if (j) {
+    if (isPersonalEvent(j)) mode = 'PERSONAL';
+    else if (isWorkEvent(j)) mode = 'TRABAJO';
+    else mode = 'JUNTA';
+  }
   document.getElementById('jId').value = j ? j.id : '';
-  document.getElementById('juntaModalTitle').innerHTML = `<i class="fas fa-calendar-plus" style="color:var(--primary)"></i> ${j ? 'Editar Junta ' + esc(j.folio) : 'Agendar Nueva Junta'}`;
+  document.getElementById('juntaModalTitle').innerHTML = `<i class="fas fa-calendar-plus" style="color:var(--primary)"></i> ${j ? 'Editar ' + esc(j.folio) : 'Nuevo Evento en Calendario'}`;
   document.getElementById('jTitulo').value = j ? j.titulo : '';
-  document.getElementById('jTipo').value = j ? j.tipo : 'OPERATIVA';
+  document.getElementById('jTipo').value = (j && isMeetingEvent(j)) ? j.tipo : 'OPERATIVA';
+  document.getElementById('jTipoTrabajo').value = (j && isWorkEvent(j)) ? j.tipo : 'TRABAJO_REVISION';
+  document.getElementById('jVisTrabajo').value = (j && isWorkEvent(j) && j.modalidad === 'RECORDATORIO_EQUIPO') ? 'RECORDATORIO_EQUIPO' : 'RECORDATORIO_PRIVADO';
   document.getElementById('jArea').value = j ? (j.area_nombre || 'PLANTA GENERAL') : 'PLANTA GENERAL';
-  document.getElementById('jFecha').value = j ? j.fecha : (presetDate || state.selectedDate || new Date().toISOString().slice(0, 10));
+  document.getElementById('jFecha').value = j ? j.fecha : (presetDate || state.selectedDate || localTodayIso());
   document.getElementById('jHoraIni').value = j ? String(j.hora_inicio || '').slice(0, 5) : '09:00';
   document.getElementById('jHoraFin').value = j ? String(j.hora_fin || '').slice(0, 5) : '09:30';
-  document.getElementById('jModalidad').value = j ? j.modalidad : 'VIDEO_KRAEM';
+  document.getElementById('jModalidad').value = (j && isMeetingEvent(j)) ? j.modalidad : 'VIDEO_KRAEM';
   document.getElementById('jUbicacion').value = j ? (j.ubicacion_o_link || '') : '';
   document.getElementById('jAgenda').value = j ? (j.agenda || '') : '';
   document.getElementById('jPartSearch').value = '';
   state.selectedParts = j && Array.isArray(j.participantes) ? JSON.parse(JSON.stringify(j.participantes)) : [];
   renderParticipantPicker();
+  setEventModalMode(mode);
   document.getElementById('juntaModal').style.display = 'flex';
 }
 
@@ -1003,18 +1232,46 @@ async function saveJunta() {
   if (!titulo || !fecha || !horaIni || !horaFin) return alert('Completa título, fecha y horarios.');
 
   const auth = getAuthInfo();
+  const mode = state.modalMode;
+  let tipo, modalidad, areaNombre, ubicacion, participantes, folioPrefix, salaPrefix;
+  if (mode === 'PERSONAL') {
+    tipo = 'PERSONAL';
+    modalidad = 'PERSONAL_PRIVADO';
+    areaNombre = 'PERSONAL';
+    ubicacion = null;
+    participantes = [];
+    folioPrefix = 'PER';
+    salaPrefix = 'PER';
+  } else if (mode === 'TRABAJO') {
+    tipo = document.getElementById('jTipoTrabajo').value || 'TRABAJO_REVISION';
+    modalidad = document.getElementById('jVisTrabajo').value || 'RECORDATORIO_PRIVADO';
+    areaNombre = document.getElementById('jArea').value;
+    ubicacion = null;
+    participantes = modalidad === 'RECORDATORIO_EQUIPO' ? state.selectedParts : [];
+    folioPrefix = 'TRB';
+    salaPrefix = 'EVT';
+  } else {
+    tipo = document.getElementById('jTipo').value;
+    modalidad = document.getElementById('jModalidad').value;
+    areaNombre = document.getElementById('jArea').value;
+    ubicacion = document.getElementById('jUbicacion').value.trim() || null;
+    participantes = state.selectedParts;
+    folioPrefix = 'JNT';
+    salaPrefix = 'KRM';
+  }
+
   const payload = {
     planta_id: auth.plantId,
     titulo,
-    tipo: document.getElementById('jTipo').value,
-    area_nombre: document.getElementById('jArea').value,
+    tipo,
+    area_nombre: areaNombre,
     fecha,
     hora_inicio: horaIni,
     hora_fin: horaFin,
-    modalidad: document.getElementById('jModalidad').value,
-    ubicacion_o_link: document.getElementById('jUbicacion').value.trim() || null,
+    modalidad,
+    ubicacion_o_link: ubicacion,
     agenda: document.getElementById('jAgenda').value.trim() || null,
-    participantes: state.selectedParts,
+    participantes,
     updated_at: new Date().toISOString()
   };
 
@@ -1022,17 +1279,44 @@ async function saveJunta() {
   if (editId) {
     ({ error: err } = await db.from('erp_juntas').update(payload).eq('id', Number(editId)));
   } else {
-    payload.folio = `JNT-${fecha.replace(/-/g, '').slice(2)}-${String(Math.floor(100 + Math.random() * 900))}`;
-    payload.sala_codigo = `KRM-${String(Math.floor(1000 + Math.random() * 9000))}`;
+    payload.folio = `${folioPrefix}-${fecha.replace(/-/g, '').slice(2)}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+    payload.sala_codigo = `${salaPrefix}-${String(Math.floor(100000 + Math.random() * 900000))}`;
     payload.organizador_user_id = auth.userId;
     payload.organizador_nombre = auth.name;
     payload.organizador_email = auth.email;
     ({ error: err } = await db.from('erp_juntas').insert(payload));
   }
-  if (err) return alert('Error guardando junta: ' + err.message);
+  if (err) return alert('Error guardando en calendario: ' + err.message);
   closeModal('juntaModal');
   state.selectedDate = fecha;
-  toast('Junta agendada correctamente');
+  toast(mode === 'PERSONAL' ? 'Evento personal guardado' : (mode === 'TRABAJO' ? 'Recordatorio de trabajo guardado' : 'Junta agendada correctamente'));
+  notifyParentCounters();
+  await cargarTodo();
+}
+
+async function toggleEventDone(id) {
+  const j = state.juntas.find(x => x.id === id);
+  if (!j) return;
+  const isDone = j.estatus === 'FINALIZADA';
+  const nowIso = new Date().toISOString();
+  const { error } = await jDb().from('erp_juntas').update({
+    estatus: isDone ? 'PROGRAMADA' : 'FINALIZADA',
+    finalizada_at: isDone ? null : nowIso,
+    updated_at: nowIso
+  }).eq('id', id);
+  if (error) return alert('Error actualizando evento: ' + error.message);
+  toast(isDone ? 'Evento reabierto' : 'Marcado como hecho');
+  notifyParentCounters();
+  await cargarTodo();
+}
+
+async function deleteCalendarItem(id) {
+  const j = state.juntas.find(x => x.id === id);
+  if (!j || !confirm(`¿Eliminar "${j.titulo}" del calendario?`)) return;
+  const { error } = await jDb().from('erp_juntas').delete().eq('id', id);
+  if (error) return alert('Error eliminando: ' + error.message);
+  toast('Eliminado del calendario');
+  notifyParentCounters();
   await cargarTodo();
 }
 
@@ -1043,6 +1327,7 @@ function renderMinutasTable() {
   const q = (document.getElementById('fMinSearch').value || '').trim().toLowerCase();
 
   const list = state.juntas.filter(j => {
+    if (!isMeetingEvent(j)) return false;
     if (fTipo && j.tipo !== fTipo) return false;
     if (fSt && j.estatus !== fSt) return false;
     if (q && !`${j.folio} ${j.titulo} ${j.organizador_nombre || ''} ${j.area_nombre || ''}`.toLowerCase().includes(q)) return false;
@@ -1087,7 +1372,7 @@ function buildAcuerdosHtml(juntaId, prefix) {
   const acs = state.acuerdos.filter(a => a.junta_id === juntaId);
   const staffOpts = '<option value="">-- Responsable de acuerdo --</option>' +
     state.staff.map((s, idx) => `<option value="${idx}">${esc(s.nombre)}</option>`).join('');
-  const defDue = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+  const defDue = localTodayIso(3);
 
   return `
     <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px;">
@@ -1257,7 +1542,7 @@ async function sendAcuerdoToTasks(acuerdoId, silent, directRow) {
   if (tRow && tRow.id) {
     await db.from('erp_juntas_acuerdos').update({ tarea_erp_id: tRow.id }).eq('id', ac.id);
     try {
-      const n = (window.self !== window.top && window.parent && window.parent.KraemJuntasNotify) ? window.parent.KraemJuntasNotify : window.KraemJuntasNotify;
+      const n = getTopNotify();
       if (n && typeof n.emitTaskEvent === 'function') {
         n.emitTaskEvent({
           type: 'task-assigned',
@@ -1330,7 +1615,7 @@ function exportMinutaPdf(juntaId) {
 /* ============================================================================
    SALA DE VIDEOCONFERENCIA WEBRTC + SUPABASE REALTIME (ESTILO TEAMS)
    ============================================================================ */
-async function startInstantMeeting() {
+async function startInstantMeeting(initialTargets) {
   const code = `KRM-${String(Math.floor(1000 + Math.random() * 9000))}`;
   let createdId = null;
   if (state.schemaReady) {
@@ -1355,10 +1640,15 @@ async function startInstantMeeting() {
         organizador_user_id: auth.userId,
         organizador_nombre: auth.name,
         organizador_email: auth.email,
+        participantes: Array.isArray(initialTargets) ? initialTargets : [],
         estatus: 'EN_CURSO',
         iniciada_at: now.toISOString()
       }).select('id').single();
-      if (data && data.id) createdId = data.id;
+      if (data && data.id) {
+        createdId = data.id;
+        localStorage.setItem(`kraem_rem_now_${createdId}_${fecha}`, '1');
+        localStorage.setItem(`kraem_rem_15m_${createdId}_${fecha}`, '1');
+      }
       await cargarTodo();
     } catch (_) {}
   }
@@ -1385,12 +1675,17 @@ function joinByCodeInput() {
 }
 
 async function joinCallRoom(roomCode, juntaId, title) {
+  const normCode = String(roomCode || '').trim().toUpperCase();
+  if (call.active && String(call.roomCode || '').trim().toUpperCase() === normCode) {
+    switchTab('sala');
+    return;
+  }
   if (call.active) await leaveCall();
   switchTab('sala');
   call.active = true;
-  call.roomCode = roomCode;
+  call.roomCode = normCode;
   call.juntaId = juntaId || null;
-  call.title = title || `Sala ${roomCode}`;
+  call.title = title || `Sala ${normCode}`;
   call.peers = {};
   call.chat = [];
   call.micOn = true;
@@ -1398,12 +1693,14 @@ async function joinCallRoom(roomCode, juntaId, title) {
   call.screenOn = false;
   call.handRaised = false;
   call.startedAt = Date.now();
+  window.__kraemActiveRoom = normCode;
+  getTopNotify()?.registerActiveRoom?.(normCode);
 
   document.getElementById('callLobby').style.display = 'none';
   document.getElementById('callStudio').style.display = 'flex';
   document.getElementById('tabLiveDot').style.display = 'inline-block';
   document.getElementById('callTitleLbl').textContent = call.title;
-  document.getElementById('callCodeBadge').textContent = roomCode;
+  document.getElementById('callCodeBadge').textContent = normCode;
 
   const jObj = call.juntaId ? state.juntas.find(x => x.id === call.juntaId) : null;
   const endBtn = document.getElementById('dockEndAll');
@@ -1448,12 +1745,20 @@ async function joinCallRoom(roomCode, juntaId, title) {
     if (lbl) lbl.textContent = `${m}:${s}`;
   }, 1000);
 
-  connectRealtimeSignaling(roomCode);
+  connectRealtimeSignaling(normCode);
 }
 
 function connectRealtimeSignaling(roomCode) {
   const db = jDb();
   const auth = getAuthInfo();
+  const myUid = auth.userId || null;
+  const myEmail = String(auth.email || '').toLowerCase();
+  const isSameIdentity = (info) => {
+    if (!info) return false;
+    if (myUid && info.userId && String(info.userId) === String(myUid)) return true;
+    if (myEmail && info.email && String(info.email).toLowerCase() === myEmail) return true;
+    return false;
+  };
   const ch = db.channel('kraem-video-' + roomCode, {
     config: { presence: { key: call.myPeerId }, broadcast: { self: false } }
   });
@@ -1461,10 +1766,15 @@ function connectRealtimeSignaling(roomCode) {
   ch.on('presence', { event: 'sync' }, () => {
     const pres = ch.presenceState();
     const activeIds = new Set();
+    const seenUsers = new Set();
     Object.entries(pres).forEach(([pid, entries]) => {
       if (pid === call.myPeerId) return;
-      activeIds.add(pid);
       const info = (entries && entries[0]) || {};
+      if (isSameIdentity(info)) return; // Nunca duplicar mi propio video si tengo otra pestaña
+      const userKey = info.userId ? `u:${info.userId}` : (info.email ? `e:${String(info.email).toLowerCase()}` : null);
+      if (userKey && seenUsers.has(userKey)) return;
+      if (userKey) seenUsers.add(userKey);
+      activeIds.add(pid);
       const peer = ensurePeer(pid, info);
       if (info.name) peer.name = info.name;
       if (info.role) peer.role = info.role;
@@ -1488,7 +1798,7 @@ function connectRealtimeSignaling(roomCode) {
   ch.on('broadcast', { event: 'sig' }, async ({ payload }) => {
     if (!payload || (payload.to && payload.to !== call.myPeerId)) return;
     const from = payload.from;
-    if (from === call.myPeerId) return;
+    if (from === call.myPeerId || isSameIdentity(payload)) return;
 
     if (payload.type === 'chat') {
       call.chat.push({ name: payload.name, text: payload.text, ts: payload.ts });
@@ -1533,6 +1843,8 @@ function connectRealtimeSignaling(roomCode) {
   ch.subscribe(async (status) => {
     if (status === 'SUBSCRIBED') {
       await ch.track({
+        userId: auth.userId,
+        email: myEmail,
         name: auth.name,
         role: auth.role,
         micOn: call.micOn,
@@ -1550,7 +1862,7 @@ function sendSignal(payload) {
   call.channel.send({
     type: 'broadcast',
     event: 'sig',
-    payload: { ...payload, from: call.myPeerId, name: auth.name, role: auth.role }
+    payload: { ...payload, from: call.myPeerId, userId: auth.userId, email: String(auth.email || '').toLowerCase(), name: auth.name, role: auth.role }
   });
 }
 
@@ -1686,7 +1998,15 @@ function broadcastMyCallState() {
   const auth = getAuthInfo();
   sendSignal({ type: 'state', micOn: call.micOn, camOn: call.camOn, handRaised: call.handRaised });
   if (call.channel) {
-    call.channel.track({ name: auth.name, role: auth.role, micOn: call.micOn, camOn: call.camOn, handRaised: call.handRaised }).catch(() => {});
+    call.channel.track({
+      userId: auth.userId,
+      email: String(auth.email || '').toLowerCase(),
+      name: auth.name,
+      role: auth.role,
+      micOn: call.micOn,
+      camOn: call.camOn,
+      handRaised: call.handRaised
+    }).catch(() => {});
   }
 }
 
@@ -1857,13 +2177,16 @@ async function leaveCall(fromRemoteEnd) {
   call.juntaId = null;
   call.roomCode = null;
   call.sidePanel = null;
+  window.__kraemActiveRoom = null;
+  if (closingRoomCode) getTopNotify()?.unregisterActiveRoom?.(closingRoomCode);
   document.getElementById('callSidePanel').classList.remove('open');
   document.getElementById('callStudio').style.display = 'none';
   document.getElementById('callLobby').style.display = 'block';
   document.getElementById('tabLiveDot').style.display = 'none';
 
-  if (!fromRemoteEnd && closingRoomCode && window.KraemJuntasNotify && remainingPeers === 0) {
-    KraemJuntasNotify.cancelRing(closingRoomCode).catch(() => {});
+  const n = getTopNotify();
+  if (!fromRemoteEnd && closingRoomCode && n && remainingPeers === 0) {
+    n.cancelRing(closingRoomCode).catch(() => {});
   }
 
   if (!fromRemoteEnd && closingJuntaId && state.schemaReady && remainingPeers === 0) {
@@ -1881,12 +2204,14 @@ async function leaveCall(fromRemoteEnd) {
             updated_at: now.toISOString()
           }).eq('id', closingJuntaId);
           toast('Último participante salió · Junta finalizada');
+          notifyParentCounters();
           await cargarTodo();
           return;
         } catch (_) {}
       }
     }
   }
+  notifyParentCounters();
   if (!fromRemoteEnd) toast('Saliste de la videoconferencia');
 }
 
@@ -1898,10 +2223,22 @@ function openRingPickerModal() {
   document.getElementById('ringPickerModal').style.display = 'flex';
 }
 
+function isSelfStaff(s, auth) {
+  if (!s || !auth) return false;
+  if (auth.userId && s.user_id && String(s.user_id) === String(auth.userId)) return true;
+  if (auth.empId && s.empleado_id && String(s.empleado_id) === String(auth.empId)) return true;
+  if (auth.email && s.email && String(s.email).toLowerCase() === String(auth.email).toLowerCase()) return true;
+  return false;
+}
+
 function renderRingPicker() {
   const q = (document.getElementById('ringSearchInp')?.value || '').trim().toLowerCase();
+  const auth = getAuthInfo();
   const selKeys = new Set(state.ringSelected.map(p => p.key));
-  const filtered = state.staff.filter(s => s.user_id || s.email).filter(s => !q || `${s.nombre} ${s.role} ${s.email || ''}`.toLowerCase().includes(q)).slice(0, 80);
+  const filtered = state.staff
+    .filter(s => (s.user_id || s.email) && !isSelfStaff(s, auth))
+    .filter(s => !q || `${s.nombre} ${s.role} ${s.email || ''}`.toLowerCase().includes(q))
+    .slice(0, 80);
   document.getElementById('ringSelCount').textContent = `${state.ringSelected.length} seleccionado(s)`;
   document.getElementById('ringPickerList').innerHTML = filtered.map(s => `
     <button type="button" class="part-chip ${selKeys.has(s.key) ? 'sel' : ''}" onclick="toggleRingTarget('${esc(s.key)}')">
@@ -1923,13 +2260,18 @@ function toggleRingTarget(key) {
 
 async function sendRingFromModal() {
   if (!state.ringSelected.length) return alert('Selecciona al menos una persona para timbrar.');
-  const targets = state.ringSelected.map(s => ({ user_id: s.user_id, empleado_id: s.empleado_id, email: s.email, nombre: s.nombre }));
+  const auth = getAuthInfo();
+  const targets = state.ringSelected
+    .filter(s => !isSelfStaff(s, auth))
+    .map(s => ({ user_id: s.user_id, empleado_id: s.empleado_id, email: s.email, nombre: s.nombre }));
+  if (!targets.length) return alert('Selecciona a otra persona para timbrar.');
   closeModal('ringPickerModal');
   if (!call.active) {
-    await startInstantMeeting();
+    await startInstantMeeting(targets);
   }
-  if (window.KraemJuntasNotify) {
-    await KraemJuntasNotify.ringUsers({
+  const n = getTopNotify();
+  if (n) {
+    await n.ringUsers({
       roomCode: call.roomCode,
       title: call.title,
       juntaId: call.juntaId,
@@ -1941,10 +2283,12 @@ async function sendRingFromModal() {
 
 async function ringMeetingParticipants() {
   if (!call.active) return;
+  const auth = getAuthInfo();
   const j = call.juntaId ? state.juntas.find(x => x.id === call.juntaId) : null;
-  const parts = j && Array.isArray(j.participantes) ? j.participantes : [];
-  if (parts.length && window.KraemJuntasNotify) {
-    await KraemJuntasNotify.ringUsers({
+  const parts = (j && Array.isArray(j.participantes) ? j.participantes : []).filter(p => !isSelfStaff(p, auth));
+  const n = getTopNotify();
+  if (parts.length && n) {
+    await n.ringUsers({
       roomCode: call.roomCode,
       title: call.title,
       juntaId: call.juntaId,
@@ -1956,8 +2300,28 @@ async function ringMeetingParticipants() {
   }
 }
 
+window.addEventListener('message', async (ev) => {
+  const msg = ev && ev.data;
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'KRAEM_THEME_CHANGED' && msg.theme) {
+    localStorage.setItem('theme', msg.theme);
+    applyTheme();
+  } else if (msg.type === 'KRAEM_JOIN_ROOM' && msg.roomCode) {
+    const cleanCode = String(msg.roomCode).trim().toUpperCase();
+    if (!cleanCode) return;
+    let found = state.juntas.find(j => String(j.sala_codigo).toUpperCase() === cleanCode);
+    if (!found && state.schemaReady) {
+      await cargarTodo();
+      found = state.juntas.find(j => String(j.sala_codigo).toUpperCase() === cleanCode);
+    }
+    await joinCallRoom(cleanCode, found ? found.id : null, found ? found.titulo : `Sala ${cleanCode}`);
+  }
+});
+
 window.addEventListener('beforeunload', () => {
   clearInterval(call.heartbeatHandle);
+  window.__kraemActiveRoom = null;
+  if (call.roomCode) getTopNotify()?.unregisterActiveRoom?.(call.roomCode);
   if (call.active && call.channel) {
     try { jDb().removeChannel(call.channel); } catch (_) {}
   }
