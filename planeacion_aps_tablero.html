@@ -378,6 +378,7 @@ tbody tr:hover td { background: var(--bg-surface-elevated); }
   position: fixed; inset: 0; background: rgba(2, 6, 23, 0.78); backdrop-filter: blur(3px);
   display: none; justify-content: center; align-items: center; z-index: 2000; padding: 14px;
 }
+.modal.open { display: flex; }
 .modal-card {
   background: var(--bg-surface); border: 1px solid var(--border-card); border-radius: var(--radius-md);
   padding: 18px; width: 100%; max-width: 640px; max-height: 90vh; overflow-y: auto; box-shadow: var(--shadow-card);
@@ -2584,7 +2585,7 @@ function drawPdfRightArrow(doc, x, cy, shaftW, shaftH, headW, headH) {
 function abrirModalPlanPdf() {
   const dateInp = document.getElementById('pdfPlanDate');
   const areaSel = document.getElementById('pdfPlanArea');
-  if (dateInp) dateInp.value = localDateIso(baseDayMs);
+  if (dateInp) dateInp.value = localDateIso(baseDayMs || Date.now());
   if (areaSel) {
     let opts = `<option value="ALL">Todas las Áreas (${machines.length} Prensas)</option>`;
     areasGenerales.forEach(a => {
@@ -2595,11 +2596,11 @@ function abrirModalPlanPdf() {
     areaSel.value = [...areaSel.options].some(o => o.value === apsAreaFilter) ? apsAreaFilter : 'ALL';
   }
   actualizarTurnosModalPdf(true);
-  document.getElementById('planPdfModal').classList.add('open');
+  document.getElementById('planPdfModal').style.display = 'flex';
 }
 
 function cerrarModalPlanPdf() {
-  document.getElementById('planPdfModal').classList.remove('open');
+  document.getElementById('planPdfModal').style.display = 'none';
 }
 
 function actualizarTurnosModalPdf(trySyncFromBoard = false) {
@@ -2894,28 +2895,33 @@ function generarPlanProduccionPdf() {
   if (!window.jspdf || !window.jspdf.jsPDF) {
     return alert('Librería jsPDF no cargada; recarga la página.');
   }
-  const dateStr = document.getElementById('pdfPlanDate')?.value || localDateIso(baseDayMs);
-  const dateMs = dayStartMs(dateStr);
-  const shiftVal = document.getElementById('pdfPlanShift')?.value || 'BOTH';
-  const dayShifts = getDayShifts(dateMs);
-  const selectedShifts = shiftVal === 'BOTH' ? dayShifts : dayShifts.filter(s => String(s.id) === String(shiftVal));
-  if (!selectedShifts.length) {
-    return alert('No se encontraron turnos configurados en rh_turnos para esta fecha.');
+  try {
+    const dateStr = document.getElementById('pdfPlanDate')?.value || localDateIso(baseDayMs || Date.now());
+    const dateMs = dayStartMs(dateStr);
+    const shiftVal = document.getElementById('pdfPlanShift')?.value || 'BOTH';
+    const dayShifts = getDayShifts(dateMs);
+    const selectedShifts = shiftVal === 'BOTH' ? dayShifts : dayShifts.filter(s => String(s.id) === String(shiftVal));
+    if (!selectedShifts.length) {
+      return alert('No se encontraron turnos configurados en rh_turnos para esta fecha.');
+    }
+
+    const targetMachines = getFilteredMachinesForPlanPdf();
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'mm', format: 'letter', orientation: 'portrait' });
+
+    selectedShifts.forEach((sh, idx) => {
+      renderPlanShiftPages(doc, idx === 0, dateMs, sh, targetMachines);
+    });
+
+    const shiftSlug = shiftVal === 'BOTH'
+      ? 'T1_T2'
+      : pdfSafeText(selectedShifts[0].nombre || 'Turno').replace(/\s+/g, '_');
+    doc.save(`Plan_Produccion_${dateStr}_${shiftSlug}.pdf`);
+    cerrarModalPlanPdf();
+  } catch (err) {
+    console.error('PDF Plan Diario error:', err);
+    alert('Error al generar PDF: ' + (err?.message || err));
   }
-
-  const targetMachines = getFilteredMachinesForPlanPdf();
-  const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ unit: 'mm', format: 'letter', orientation: 'portrait' });
-
-  selectedShifts.forEach((sh, idx) => {
-    renderPlanShiftPages(doc, idx === 0, dateMs, sh, targetMachines);
-  });
-
-  const shiftSlug = shiftVal === 'BOTH'
-    ? 'T1_T2'
-    : pdfSafeText(selectedShifts[0].nombre || 'Turno').replace(/\s+/g, '_');
-  doc.save(`Plan_Produccion_${dateStr}_${shiftSlug}.pdf`);
-  cerrarModalPlanPdf();
 }
 
 /* ==================== PUBLICACIÓN IDEMPOTENTE SIN DUPLICADOS ==================== */
