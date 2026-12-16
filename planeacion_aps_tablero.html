@@ -812,6 +812,11 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
       <h3 style="margin:0;"><i class="fas fa-file-pdf" style="color:var(--status-smed-text)"></i> PDF Plan de Producción Diario (Formato Planta)</h3>
       <button class="btn btn-sm" onclick="cerrarModalPlanPdf()"><i class="fas fa-times"></i></button>
     </div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 4px;font-size:11px;color:var(--text-secondary);">
+      <span>Documento Controlado:</span>
+      <span class="badge b-info mono" id="pdfIsoCodeBadge">KR-SYS-APS-0001 · REV 01</span>
+      <a href="control_documental_iso.html" target="_blank" style="color:var(--border-focus);text-decoration:underline;">Ver en Control Documental</a>
+    </div>
     <p style="font-size:11.5px;color:var(--text-secondary);margin:6px 0 10px;">Genera el formato clásico de piso (5 prensas por bloque) con horarios reales de <code>rh_turnos</code> (<code>DIA</code> / <code>NOCHE</code>), ventana SMED (cambio de molde y hora de arranque), tiros inteligentes calculados por ciclo/turno y pie 5'S (Seleccionar, Organizar, Limpiar, Estandarizar, Seguimiento).</p>
     <div class="row-2">
       <div>
@@ -842,6 +847,14 @@ const LS_PRINTED_TRAVELERS = 'kraem_aps_printed_viajeras_v1';
 const LS_HIDE_BACKLOG = 'kraem_aps_hide_backlog';
 const LS_SMED_CREW = 'kraem_aps_smed_crew';
 const LS_PRESHIFT_SMED = 'kraem_aps_preshift_smed';
+
+let sgcDocRevs = {
+  'KR-SYS-APS-0001': { rev: 'REV 01', estatus: 'VIGENTE', fecha: '2026-12-16' },
+  'KR-SYS-APS-0002': { rev: 'REV 01', estatus: 'VIGENTE', fecha: '2026-12-16' }
+};
+function getSgcDocMeta(code) {
+  return sgcDocRevs[code] || { rev: 'REV 01', estatus: 'VIGENTE', fecha: todayStr(0) };
+}
 
 let allParts = [], pts = [], machines = [], areasGenerales = [], dbShifts = [], molds = [], partMolds = [], moldMachines = [], boms = [], packs = [], partRoutings = [], procesos = [];
 let stockMap = {}, fifoBucketsByPart = {}, firmDemands = [], dbPos = [];
@@ -1146,7 +1159,7 @@ async function init() {
     if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
       await window.KraemPlant.loadFromSupabase();
     }
-    const [partsData, rMesMach, rAreasGen, rTurnos, rMachFb, moldsData, pmData, rMm, bomData, packsData, rRout, rProc, , rFirmReq, rDbPo] = await Promise.all([
+    const [partsData, rMesMach, rAreasGen, rTurnos, rMachFb, moldsData, pmData, rMm, bomData, packsData, rRout, rProc, , rFirmReq, rDbPo, rSgcDocs] = await Promise.all([
       cargarPartesCanonicas(),
       client.from('mes_machines').select('*').eq('active', true).order('machine_code'),
       client.from('areas_generales').select('id, nombre, planta_id, active').eq('active', true).order('nombre'),
@@ -1161,8 +1174,23 @@ async function init() {
       client.from('procesos').select('*'),
       refreshInventoryFromDB(),
       client.from('requerimientos').select('*').eq('status', 'ABIERTO').eq('tipo_demanda', 'PEDIDO_FIRME').order('due_date', { ascending: true }).order('id', { ascending: true }),
-      client.from('production_orders').select('*').in('status', ['PROGRAMADA', 'planned', 'EN_PROCESO']).order('id', { ascending: true })
+      client.from('production_orders').select('*').in('status', ['PROGRAMADA', 'planned', 'EN_PROCESO']).order('id', { ascending: true }),
+      client.from('sgc_documentos_revisiones').select('id, doc_codigo, revision, fecha_revision, estatus').in('doc_codigo', ['KR-SYS-APS-0001', 'KR-SYS-APS-0002']).order('revision', { ascending: false }).order('id', { ascending: false }).then(r => r, () => ({ data: [] }))
     ]);
+
+    if (rSgcDocs && Array.isArray(rSgcDocs.data)) {
+      ['KR-SYS-APS-0001', 'KR-SYS-APS-0002'].forEach(code => {
+        const rows = rSgcDocs.data.filter(x => x.doc_codigo === code);
+        const pick = rows.find(x => x.estatus === 'VIGENTE') || rows[0];
+        if (pick) {
+          sgcDocRevs[code] = {
+            rev: `REV ${String(pick.revision || '01').padStart(2, '0')}`,
+            estatus: pick.estatus || 'VIGENTE',
+            fecha: pick.fecha_revision || todayStr(0)
+          };
+        }
+      });
+    }
 
     const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
     const areasFiltradas = window.KraemPlant ? window.KraemPlant.filterAreasGenerales(rAreasGen.data || []) : (rAreasGen.data || []);
@@ -2597,7 +2625,23 @@ function imprimirHojasViajerasPdf(singleIdx) {
     w.traveler_printed = true;
   });
 
-  const fname = targets.length === 1 ? `Hoja_Viajera_${targets[0].wo}.pdf` : `Hojas_Viajeras_Plan_APS_${todayStr(0)}.pdf`;
+  const travMeta = getSgcDocMeta('KR-SYS-APS-0002');
+  const travEmision = pdfSafeText(new Date().toLocaleDateString('es-MX'));
+  const totalTravPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalTravPages; p++) {
+    doc.setPage(p);
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.2);
+    doc.line(14, 271.5, 202, 271.5);
+    doc.setFont(undefined, 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(pdfSafeText(`DOCUMENTO CONTROLADO SGC ISO 9001 / IATF 16949 | CODIGO: KR-SYS-APS-0002 | ${travMeta.rev} (${travMeta.estatus})`), 14, 275);
+    doc.text(`Emision: ${travEmision}`, 148, 275, { align: 'center' });
+    doc.text(`Pagina ${p} de ${totalTravPages}`, 202, 275, { align: 'right' });
+  }
+
+  const fname = targets.length === 1 ? `KR-SYS-APS-0002_Hoja_Viajera_${targets[0].wo}.pdf` : `KR-SYS-APS-0002_Hojas_Viajeras_Plan_APS_${todayStr(0)}.pdf`;
   doc.save(fname);
   renderAll();
 }
@@ -2806,6 +2850,11 @@ function drawPdfRightArrow(doc, x, cy, shaftW, shaftH, headW, headH) {
 function abrirModalPlanPdf() {
   const dateInp = document.getElementById('pdfPlanDate');
   const areaSel = document.getElementById('pdfPlanArea');
+  const badgeEl = document.getElementById('pdfIsoCodeBadge');
+  if (badgeEl) {
+    const m = getSgcDocMeta('KR-SYS-APS-0001');
+    badgeEl.textContent = `KR-SYS-APS-0001 · ${m.rev} (${m.estatus})`;
+  }
   if (dateInp) dateInp.value = localDateIso(baseDayMs || Date.now());
   if (areaSel) {
     let opts = `<option value="ALL">Todas las Áreas (${machines.length} Prensas)</option>`;
@@ -2928,9 +2977,10 @@ function renderPlanShiftPages(doc, isFirstDocPage, dateMs, shiftObj, targetMachi
     doc.text(weekdayLabel, 164, 10.6);
 
     doc.setFont(undefined, 'normal');
-    doc.setFontSize(6.8);
+    doc.setFontSize(6.6);
     doc.setTextColor(71, 85, 105);
-    const metaRight = pdfSafeText(`${shiftObj.nombre} (${sched.startStr}-${sched.endStr})${chunks.length > 1 ? ` · Pág ${pIdx + 1}/${chunks.length}` : ''}`);
+    const planDocMeta = getSgcDocMeta('KR-SYS-APS-0001');
+    const metaRight = pdfSafeText(`KR-SYS-APS-0001 | ${planDocMeta.rev} · ${shiftObj.nombre} (${sched.startStr}-${sched.endStr})${chunks.length > 1 ? ` · Pág ${pIdx + 1}/${chunks.length}` : ''}`);
     doc.text(metaRight, mx + W, 13.4, { align: 'right' });
 
     // 6 blocks x 5 machines
@@ -3166,26 +3216,26 @@ function renderPlanShiftPages(doc, isFirstDocPage, dateMs, shiftObj, targetMachi
     }
 
     // 5'S Footer Banner
-    const fy = 260;
-    const fh = 13;
+    const fy = 259;
+    const fh = 12.2;
     doc.setFillColor(241, 245, 249);
     doc.setDrawColor(15, 23, 42);
     doc.setLineWidth(0.65);
     doc.rect(mx, fy, W, fh, 'FD');
 
-    drawPdfStar(doc, mx + 12, fy + 6.5, 3.1, 1.3);
+    drawPdfStar(doc, mx + 12, fy + 6.1, 3.0, 1.25);
     doc.setTextColor(15, 23, 42);
     doc.setFont(undefined, 'bold');
     doc.setFontSize(14.5);
-    doc.text("5'S Actividad", mx + 17, fy + 8.5);
-    drawPdfStar(doc, mx + 64, fy + 6.5, 3.1, 1.3);
+    doc.text("5'S Actividad", mx + 17, fy + 8.0);
+    drawPdfStar(doc, mx + 64, fy + 6.1, 3.0, 1.25);
 
-    drawPdfRightArrow(doc, mx + 76, fy + 6.5, 16, 4.2, 6.5, 7.6);
+    drawPdfRightArrow(doc, mx + 76, fy + 6.1, 16, 4.0, 6.5, 7.2);
 
     doc.setFontSize(9.5);
     doc.setFont(undefined, 'bold');
-    doc.text('*SELECCIONAR  *ORGANIZAR  *LIMPIAR', mx + 150, fy + 5.6, { align: 'center' });
-    doc.text('*ESTANDARIZAR  *SEGUIMIENTO', mx + 150, fy + 10.6, { align: 'center' });
+    doc.text('*SELECCIONAR  *ORGANIZAR  *LIMPIAR', mx + 150, fy + 5.2, { align: 'center' });
+    doc.text('*ESTANDARIZAR  *SEGUIMIENTO', mx + 150, fy + 10.0, { align: 'center' });
   });
 }
 
@@ -3211,10 +3261,28 @@ function generarPlanProduccionPdf() {
       renderPlanShiftPages(doc, idx === 0, dateMs, sh, targetMachines);
     });
 
+    const mx = 6;
+    const rightEdge = 215.9 - mx;
+    const planDocMeta = getSgcDocMeta('KR-SYS-APS-0001');
+    const emisionStr = pdfSafeText(new Date().toLocaleDateString('es-MX'));
+    const totalPages = doc.getNumberOfPages();
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
+      doc.setDrawColor(148, 163, 184);
+      doc.setLineWidth(0.2);
+      doc.line(mx, 273.2, rightEdge, 273.2);
+      doc.setFont(undefined, 'normal');
+      doc.setFontSize(6.2);
+      doc.setTextColor(71, 85, 105);
+      doc.text(pdfSafeText(`DOCUMENTO CONTROLADO SGC ISO 9001 / IATF 16949 | CODIGO: KR-SYS-APS-0001 | ${planDocMeta.rev} (${planDocMeta.estatus})`), mx, 276.4);
+      doc.text(`Emision: ${emisionStr}`, 148, 276.4, { align: 'center' });
+      doc.text(`Pagina ${p} de ${totalPages}`, rightEdge, 276.4, { align: 'right' });
+    }
+
     const shiftSlug = shiftVal === 'BOTH'
       ? 'T1_T2'
       : pdfSafeText(selectedShifts[0].nombre || 'Turno').replace(/\s+/g, '_');
-    doc.save(`Plan_Produccion_${dateStr}_${shiftSlug}.pdf`);
+    doc.save(`KR-SYS-APS-0001_Plan_Produccion_${dateStr}_${shiftSlug}.pdf`);
     cerrarModalPlanPdf();
   } catch (err) {
     console.error('PDF Plan Diario error:', err);
