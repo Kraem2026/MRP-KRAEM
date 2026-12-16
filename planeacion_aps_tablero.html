@@ -625,6 +625,7 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
           <button type="button" class="g-pill" data-gf="SHORTAGE" onclick="setGanttFilter('SHORTAGE')">Corto Mat</button>
         </div>
         <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" onclick="abrirModalPlanPdf()" style="border-color:var(--status-smed-border);color:var(--status-smed-text);"><i class="fas fa-file-pdf"></i> PDF Plan Diario</button>
           <button type="button" class="btn btn-sm" onclick="exportarPlanExcel()" style="border-color:var(--status-running-border);color:var(--status-running-text);"><i class="fas fa-file-excel"></i> Exportar Excel</button>
           <button type="button" class="btn btn-sm" onclick="imprimirTablaPlan()"><i class="fas fa-print"></i> Imprimir Tabla</button>
         </div>
@@ -792,6 +793,37 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">
       <button class="btn btn-sm" onclick="cerrarKittingModal()">Cancelar</button>
       <button class="btn btn-pub btn-sm" id="btnConfirmKit" onclick="confirmarKittingWms()"><i class="fas fa-check-double"></i> Confirmar Salida FIFO y Marcar SURTIDO</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL PDF PLAN DE PRODUCCION DIARIO (FORMATO PLANTA) -->
+<div class="modal" id="planPdfModal" onclick="if(event.target===this)cerrarModalPlanPdf()">
+  <div class="modal-card" style="max-width:500px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h3 style="margin:0;"><i class="fas fa-file-pdf" style="color:var(--status-smed-text)"></i> PDF Plan de Producción Diario (Formato Planta)</h3>
+      <button class="btn btn-sm" onclick="cerrarModalPlanPdf()"><i class="fas fa-times"></i></button>
+    </div>
+    <p style="font-size:11.5px;color:var(--text-secondary);margin:6px 0 10px;">Genera el formato clásico de piso con bloques de 5 prensas por fila, horarios reales de <code>rh_turnos</code> para Turno 1 (<code>DIA</code>) y Turno 2 (<code>NOCHE</code>) y pie de página 5'S Actividad.</p>
+    <div class="row-2">
+      <div>
+        <label>Fecha del Plan *</label>
+        <input type="date" id="pdfPlanDate" onchange="actualizarTurnosModalPdf()">
+      </div>
+      <div>
+        <label>Turno a Imprimir *</label>
+        <select id="pdfPlanShift" onchange="actualizarResumenModalPdf()"></select>
+      </div>
+    </div>
+    <label>Área / Prensas</label>
+    <select id="pdfPlanArea" onchange="actualizarResumenModalPdf()"></select>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:10px;text-transform:none;font-size:12px;color:var(--text-primary);cursor:pointer;">
+      <input type="checkbox" id="pdfPlanOnlyLoaded" style="width:auto;" onchange="actualizarResumenModalPdf()"> Solo incluir prensas con órdenes programadas (desmarcado = formato completo con prensas vacías)
+    </label>
+    <div id="pdfPlanHint" style="margin-top:10px;padding:8px 10px;border-radius:6px;background:var(--bg-surface-elevated);font-size:11.5px;color:var(--text-secondary);"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+      <button class="btn btn-sm" onclick="cerrarModalPlanPdf()">Cancelar</button>
+      <button class="btn btn-pub btn-sm" onclick="generarPlanProduccionPdf()"><i class="fas fa-download"></i> Descargar PDF Plan Diario</button>
     </div>
   </div>
 </div>
@@ -1059,13 +1091,13 @@ function fmtDT(ms) {
 }
 
 async function cargarPartesCanonicas() {
-  const cols = 'id, part_number, part_name, product_type, unit_of_measure, uom, safety_stock, min_lot_size, lot_rounding, lead_time_days, scrap_pct, std_pack, cavities, cycle_time_seg, obsolete, is_archived_duplicate';
+  const cols = 'id, part_number, part_name, project, resin_type, resin_grade, color, product_type, unit_of_measure, uom, safety_stock, min_lot_size, lot_rounding, lead_time_days, scrap_pct, std_pack, cavities, cycle_time_seg, obsolete, is_archived_duplicate';
   if (window.fetchAllRows) {
     try {
       const data = await window.fetchAllRows('parts', { select: cols, filter: q => q.eq('obsolete', false).eq('is_archived_duplicate', false), orderBy: 'part_number' });
       return Array.isArray(data) ? data : (data?.data || []);
     } catch (_) {
-      const fb = await window.fetchAllRows('parts', { select: 'id, part_number, part_name, product_type, unit_of_measure, uom, safety_stock, min_lot_size, lot_rounding, lead_time_days, scrap_pct, std_pack, cavities, cycle_time_seg, obsolete', filter: q => q.eq('obsolete', false), orderBy: 'part_number' });
+      const fb = await window.fetchAllRows('parts', { select: 'id, part_number, part_name, project, resin_type, resin_grade, color, product_type, unit_of_measure, uom, safety_stock, min_lot_size, lot_rounding, lead_time_days, scrap_pct, std_pack, cavities, cycle_time_seg, obsolete', filter: q => q.eq('obsolete', false), orderBy: 'part_number' });
       return (Array.isArray(fb) ? fb : (fb?.data || [])).filter(p => !p.is_archived_duplicate);
     }
   }
@@ -2398,6 +2430,492 @@ function imprimirHojasViajerasPdf(singleIdx) {
   const fname = targets.length === 1 ? `Hoja_Viajera_${targets[0].wo}.pdf` : `Hojas_Viajeras_Plan_APS_${todayStr(0)}.pdf`;
   doc.save(fname);
   renderAll();
+}
+
+/* ==================== PLAN DE PRODUCCION DIARIO PDF (FORMATO PLANTA) ==================== */
+function pdfSafeText(str) {
+  return String(str ?? '')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function sortMachinesForPlanSheet(machList) {
+  return [...(machList || [])].sort((a, b) => {
+    const ca = String(a.machine_code || a.machine_name || '').trim();
+    const cb = String(b.machine_code || b.machine_name || '').trim();
+    const ma = ca.match(/^(?:LS|NIS)-(\d+)$/i);
+    const mb = cb.match(/^(?:LS|NIS)-(\d+)$/i);
+    if (ma && mb) return Number(ma[1]) - Number(mb[1]);
+    if (ma) return -1;
+    if (mb) return 1;
+    const ka = `${getMachineAreaName(a)} ${ca}`;
+    const kb = `${getMachineAreaName(b)} ${cb}`;
+    return ka.localeCompare(kb, 'es', { numeric: true });
+  });
+}
+
+function formatMachinePlanHeader(m) {
+  const code = String(m?.machine_code || m?.machine_name || 'PRENSA').trim();
+  const areaTag = String(m?.production_area || getMachineAreaName(m) || '').toUpperCase();
+  const tonPart = m?.tonnage ? ` (${m.tonnage})` : '';
+  const numMatch = code.match(/^(?:LS|NIS)-(\d+)$/i);
+  if (numMatch) {
+    return pdfSafeText(`#${Number(numMatch[1])}${tonPart} ${areaTag}`);
+  }
+  return pdfSafeText(`${code}${tonPart}`);
+}
+
+function getShiftPeriodLabel(shiftObj) {
+  return Number(shiftObj?.startHr ?? 7.5) < 14 ? 'DIA' : 'NOCHE';
+}
+
+function getPlanShiftSchedule(dateMs, shiftObj) {
+  const rawList = (dbShifts && dbShifts.length) ? dbShifts : DEFAULT_SHIFTS_FALLBACK;
+  const raw = rawList.find(x => String(x.id || '') === String(shiftObj?.id || '')) || rawList[shiftObj?.idx || 0] || {};
+  const useActive = Boolean(shiftObj?.active && Number(shiftObj?.hours || 0) > 0);
+  const fallbackStart = Number(shiftObj?.idx || 0) === 0 ? 7.5 : 20.5;
+  const fallbackDur = Number(shiftObj?.idx || 0) === 0 ? 11 : 8;
+  const startHr = useActive
+    ? Number(shiftObj.startHr)
+    : parseTimeToHours(raw.entrada_lunes || shiftObj?.startStr, fallbackStart);
+  const durationHrs = useActive
+    ? Number(shiftObj.hours)
+    : Math.max(1, Number(raw.h_lunes || fallbackDur));
+  const startStr = useActive
+    ? (shiftObj.startStr || fmtHHMM(raw.entrada_lunes, '07:30'))
+    : fmtHHMM(raw.entrada_lunes || shiftObj?.startStr, '07:30');
+  const endStr = useActive
+    ? (shiftObj.endStr || fmtHHMM(raw.salida_lunes, '18:30'))
+    : fmtHHMM(raw.salida_lunes || shiftObj?.endStr, '18:30');
+
+  const isNight = startHr >= 14;
+  const fmtSlot = (hrFloat) => {
+    const wrapped = ((hrFloat % 24) + 24) % 24;
+    let h = Math.floor(wrapped + 1e-6);
+    let m = Math.round((wrapped - h) * 60);
+    if (m >= 60) { h = (h + 1) % 24; m = 0; }
+    const hStr = isNight ? String(h).padStart(2, '0') : String(h);
+    return `${hStr}:${String(m).padStart(2, '0')}`;
+  };
+
+  let offsets;
+  if (Math.abs(startHr - 7.5) < 0.01 && durationHrs >= 10.5) {
+    offsets = [0, 2, 3.5, 6.5, 8.5, 10.5];
+  } else if (Math.abs(startHr - 20.5) < 0.01 && durationHrs >= 10.5) {
+    offsets = [0, 2, 3.5, 6.5, 8.5, 10.5];
+  } else if (Math.abs(startHr - 20.5) < 0.01 && durationHrs >= 7.5 && durationHrs <= 8.5) {
+    offsets = [0, 1.5, 3, 4.5, 6, 7.5];
+  } else {
+    offsets = [0, 1, 2, 3, 4, 5].map(i => +(i * (durationHrs / 6)).toFixed(2));
+  }
+
+  const startMs = dateMs + startHr * 3600000;
+  const endMs = startMs + durationHrs * 3600000;
+  const slots = offsets.map(off => ({
+    label: fmtSlot(startHr + off),
+    offsetHrs: off,
+    ms: startMs + off * 3600000
+  }));
+
+  return {
+    startMs,
+    endMs,
+    durationHrs,
+    startStr,
+    endStr,
+    periodLabel: getShiftPeriodLabel({ startHr }),
+    slots
+  };
+}
+
+function getWoResinForPlan(w, p) {
+  if (p?.resin_grade && String(p.resin_grade).trim()) return pdfSafeText(p.resin_grade);
+  const combo = [p?.resin_type, p?.color].filter(Boolean).join(' ').trim();
+  if (combo) return pdfSafeText(combo);
+  const children = boms
+    .filter(b => Number(b.parent_id) === Number(w?.part_id))
+    .map(b => allParts.find(x => Number(x.id) === Number(b.child_id)))
+    .filter(Boolean);
+  const mpChild = children.find(c => /MP|RESIN|MAT/i.test(String(c.product_type || ''))) || children[0];
+  return pdfSafeText(mpChild ? (mpChild.part_name || mpChild.part_number || '') : '');
+}
+
+function drawPdfStar(doc, cx, cy, outerR, innerR) {
+  doc.setFillColor(15, 23, 42);
+  let px = cx;
+  let py = cy - outerR;
+  const x0 = px;
+  const y0 = py;
+  const segs = [];
+  for (let i = 1; i < 10; i++) {
+    const r = (i % 2 === 0) ? outerR : innerR;
+    const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+    const nx = cx + r * Math.cos(ang);
+    const ny = cy + r * Math.sin(ang);
+    segs.push([nx - px, ny - py]);
+    px = nx;
+    py = ny;
+  }
+  doc.lines(segs, x0, y0, [1, 1], 'F', true);
+}
+
+function drawPdfRightArrow(doc, x, cy, shaftW, shaftH, headW, headH) {
+  const hh = shaftH / 2;
+  const Hh = headH / 2;
+  const x0 = x;
+  const y0 = cy - hh;
+  const segs = [
+    [shaftW, 0],
+    [0, -(Hh - hh)],
+    [headW, Hh],
+    [-headW, Hh],
+    [0, -(Hh - hh)],
+    [-shaftW, 0]
+  ];
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.45);
+  doc.lines(segs, x0, y0, [1, 1], 'S', true);
+}
+
+function abrirModalPlanPdf() {
+  const dateInp = document.getElementById('pdfPlanDate');
+  const areaSel = document.getElementById('pdfPlanArea');
+  if (dateInp) dateInp.value = localDateIso(baseDayMs);
+  if (areaSel) {
+    let opts = `<option value="ALL">Todas las Áreas (${machines.length} Prensas)</option>`;
+    areasGenerales.forEach(a => {
+      const cnt = machines.filter(m => Number(m.area_general_id) === Number(a.id)).length;
+      if (cnt > 0) opts += `<option value="${esc(a.id)}">${esc(a.nombre)} (${cnt})</option>`;
+    });
+    areaSel.innerHTML = opts;
+    areaSel.value = [...areaSel.options].some(o => o.value === apsAreaFilter) ? apsAreaFilter : 'ALL';
+  }
+  actualizarTurnosModalPdf(true);
+  document.getElementById('planPdfModal').classList.add('open');
+}
+
+function cerrarModalPlanPdf() {
+  document.getElementById('planPdfModal').classList.remove('open');
+}
+
+function actualizarTurnosModalPdf(trySyncFromBoard = false) {
+  const dateStr = document.getElementById('pdfPlanDate')?.value || localDateIso(baseDayMs);
+  const dateMs = dayStartMs(dateStr);
+  const shSel = document.getElementById('pdfPlanShift');
+  if (!shSel) return;
+  const prev = trySyncFromBoard ? (apsShiftFilter !== 'ALL' ? apsShiftFilter : 'BOTH') : (shSel.value || 'BOTH');
+  const shifts = getDayShifts(dateMs);
+  let opts = `<option value="BOTH">Ambos Turnos (${shifts.map(s => `${s.nombre} ${getShiftPeriodLabel(s)}`).join(' + ')})</option>`;
+  shifts.forEach(s => {
+    const sched = getPlanShiftSchedule(dateMs, s);
+    opts += `<option value="${esc(s.id)}">${esc(s.nombre)} — ${sched.periodLabel} (${sched.startStr}–${sched.endStr})${s.active ? '' : ' [Extra Fin Sem]'}</option>`;
+  });
+  shSel.innerHTML = opts;
+  shSel.value = [...shSel.options].some(o => o.value === prev) ? prev : 'BOTH';
+  actualizarResumenModalPdf();
+}
+
+function getFilteredMachinesForPlanPdf() {
+  const areaVal = document.getElementById('pdfPlanArea')?.value || 'ALL';
+  const onlyLoaded = Boolean(document.getElementById('pdfPlanOnlyLoaded')?.checked);
+  const dateStr = document.getElementById('pdfPlanDate')?.value || localDateIso(baseDayMs);
+  const dateMs = dayStartMs(dateStr);
+  const shiftVal = document.getElementById('pdfPlanShift')?.value || 'BOTH';
+  const dayShifts = getDayShifts(dateMs);
+  const selectedShifts = shiftVal === 'BOTH' ? dayShifts : dayShifts.filter(s => String(s.id) === String(shiftVal));
+
+  let list = machines.filter(m => areaVal === 'ALL' || String(m.area_general_id) === String(areaVal));
+  if (onlyLoaded) {
+    const schedules = selectedShifts.map(s => getPlanShiftSchedule(dateMs, s));
+    list = list.filter(m => wos.some(w =>
+      !w.inBacklog &&
+      sameId(w.machine_id, m.id) &&
+      schedules.some(sc => w.end_ms > sc.startMs && w.start_ms < sc.endMs)
+    ));
+  }
+  return sortMachinesForPlanSheet(list);
+}
+
+function actualizarResumenModalPdf() {
+  const hint = document.getElementById('pdfPlanHint');
+  if (!hint) return;
+  const dateStr = document.getElementById('pdfPlanDate')?.value || localDateIso(baseDayMs);
+  const dateMs = dayStartMs(dateStr);
+  const shiftVal = document.getElementById('pdfPlanShift')?.value || 'BOTH';
+  const dayShifts = getDayShifts(dateMs);
+  const selectedShifts = shiftVal === 'BOTH' ? dayShifts : dayShifts.filter(s => String(s.id) === String(shiftVal));
+  const targetMachs = getFilteredMachinesForPlanPdf();
+  const pagesPerShift = Math.max(1, Math.ceil(targetMachs.length / 30));
+  const totalPages = selectedShifts.length * pagesPerShift;
+
+  const schedLines = selectedShifts.map(s => {
+    const sc = getPlanShiftSchedule(dateMs, s);
+    return `<div>• <strong>${esc(s.nombre)} (${sc.periodLabel})</strong>: ${sc.slots.map(sl => sl.label).join(' · ')}</div>`;
+  }).join('');
+
+  hint.innerHTML = `<div style="font-weight:700;color:var(--text-primary);margin-bottom:4px;">Prensas incluidas: ${targetMachs.length} · Páginas PDF: ${totalPages}</div>${schedLines}`;
+}
+
+function renderPlanShiftPages(doc, isFirstDocPage, dateMs, shiftObj, targetMachines) {
+  const sched = getPlanShiftSchedule(dateMs, shiftObj);
+  const mx = 6;
+  const W = 215.9 - mx * 2; // 203.9 mm (Letter Portrait)
+  const gridTopY = 14.5;
+  const blockH = 40.5;
+  const hdrH = 6.3;
+  const rowH = 5.7;
+  const colHoraW = 10.5;
+  const machW = (W - colHoraW) / 5;
+  const subLeftW = 10.68;
+  const subRightW = machW - subLeftW;
+
+  const monthsEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const weekdaysEs = ['DOMINGO', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO'];
+  const dt = new Date(dateMs);
+  const dateLabel = `${dt.getDate()}-${monthsEn[dt.getMonth()]}`;
+  const weekdayLabel = weekdaysEs[dt.getDay()] || '';
+
+  const chunks = [];
+  for (let i = 0; i < targetMachines.length; i += 30) {
+    chunks.push(targetMachines.slice(i, i + 30));
+  }
+  if (!chunks.length) chunks.push([]);
+
+  chunks.forEach((pageMachines, pIdx) => {
+    if (!isFirstDocPage || pIdx > 0) doc.addPage();
+
+    // Header bar
+    doc.setFillColor(15, 23, 42);
+    doc.rect(mx, 7.6, 3.2, 3.2, 'F');
+    doc.setTextColor(15, 23, 42);
+    doc.setFont(undefined, 'bold');
+    doc.setFontSize(13);
+    doc.text('Production Plan', mx + 4.4, 10.6);
+
+    doc.setFontSize(11.5);
+    doc.text(dateLabel, 88, 10.6, { align: 'center' });
+
+    doc.setFontSize(13);
+    doc.text(sched.periodLabel, 136, 10.6);
+
+    doc.setFontSize(11.5);
+    doc.text(weekdayLabel, 164, 10.6);
+
+    doc.setFont(undefined, 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(71, 85, 105);
+    const metaRight = pdfSafeText(`${shiftObj.nombre} (${sched.startStr}-${sched.endStr})${chunks.length > 1 ? ` · Pág ${pIdx + 1}/${chunks.length}` : ''}`);
+    doc.text(metaRight, mx + W, 13.4, { align: 'right' });
+
+    // 6 blocks x 5 machines
+    for (let b = 0; b < 6; b++) {
+      const by = gridTopY + b * blockH;
+
+      // Header row fill & corner Mach/Hora
+      doc.setFillColor(203, 213, 225);
+      doc.rect(mx, by, W, hdrH, 'F');
+
+      doc.setDrawColor(15, 23, 42);
+      doc.setLineWidth(0.25);
+      doc.line(mx, by, mx + colHoraW, by + hdrH);
+
+      doc.setTextColor(15, 23, 42);
+      doc.setFont(undefined, 'bold');
+      doc.setFontSize(4.8);
+      doc.text('Mach', mx + colHoraW - 0.8, by + 2.3, { align: 'right' });
+      doc.text('Hora', mx + 0.8, by + hdrH - 1.1, { align: 'left' });
+
+      // Machine headers
+      const blockMachs = [];
+      for (let c = 0; c < 5; c++) {
+        const m = pageMachines[b * 5 + c] || null;
+        blockMachs.push(m);
+        if (m) {
+          const cx = mx + colHoraW + c * machW;
+          const mHdr = formatMachinePlanHeader(m);
+          doc.setFont(undefined, 'bold');
+          doc.setFontSize(6.5);
+          const lines = doc.splitTextToSize(mHdr, machW - 2).slice(0, 2);
+          if (lines.length === 1) {
+            doc.text(lines[0], cx + machW / 2, by + 4.1, { align: 'center' });
+          } else {
+            doc.setFontSize(5.7);
+            doc.text(lines[0], cx + machW / 2, by + 2.7, { align: 'center' });
+            doc.text(lines[1], cx + machW / 2, by + 5.2, { align: 'center' });
+          }
+        }
+      }
+
+      // Compute WO slots per machine in this block
+      const blockGridData = blockMachs.map(m => {
+        const rows = Array.from({ length: 6 }, () => ({ left: '', right: [], boldRight: false }));
+        if (!m) return rows;
+        const mWos = wos
+          .filter(w => !w.inBacklog && sameId(w.machine_id, m.id) && w.end_ms > sched.startMs && w.start_ms < sched.endMs)
+          .sort((a, b) => a.start_ms - b.start_ms);
+
+        const occupiedStart = new Set();
+        const placements = [];
+        mWos.forEach(w => {
+          let rIdx = 0;
+          if (w.start_ms > sched.startMs) {
+            for (let i = 0; i < sched.slots.length; i++) {
+              if (sched.slots[i].ms <= w.start_ms + 60000) rIdx = i;
+            }
+          }
+          while (rIdx < 5 && occupiedStart.has(rIdx)) rIdx++;
+          if (!occupiedStart.has(rIdx)) {
+            occupiedStart.add(rIdx);
+            placements.push({ w, rIdx });
+          }
+        });
+
+        placements.forEach(({ w, rIdx }) => {
+          const p = allParts.find(x => Number(x.id) === Number(w.part_id)) || {};
+          const mo = molds.find(x => sameId(x.id, w.mold_id)) || {};
+          const proj = pdfSafeText(p.project || mo.project || '').slice(0, 12);
+          const partName = pdfSafeText(p.part_name || p.part_number || w.wo);
+          rows[rIdx] = { left: proj, right: [partName], boldRight: true };
+
+          if (rIdx + 1 < 6 && !occupiedStart.has(rIdx + 1)) {
+            const qtyLabel = Number(w.cav || 0) > 0
+              ? `${Math.ceil(Number(w.qty || 0) / Number(w.cav))} TIRO`
+              : `${w.qty} PZA`;
+            const resinTxt = getWoResinForPlan(w, p);
+            const pnTxt = pdfSafeText(p.part_number || '');
+            rows[rIdx + 1] = {
+              left: pdfSafeText(qtyLabel).slice(0, 12),
+              right: [resinTxt, pnTxt].filter(Boolean),
+              boldRight: false
+            };
+          }
+        });
+        return rows;
+      });
+
+      // Draw 6 time rows
+      for (let r = 0; r < 6; r++) {
+        const ry = by + hdrH + r * rowH;
+
+        // Time cell
+        doc.setFillColor(241, 245, 249);
+        doc.rect(mx, ry, colHoraW, rowH, 'F');
+        doc.setDrawColor(100, 116, 139);
+        doc.setLineWidth(0.16);
+        doc.rect(mx, ry, colHoraW, rowH);
+
+        doc.setTextColor(15, 23, 42);
+        doc.setFont(undefined, 'bold');
+        doc.setFontSize(6.3);
+        doc.text(sched.slots[r].label, mx + colHoraW / 2, ry + 3.9, { align: 'center' });
+
+        // Machine sub-cells
+        for (let c = 0; c < 5; c++) {
+          const cx = mx + colHoraW + c * machW;
+          doc.setDrawColor(100, 116, 139);
+          doc.setLineWidth(0.16);
+          doc.rect(cx, ry, machW, rowH);
+          doc.line(cx + subLeftW, ry, cx + subLeftW, ry + rowH);
+
+          const cell = blockGridData[c][r];
+          if (cell.left) {
+            doc.setFont(undefined, 'normal');
+            doc.setFontSize(5.2);
+            const lLines = doc.splitTextToSize(cell.left, subLeftW - 1.0).slice(0, 2);
+            if (lLines.length === 1) {
+              doc.text(lLines[0], cx + subLeftW / 2, ry + 3.8, { align: 'center' });
+            } else {
+              doc.setFontSize(4.6);
+              doc.text(lLines[0], cx + subLeftW / 2, ry + 2.4, { align: 'center' });
+              doc.text(lLines[1], cx + subLeftW / 2, ry + 4.7, { align: 'center' });
+            }
+          }
+          if (cell.right && cell.right.length) {
+            doc.setFont(undefined, cell.boldRight ? 'bold' : 'normal');
+            let rLines = [];
+            cell.right.forEach(txt => {
+              const split = doc.splitTextToSize(txt, subRightW - 1.4);
+              rLines.push(...split);
+            });
+            rLines = rLines.slice(0, 2);
+            if (rLines.length === 1) {
+              doc.setFontSize(cell.boldRight ? 5.7 : 5.4);
+              doc.text(rLines[0], cx + subLeftW + subRightW / 2, ry + 3.8, { align: 'center' });
+            } else if (rLines.length >= 2) {
+              doc.setFontSize(5.0);
+              doc.text(rLines[0], cx + subLeftW + subRightW / 2, ry + 2.5, { align: 'center' });
+              doc.text(rLines[1], cx + subLeftW + subRightW / 2, ry + 4.8, { align: 'center' });
+            }
+          }
+        }
+      }
+
+      // Bold block borders & column dividers
+      doc.setDrawColor(15, 23, 42);
+      doc.setLineWidth(0.42);
+      doc.line(mx, by + hdrH, mx + W, by + hdrH);
+      for (let c = 0; c <= 4; c++) {
+        const vx = mx + colHoraW + c * machW;
+        doc.line(vx, by, vx, by + blockH);
+      }
+      doc.setLineWidth(0.5);
+      doc.rect(mx, by, W, blockH);
+    }
+
+    // 5'S Footer Banner
+    const fy = 260;
+    const fh = 13;
+    doc.setFillColor(241, 245, 249);
+    doc.setDrawColor(15, 23, 42);
+    doc.setLineWidth(0.65);
+    doc.rect(mx, fy, W, fh, 'FD');
+
+    drawPdfStar(doc, mx + 12, fy + 6.5, 3.1, 1.3);
+    doc.setTextColor(15, 23, 42);
+    doc.setFont(undefined, 'bold');
+    doc.setFontSize(14.5);
+    doc.text("5'S Actividad", mx + 17, fy + 8.5);
+    drawPdfStar(doc, mx + 64, fy + 6.5, 3.1, 1.3);
+
+    drawPdfRightArrow(doc, mx + 76, fy + 6.5, 16, 4.2, 6.5, 7.6);
+
+    doc.setFontSize(9.5);
+    doc.setFont(undefined, 'bold');
+    doc.text('*SELECCIONAR *SIMPLIFICAR *LIMPIEZA', mx + 150, fy + 5.6, { align: 'center' });
+    doc.text('*ESTANDARIZAR *SEGUIMIENTO', mx + 150, fy + 10.6, { align: 'center' });
+  });
+}
+
+function generarPlanProduccionPdf() {
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    return alert('Librería jsPDF no cargada; recarga la página.');
+  }
+  const dateStr = document.getElementById('pdfPlanDate')?.value || localDateIso(baseDayMs);
+  const dateMs = dayStartMs(dateStr);
+  const shiftVal = document.getElementById('pdfPlanShift')?.value || 'BOTH';
+  const dayShifts = getDayShifts(dateMs);
+  const selectedShifts = shiftVal === 'BOTH' ? dayShifts : dayShifts.filter(s => String(s.id) === String(shiftVal));
+  if (!selectedShifts.length) {
+    return alert('No se encontraron turnos configurados en rh_turnos para esta fecha.');
+  }
+
+  const targetMachines = getFilteredMachinesForPlanPdf();
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'letter', orientation: 'portrait' });
+
+  selectedShifts.forEach((sh, idx) => {
+    renderPlanShiftPages(doc, idx === 0, dateMs, sh, targetMachines);
+  });
+
+  const shiftSlug = shiftVal === 'BOTH'
+    ? 'T1_T2'
+    : pdfSafeText(selectedShifts[0].nombre || 'Turno').replace(/\s+/g, '_');
+  doc.save(`Plan_Produccion_${dateStr}_${shiftSlug}.pdf`);
+  cerrarModalPlanPdf();
 }
 
 /* ==================== PUBLICACIÓN IDEMPOTENTE SIN DUPLICADOS ==================== */
