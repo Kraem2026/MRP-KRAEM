@@ -479,7 +479,7 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
       <span>Operaciones &amp; Planta / 1.2 Planeación MRP-APS /</span>
       <strong id="lblTitle">Tablero de Prensa &amp; Hoja Viajera</strong>
       <span id="sourceBadge" class="badge b-info">Sincronizando...</span>
-      <button type="button" class="btn btn-sm" onclick="togglePackConfig()" title="Parámetros de empaque retornable"><i class="fas fa-sliders-h"></i> Empaque</button>
+      <button type="button" class="btn btn-sm" onclick="togglePackConfig()" title="Parámetros de empaque retornable y montadores SMED"><i class="fas fa-sliders-h"></i> Empaque &amp; SMED</button>
     </div>
     <div class="sub-actions">
       <button class="btn" id="btnGenAps" onclick="generarPropuestaAutomatica()"><i class="fas fa-wand-magic-sparkles" style="color:var(--border-focus)"></i> <span id="lblBtnGen">Generar Plan APS</span></button>
@@ -511,6 +511,13 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
         <span style="font-size:11px;color:var(--text-secondary);">Días retorno:</span>
         <input type="number" id="cfgRetDays" value="2" min="1" max="7" style="width:60px;padding:4px 7px;">
       </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <span style="font-size:11px;color:var(--text-secondary);">Montadores SMED:</span>
+        <input type="number" id="cfgMaxSmedCrew" value="1" min="1" max="10" style="width:56px;padding:4px 7px;" onchange="onChangeSmedParams()" title="Máximo de cambios de molde simultáneos dentro del turno">
+      </div>
+      <label style="display:inline-flex;align-items:center;gap:5px;margin:0;text-transform:none;font-size:11px;color:var(--text-primary);cursor:pointer;" title="Los cambios para arrancar a las 07:30 y 20:30 los realiza Mtto en tiempo extra previo">
+        <input type="checkbox" id="cfgPreShiftSmed" checked style="width:auto;" onchange="onChangeSmedParams()"> Arranques en T.Extra Mtto (07:30/20:30)
+      </label>
       <button class="btn btn-sm btn-primary-act" onclick="generarPropuestaAutomatica()"><i class="fas fa-sync"></i> Recalcular</button>
     </div>
   </div>
@@ -833,6 +840,8 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
 const LS_APS_CACHE = 'kraem_aps_board_cache_v3';
 const LS_PRINTED_TRAVELERS = 'kraem_aps_printed_viajeras_v1';
 const LS_HIDE_BACKLOG = 'kraem_aps_hide_backlog';
+const LS_SMED_CREW = 'kraem_aps_smed_crew';
+const LS_PRESHIFT_SMED = 'kraem_aps_preshift_smed';
 
 let allParts = [], pts = [], machines = [], areasGenerales = [], dbShifts = [], molds = [], partMolds = [], moldMachines = [], boms = [], packs = [], partRoutings = [], procesos = [];
 let stockMap = {}, fifoBucketsByPart = {}, firmDemands = [], dbPos = [];
@@ -921,7 +930,9 @@ function getAvailableCapHours(horizonDays) {
 }
 
 function getShiftDisplayForWo(w) {
-  const refMs = w.start_ms || w.min_start_ms || (baseDayMs + getDefaultDayStartHr(baseDayMs) * 3600000);
+  const refMs = (w.smed_mode === 'TIEMPO_EXTRA' && w.setup_end_ms)
+    ? w.setup_end_ms
+    : (w.start_ms || w.min_start_ms || (baseDayMs + getDefaultDayStartHr(baseDayMs) * 3600000));
   const ds = getDayShifts(refMs);
   if (!ds.length) return { shiftId: '0', nombre: 'Turno 1', horario: '07:30-18:30' };
   const d = new Date(refMs);
@@ -1191,9 +1202,32 @@ async function init() {
     `<option value="${m.id}">${esc(m.machine_code || m.machine_name)} (${m.tonnage || '?'} Ton)</option>`
   ).join('');
 
+  const savedCrew = localStorage.getItem(LS_SMED_CREW);
+  if (savedCrew && document.getElementById('cfgMaxSmedCrew')) {
+    document.getElementById('cfgMaxSmedCrew').value = Math.max(1, Number(savedCrew) || 1);
+  }
+  const savedPre = localStorage.getItem(LS_PRESHIFT_SMED);
+  if (savedPre !== null && document.getElementById('cfgPreShiftSmed')) {
+    document.getElementById('cfgPreShiftSmed').checked = savedPre !== '0';
+  }
+
   populateFilterDropdowns();
   applyBacklogVisibility();
   construirTableroDesdeBD(false);
+}
+
+function onChangeSmedParams() {
+  const crewEl = document.getElementById('cfgMaxSmedCrew');
+  const preEl = document.getElementById('cfgPreShiftSmed');
+  if (crewEl) {
+    const val = Math.max(1, Math.min(10, Number(crewEl.value || 1)));
+    crewEl.value = val;
+    localStorage.setItem(LS_SMED_CREW, String(val));
+  }
+  if (preEl) {
+    localStorage.setItem(LS_PRESHIFT_SMED, preEl.checked ? '1' : '0');
+  }
+  reprogramarCascada();
 }
 
 function getPartPackagingLimit(part) {
@@ -1405,8 +1439,78 @@ function getWoTimingPreview(w, sameMold) {
   return { prodHrs, effectiveSetupMin, totalHrs: prodHrs + effectiveSetupMin / 60 };
 }
 
+function getActiveShiftWindowsAround(tsMs) {
+  const d = new Date(Number(tsMs || baseDayMs || Date.now()));
+  d.setHours(0, 0, 0, 0);
+  const d0 = d.getTime();
+  const wins = [];
+  for (let off = -1; off <= 2; off++) {
+    const dMs = d0 + off * 86400000;
+    getDayShifts(dMs).forEach(s => {
+      if (s.active && Number(s.hours || 0) > 0) {
+        const startMs = dMs + s.startHr * 3600000;
+        const endMs = startMs + Number(s.hours) * 3600000;
+        wins.push({ startMs, endMs, shift: s });
+      }
+    });
+  }
+  wins.sort((a, b) => a.startMs - b.startMs);
+  return wins;
+}
+
+function findShiftContaining(tsMs) {
+  const wins = getActiveShiftWindowsAround(tsMs);
+  return wins.find(w => w.startMs <= tsMs && tsMs < w.endMs) || null;
+}
+
+function findNextShiftWithin(tsMs, maxGapHrs = 4) {
+  const wins = getActiveShiftWindowsAround(tsMs);
+  const maxMs = maxGapHrs * 3600000;
+  return wins.find(w => w.startMs >= tsMs && (w.startMs - tsMs) <= maxMs) || null;
+}
+
+function getClosestShiftStartMs(tsMs) {
+  const d = new Date(Number(tsMs || baseDayMs || Date.now()));
+  d.setHours(0, 0, 0, 0);
+  const d0 = d.getTime();
+  let bestMs = null;
+  let bestDiff = Infinity;
+  for (let off = -1; off <= 1; off++) {
+    const dMs = d0 + off * 86400000;
+    getDayShifts(dMs).forEach(s => {
+      const sStartMs = dMs + s.startHr * 3600000;
+      const diff = Math.abs(tsMs - sStartMs);
+      if (diff <= 15 * 60000 && diff < bestDiff) {
+        bestDiff = diff;
+        bestMs = sStartMs;
+      }
+    });
+  }
+  return bestMs;
+}
+
+function isNearShiftStart(tsMs) {
+  return getClosestShiftStartMs(tsMs) !== null;
+}
+
+function findEarliestSmedSlot(desiredStartMs, durationMs, maxConcurrent, intervals) {
+  let t = desiredStartMs;
+  for (let guard = 0; guard < 200; guard++) {
+    const tEnd = t + durationMs;
+    const overlapping = intervals.filter(iv => iv.start < tEnd && iv.end > t);
+    if (overlapping.length < maxConcurrent) return t;
+    const earliestEnd = Math.min(...overlapping.map(iv => iv.end));
+    t = Math.max(t + 60000, earliestEnd);
+  }
+  return t;
+}
+
 function reprogramarCascada() {
   const defStartHr = getDefaultDayStartHr(baseDayMs);
+  const maxConcurrentSmed = Math.max(1, Number(document.getElementById('cfgMaxSmedCrew')?.value || 1));
+  const preShiftOvertime = document.getElementById('cfgPreShiftSmed')?.checked !== false;
+  const midShiftSmedIntervals = [];
+
   const machFreeAt = {};
   const lastMoldByMach = {};
   machines.forEach(m => { machFreeAt[m.id] = baseDayMs + defStartHr * 3600000; });
@@ -1422,26 +1526,73 @@ function reprogramarCascada() {
       const sameMold = lastMoldByMach[mach.id] && sameId(lastMoldByMach[mach.id], w.mold_id);
       const tMeta = getWoTimingPreview(w, sameMold);
 
-      let startMs = w.pinned
+      let candidateMs = w.pinned
         ? Math.max(w.min_start_ms || machFreeAt[mach.id], baseDayMs)
         : Math.max(machFreeAt[mach.id] || (baseDayMs + defStartHr * 3600000), w.min_start_ms || 0);
-      if (!w.pinned && startMs < machFreeAt[mach.id]) startMs = machFreeAt[mach.id];
+      if (!w.pinned && candidateMs < machFreeAt[mach.id]) candidateMs = machFreeAt[mach.id];
 
-      const setupEndMs = startMs + tMeta.effectiveSetupMin * 60000;
+      // Si una orden termina en hueco entre turnos (ej. 18:40 -> 20:30), brinca al arranque del siguiente turno
+      if (!w.pinned && !findShiftContaining(candidateMs)) {
+        const nextWin = findNextShiftWithin(candidateMs, 4);
+        if (nextWin) candidateMs = nextWin.startMs;
+      }
+
+      let startMs = candidateMs;
+      let setupEndMs = candidateMs;
+      let smedMode = 'NINGUNO';
+      let smedWaitMin = 0;
+
+      if (tMeta.effectiveSetupMin > 0) {
+        const setupDurMs = tMeta.effectiveSetupMin * 60000;
+        if (preShiftOvertime && isNearShiftStart(candidateMs)) {
+          const snapMs = getClosestShiftStartMs(candidateMs);
+          setupEndMs = snapMs || candidateMs;
+          startMs = setupEndMs - setupDurMs;
+          smedMode = 'TIEMPO_EXTRA';
+        } else {
+          const origStart = candidateMs;
+          let slotStart = w.pinned
+            ? candidateMs
+            : findEarliestSmedSlot(candidateMs, setupDurMs, maxConcurrentSmed, midShiftSmedIntervals);
+
+          if (!w.pinned && preShiftOvertime && !findShiftContaining(slotStart)) {
+            const nxt = findNextShiftWithin(slotStart, 4);
+            if (nxt) {
+              setupEndMs = nxt.startMs;
+              startMs = setupEndMs - setupDurMs;
+              smedMode = 'TIEMPO_EXTRA';
+            }
+          }
+          if (smedMode !== 'TIEMPO_EXTRA') {
+            startMs = slotStart;
+            setupEndMs = startMs + setupDurMs;
+            smedMode = 'EN_TURNO';
+            smedWaitMin = Math.max(0, Math.round((startMs - origStart) / 60000));
+            midShiftSmedIntervals.push({ start: startMs, end: setupEndMs });
+          }
+        }
+      }
+
       const endMs = setupEndMs + tMeta.prodHrs * 3600000;
 
       w.effective_setup_min = tMeta.effectiveSetupMin;
+      w.smed_mode = smedMode;
+      w.smed_wait_min = smedWaitMin;
+      w.smed_staggered = smedWaitMin > 0;
       w.prod_hrs = Number(tMeta.prodHrs.toFixed(2));
       w.total_hrs = Number(tMeta.totalHrs.toFixed(2));
       w.start_ms = startMs;
       w.setup_end_ms = setupEndMs;
       w.end_ms = endMs;
-      w.date = localDateIso(startMs);
+      w.date = localDateIso(setupEndMs);
 
       machFreeAt[mach.id] = Math.max(machFreeAt[mach.id], endMs);
       lastMoldByMach[mach.id] = w.mold_id;
     } else {
       w.effective_setup_min = 0;
+      w.smed_mode = 'NINGUNO';
+      w.smed_wait_min = 0;
+      w.smed_staggered = false;
       w.prod_hrs = 8;
       w.total_hrs = 8;
       w.start_ms = w.min_start_ms || (baseDayMs + 6 * 3600000);
@@ -1457,6 +1608,9 @@ function reprogramarCascada() {
   backlog.forEach(w => {
     const tMeta = getWoTimingPreview(w, false);
     w.effective_setup_min = tMeta.effectiveSetupMin;
+    w.smed_mode = 'NINGUNO';
+    w.smed_wait_min = 0;
+    w.smed_staggered = false;
     w.prod_hrs = Number(tMeta.prodHrs.toFixed(2));
     w.total_hrs = Number(tMeta.totalHrs.toFixed(2));
     w.shortage = evaluateMaterialShortage(w, runningMatStock);
@@ -1762,7 +1916,12 @@ function renderKpisAndFooter() {
   document.getElementById('kWos').textContent = sched.length;
   document.getElementById('kWosSub').textContent = `${runningCnt} en Curso · ${Math.max(0, sched.length - runningCnt)} Programadas`;
   document.getElementById('kSmed').textContent = smedList.length;
-  document.getElementById('kSmedSub').textContent = `Programados · Promedio ${avgSmed} min`;
+  const preShiftCnt = smedList.filter(w => w.smed_mode === 'TIEMPO_EXTRA').length;
+  const inShiftCnt = smedList.filter(w => w.smed_mode === 'EN_TURNO').length;
+  const stagCnt = smedList.filter(w => w.smed_staggered).length;
+  document.getElementById('kSmedSub').textContent = smedList.length
+    ? `${inShiftCnt} en Turno · ${preShiftCnt} T.Extra${stagCnt ? ` · ${stagCnt} escalonados` : ' · Sin empalmes'} (Prom ${avgSmed}m)`
+    : 'Sin cambios SMED';
   document.getElementById('kBacklog').textContent = back.length;
   document.getElementById('kBacklogSub').textContent = `${back.length} Pendientes · ${backShort} Corto Mat`;
   const bBadge = document.getElementById('kBacklogBadge');
@@ -1913,8 +2072,18 @@ function renderGantt() {
       else if (w.effective_setup_min > 0 && w.setup_status === 'PENDIENTE') pillHtml = '<span class="st-chip smed">SMED / Kitting</span>';
       else pillHtml = '<span class="st-chip ok">Material OK</span>';
 
-      return `<div class="gantt-bar ${barCls}" draggable="true" ondragstart="onDragStartWo(event, '${esc(w.uid)}')" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%" onclick="abrirModal(${idx})" title="${esc(w.wo)} · ${esc(p.part_number || '')} · ${esc(shInfo.nombre)} (${shInfo.horario}) · ${fmtDT(w.start_ms)} → ${fmtDT(w.end_ms)}">
-        ${smedRatio > 0 ? `<div class="bar-smed" style="width:${Math.max(15, Math.min(26, smedRatio)).toFixed(0)}%"><span>SMED</span><span>${w.effective_setup_min}m</span></div>` : ''}
+      const isPreSmed = w.smed_mode === 'TIEMPO_EXTRA';
+      const smedTitleTip = smedRatio > 0
+        ? (isPreSmed
+          ? ` · SMED T.Extra (Arr ${fmtTimeHHMM(w.setup_end_ms)})`
+          : ` · SMED ${fmtTimeHHMM(w.start_ms)}-${fmtTimeHHMM(w.setup_end_ms)}${w.smed_staggered ? ' [Escalonado +' + w.smed_wait_min + 'm]' : ''}`)
+        : '';
+      const smedBarHtml = smedRatio > 0
+        ? `<div class="bar-smed" style="width:${Math.max(15, Math.min(26, smedRatio)).toFixed(0)}%${isPreSmed ? ';background:rgba(56,189,248,0.18);color:#38bdf8;border-right-color:rgba(56,189,248,0.35)' : ''}"><span>${isPreSmed ? 'T.EXT' : 'SMED'}</span><span>${w.effective_setup_min}m</span></div>`
+        : '';
+
+      return `<div class="gantt-bar ${barCls}" draggable="true" ondragstart="onDragStartWo(event, '${esc(w.uid)}')" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%" onclick="abrirModal(${idx})" title="${esc(w.wo)} · ${esc(p.part_number || '')} · ${esc(shInfo.nombre)} (${shInfo.horario})${esc(smedTitleTip)} · ${fmtDT(w.start_ms)} → ${fmtDT(w.end_ms)}">
+        ${smedBarHtml}
         <div class="bar-prod ${prodCls}">
           <div class="bar-top">
             <span class="bar-wo mono">${esc(w.wo)}</span>
@@ -2012,7 +2181,7 @@ function renderPrintableTable() {
       <td><strong>${esc(p.part_number || 'PT')}</strong><div style="font-size:10px;color:var(--text-secondary)">${esc(String(p.part_name || '').slice(0, 28))}</div></td>
       <td class="num mono"><strong>${Number(w.qty).toLocaleString()}</strong> ${esc(ptUom)}</td>
       <td><b>${esc(sh.nombre)}</b><div class="mono" style="font-size:10px;color:var(--text-secondary)">${esc(sh.horario)}</div></td>
-      <td class="mono">${w.effective_setup_min > 0 ? `${w.effective_setup_min}m` : '0m'}</td>
+      <td class="mono">${w.effective_setup_min > 0 ? (w.smed_mode === 'TIEMPO_EXTRA' ? `${w.effective_setup_min}m <div style="font-size:9.5px;color:var(--border-focus)">T.Extra (Arr ${fmtTimeHHMM(w.setup_end_ms)})</div>` : `${w.effective_setup_min}m <div style="font-size:9.5px;color:var(--status-smed-text)">${fmtTimeHHMM(w.start_ms)}-${fmtTimeHHMM(w.setup_end_ms)}${w.smed_staggered ? ' · Esc' : ''}</div>`) : '0m'}</td>
       <td class="mono">${fmtDT(w.setup_end_ms)} → ${fmtDT(w.end_ms)} (${w.prod_hrs}h)</td>
       <td><span class="badge ${kitStatus === 'SURTIDO' ? 'b-ok' : 'b-warn'}">${esc(kitStatus)}</span></td>
       <td>${shortInfo.isShortage ? `<span class="badge b-bad">CORTO: ${esc(shortInfo.summary)}</span>` : '<span class="badge b-ok">OK</span>'}</td>
@@ -2561,7 +2730,9 @@ function calcShiftWoProduction(w, mach, sched) {
   const setupEndMs = Number(w.setup_end_ms || w.start_ms || 0);
   const prodEndMs = Number(w.end_ms || 0);
   const smedMin = Math.round(Number(w.effective_setup_min || 0));
-  const hasSmedInShift = smedMin > 0 && setupEndMs > sched.startMs && setupStartMs < sched.endMs;
+  const isPreShiftSmed = smedMin > 0 && w.smed_mode === 'TIEMPO_EXTRA' && Math.abs(setupEndMs - sched.startMs) <= 15 * 60000;
+  const hasMidShiftSmed = smedMin > 0 && !isPreShiftSmed && setupEndMs > sched.startMs && setupStartMs < sched.endMs;
+  const hasSmedInShift = hasMidShiftSmed;
 
   const prodWinStart = Math.max(setupEndMs, sched.startMs);
   const prodWinEnd = Math.min(prodEndMs, sched.endMs);
@@ -2581,6 +2752,10 @@ function calcShiftWoProduction(w, mach, sched) {
 
   return {
     hasSmedInShift,
+    isPreShiftSmed,
+    hasMidShiftSmed,
+    smedStaggered: Boolean(w.smed_staggered),
+    smedWaitMin: Number(w.smed_wait_min || 0),
     smedMin,
     smedStartStr: fmtTimeHHMM(setupStartMs),
     smedEndStr: fmtTimeHHMM(setupEndMs),
@@ -2799,19 +2974,20 @@ function renderPlanShiftPages(doc, isFirstDocPage, dateMs, shiftObj, targetMachi
 
       // Compute WO slots per machine in this block
       const blockGridData = blockMachs.map(m => {
-        const rows = Array.from({ length: 6 }, () => ({ left: [], right: [], boldRight: false, boldLeft: false, isSmed: false }));
+        const rows = Array.from({ length: 6 }, () => ({ left: [], right: [], boldRight: false, boldLeft: false, isSmed: false, isPreShift: false }));
         if (!m) return rows;
         const mWos = wos
-          .filter(w => !w.inBacklog && sameId(w.machine_id, m.id) && w.end_ms > sched.startMs && w.start_ms < sched.endMs)
+          .filter(w => !w.inBacklog && sameId(w.machine_id, m.id) && w.end_ms > sched.startMs && (w.smed_mode === 'TIEMPO_EXTRA' ? w.setup_end_ms < sched.endMs : w.start_ms < sched.endMs))
           .sort((a, b) => a.start_ms - b.start_ms);
 
         const occupiedStart = new Set();
         const placements = [];
         mWos.forEach(w => {
+          const refStartMs = (w.smed_mode === 'TIEMPO_EXTRA' && w.setup_end_ms) ? w.setup_end_ms : w.start_ms;
           let rIdx = 0;
-          if (w.start_ms > sched.startMs) {
+          if (refStartMs > sched.startMs) {
             for (let i = 0; i < sched.slots.length; i++) {
-              if (sched.slots[i].ms <= w.start_ms + 60000) rIdx = i;
+              if (sched.slots[i].ms <= refStartMs + 60000) rIdx = i;
             }
           }
           while (rIdx < 5 && occupiedStart.has(rIdx)) rIdx++;
@@ -2836,53 +3012,70 @@ function renderPlanShiftPages(doc, isFirstDocPage, dateMs, shiftObj, targetMachi
             ? [`${prodInfo.shotsInShift} TIRO`, `${prodInfo.pcsInShift} pza`]
             : ['SOLO SMED'];
 
-          if (prodInfo.hasSmedInShift && availRows >= 3) {
+          if (prodInfo.isPreShiftSmed) {
+            rows[rIdx] = {
+              isPreShift: true,
+              isSmed: false,
+              boldLeft: true,
+              boldRight: true,
+              left: [proj || 'ARR', 'T.EXT'],
+              right: [partName, `T.EXT ${prodInfo.smedStartStr}-${prodInfo.smedEndStr} ARR ${prodInfo.smedEndStr}`]
+            };
+            if (availRows >= 2) {
+              rows[rIdx + 1] = { left: shotsLeft, right: [resinTxt, pnTxt].filter(Boolean), boldRight: false, boldLeft: false, isSmed: false, isPreShift: false };
+            }
+          } else if (prodInfo.hasMidShiftSmed && availRows >= 3) {
             rows[rIdx] = {
               isSmed: true,
+              isPreShift: false,
               boldLeft: true,
               boldRight: true,
               left: ['SMED', `${prodInfo.smedMin}m`],
               right: [`CAMBIO ${prodInfo.smedStartStr}-${prodInfo.smedEndStr}`, `ARRANQUE: ${prodInfo.smedEndStr}`]
             };
-            rows[rIdx + 1] = { left: [proj].filter(Boolean), right: [partName], boldRight: true, boldLeft: false, isSmed: false };
-            rows[rIdx + 2] = { left: shotsLeft, right: [resinTxt, pnTxt].filter(Boolean), boldRight: false, boldLeft: false, isSmed: false };
-          } else if (prodInfo.hasSmedInShift && availRows === 2) {
+            rows[rIdx + 1] = { left: [proj].filter(Boolean), right: [partName], boldRight: true, boldLeft: false, isSmed: false, isPreShift: false };
+            rows[rIdx + 2] = { left: shotsLeft, right: [resinTxt, pnTxt].filter(Boolean), boldRight: false, boldLeft: false, isSmed: false, isPreShift: false };
+          } else if (prodInfo.hasMidShiftSmed && availRows === 2) {
             if (prodInfo.shotsInShift === 0) {
               rows[rIdx] = {
                 isSmed: true,
+                isPreShift: false,
                 boldLeft: true,
                 boldRight: true,
                 left: ['SMED', `${prodInfo.smedMin}m`],
                 right: [`CAMBIO ${prodInfo.smedStartStr}-${prodInfo.smedEndStr}`, `ARRANQUE: ${prodInfo.smedEndStr}`]
               };
-              rows[rIdx + 1] = { left: [proj].filter(Boolean), right: [partName, pnTxt].filter(Boolean), boldRight: true, boldLeft: false, isSmed: false };
+              rows[rIdx + 1] = { left: [proj].filter(Boolean), right: [partName, pnTxt].filter(Boolean), boldRight: true, boldLeft: false, isSmed: false, isPreShift: false };
             } else {
               rows[rIdx] = {
                 isSmed: true,
+                isPreShift: false,
                 boldLeft: true,
                 boldRight: true,
                 left: [proj || 'SMED', `SMED ${prodInfo.smedMin}m`],
                 right: [partName, `SMED ${prodInfo.smedStartStr}-${prodInfo.smedEndStr} ARR ${prodInfo.smedEndStr}`]
               };
-              rows[rIdx + 1] = { left: shotsLeft, right: [resinTxt, pnTxt].filter(Boolean), boldRight: false, boldLeft: false, isSmed: false };
+              rows[rIdx + 1] = { left: shotsLeft, right: [resinTxt, pnTxt].filter(Boolean), boldRight: false, boldLeft: false, isSmed: false, isPreShift: false };
             }
-          } else if (prodInfo.hasSmedInShift && availRows === 1) {
+          } else if (prodInfo.hasMidShiftSmed && availRows === 1) {
             rows[rIdx] = {
               isSmed: true,
+              isPreShift: false,
               boldLeft: true,
               boldRight: true,
               left: ['SMED', `${prodInfo.smedMin}m`],
               right: [partName, `${prodInfo.smedStartStr}-${prodInfo.smedEndStr} ARR ${prodInfo.smedEndStr}`]
             };
           } else {
-            rows[rIdx] = { left: [proj].filter(Boolean), right: [partName], boldRight: true, boldLeft: false, isSmed: false };
+            rows[rIdx] = { left: [proj].filter(Boolean), right: [partName], boldRight: true, boldLeft: false, isSmed: false, isPreShift: false };
             if (availRows >= 2) {
               rows[rIdx + 1] = {
                 left: prodInfo.shotsInShift > 0 ? [`${prodInfo.shotsInShift} TIRO`, `${prodInfo.pcsInShift} pza`] : ['EN CURSO'],
                 right: [resinTxt, pnTxt].filter(Boolean),
                 boldRight: false,
                 boldLeft: false,
-                isSmed: false
+                isSmed: false,
+                isPreShift: false
               };
             }
           }
@@ -2912,6 +3105,9 @@ function renderPlanShiftPages(doc, isFirstDocPage, dateMs, shiftObj, targetMachi
           const cell = blockGridData[c][r];
           if (cell.isSmed) {
             doc.setFillColor(254, 243, 199);
+            doc.rect(cx, ry, machW, rowH, 'F');
+          } else if (cell.isPreShift) {
+            doc.setFillColor(224, 242, 254);
             doc.rect(cx, ry, machW, rowH, 'F');
           }
           doc.setDrawColor(100, 116, 139);
