@@ -1,198 +1,612 @@
 ﻿<!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>KRAEM by GO·ON | Tablero APS & Kitting WMS</title>
+<title>KRAEM MRP / APS | Tablero de Prensa &amp; Hoja Viajera</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
 <script src="kraem_plantas.js"></script>
 <script src="kraem_nav.js"></script>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <style>
-:root{
-  --bg:#f8fafc; --card:#ffffff; --text:#0f172a; --muted:#64748b; --border:#e2e8f0;
-  --primary:#2563eb; --accent:#4f46e5; --success:#16a34a; --warning:#d97706; --danger:#dc2626;
-  --surface:#f1f5f9;
+:root {
+  /* Fondos y Superficies (Dark Slate Industrial) */
+  --bg-canvas: #0b1120;
+  --bg-surface: #131c31;
+  --bg-surface-elevated: #1e293b;
+  --bg-header: #0f172a;
+
+  /* Bordes y Líneas Divisoras */
+  --border-subtle: #1e293b;
+  --border-card: #334155;
+  --border-focus: #38bdf8;
+
+  /* Tipografía */
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  /* Colores Semánticos de Planta (Estados) */
+  --status-running-bg: rgba(16, 185, 129, 0.16);
+  --status-running-border: #10b981;
+  --status-running-text: #34d399;
+
+  --status-planned-bg: rgba(30, 64, 175, 0.35);
+  --status-planned-border: #3b82f6;
+  --status-planned-text: #93c5fd;
+
+  --status-smed-bg: rgba(217, 119, 6, 0.25);
+  --status-smed-border: #f59e0b;
+  --status-smed-text: #fbbf24;
+
+  --status-alert-bg: rgba(220, 38, 38, 0.20);
+  --status-alert-border: #ef4444;
+  --status-alert-text: #f87171;
+
+  /* Radios y Sombras */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --shadow-card: 0 4px 12px rgba(0, 0, 0, 0.35);
+
+  /* Compatibilidad */
+  --bg: var(--bg-canvas);
+  --card: var(--bg-surface);
+  --text: var(--text-primary);
+  --muted: var(--text-secondary);
+  --border: var(--border-card);
+  --primary: #3b82f6;
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #ef4444;
 }
-[data-theme="dark"]{
-  --bg:#090d16; --card:#111827; --text:#f1f5f9; --muted:#94a3b8; --border:#1f2937;
-  --surface:#1e293b;
+
+[data-theme="light"] {
+  --bg-canvas: #f1f5f9;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #e2e8f0;
+  --bg-header: #ffffff;
+  --border-subtle: #e2e8f0;
+  --border-card: #cbd5e1;
+  --border-focus: #0284c7;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --status-running-bg: rgba(16, 185, 129, 0.14);
+  --status-running-text: #047857;
+  --status-planned-bg: rgba(59, 130, 246, 0.14);
+  --status-planned-text: #1d4ed8;
+  --status-smed-bg: rgba(245, 158, 11, 0.16);
+  --status-smed-text: #b45309;
+  --status-alert-bg: rgba(239, 68, 68, 0.14);
+  --status-alert-text: #b91c1c;
+  --shadow-card: 0 2px 8px rgba(15, 23, 42, 0.08);
 }
-*{box-sizing:border-box}
-body{margin:0;padding:18px;background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,sans-serif;transition:.2s}
-.container{max-width:1640px;margin:auto}
-.header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px}
-.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.lang-btn{padding:6px 10px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--text);font-weight:700;font-size:12px;cursor:pointer}
-.lang-btn.active{background:var(--primary);color:#fff;border-color:var(--primary)}
-.btn{border:1px solid var(--border);background:var(--card);color:var(--text);padding:8px 13px;border-radius:8px;font-weight:700;font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;text-decoration:none}
-.btn-primary{background:var(--primary);color:#fff;border:none}
-.btn-accent{background:var(--accent);color:#fff;border:none}
-.btn-success{background:var(--success);color:#fff;border:none}
-.btn-warn{background:var(--warning);color:#fff;border:none}
-.btn-danger{background:var(--danger);color:#fff;border:none}
-.btn-sm{padding:5px 8px;font-size:11.5px;border-radius:6px}
-.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:14px}
-.card h3{margin:0 0 8px;font-size:14.5px}
-.banner{background:rgba(37,99,235,0.06);border:1px solid var(--border);padding:10px 14px;border-radius:10px;font-size:12.5px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
-.kpi-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-bottom:14px}
-.kpi{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 14px;border-left:4px solid var(--accent)}
-.kpi .t{font-size:10.5px;color:var(--muted);font-weight:700;text-transform:uppercase}
-.kpi .v{font-size:20px;font-weight:800;margin-top:3px;font-variant-numeric:tabular-nums}
-.num{font-variant-numeric:tabular-nums}
-.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 
-.gantt-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:10px;background:var(--bg)}
-.gantt-grid{min-width:1380px}
-.gantt-head{display:grid;grid-template-columns:220px 1fr;border-bottom:1px solid var(--border);background:var(--surface);font-size:11px;font-weight:800;text-transform:uppercase;color:var(--muted)}
-.gantt-days{display:grid}
-.gantt-day-cell{padding:9px 8px;border-left:1px solid var(--border);text-align:center;font-weight:800}
-.gantt-row{display:grid;grid-template-columns:220px 1fr;border-bottom:1px solid var(--border);min-height:78px;align-items:stretch}
-.gantt-mach{padding:10px 12px;background:var(--card);border-right:1px solid var(--border);display:flex;flex-direction:column;justify-content:center}
-.gantt-lane{position:relative;min-height:76px}
-.gantt-bar{position:absolute;top:9px;height:60px;min-width:168px;border-radius:7px;overflow:hidden;display:flex;cursor:pointer;border:1px solid rgba(0,0,0,0.25);transition:transform .12s ease;z-index:2}
-.gantt-bar:hover{transform:translateY(-1px);z-index:30;min-width:225px}
-.bar-smed{background:#d97706;color:#fff;font-size:10.5px;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 5px;white-space:nowrap;overflow:hidden;min-width:34px;border-right:1px solid rgba(255,255,255,0.25)}
-.bar-prod{background:#1d4ed8;color:#fff;font-size:11px;padding:5px 8px;flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;line-height:1.25;gap:2px;overflow:hidden}
-.bar-prod.pinned{background:#6d28d9}
-.bar-prod.split{background:#0e7490}
-.bar-prod.shortage{background:#991b1b;border-left:3px solid #fca5a5}
-.bar-header{font-weight:800;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:4px}
-.bar-pn{color:#fed7aa;font-weight:700}
-.bar-info{font-size:10.5px;opacity:.95;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.shortage-badge-pill{display:inline-flex;align-items:center;gap:3px;background:#fef2f2;color:#991b1b;font-size:9.5px;font-weight:800;padding:1px 5px;border-radius:4px;width:fit-content}
-.ok-badge-pill{display:inline-flex;align-items:center;gap:3px;background:rgba(220,252,231,0.22);color:#bbf7d0;font-size:9.5px;font-weight:700;padding:0 4px;border-radius:4px;width:fit-content}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.num { font-variant-numeric: tabular-nums; text-align: right; }
 
-table{width:100%;border-collapse:collapse;font-size:12px}
-th,td{padding:8px 9px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle}
-th{font-size:10.5px;text-transform:uppercase;color:var(--muted);background:var(--surface);position:sticky;top:0}
-tr:hover td{background:rgba(148,163,184,0.04)}
-.badge{padding:3px 7px;border-radius:5px;font-size:10.5px;font-weight:700;white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
-.b-ok{background:#dcfce7;color:#166534}
-.b-warn{background:#fef3c7;color:#92400e}
-.b-bad{background:#fee2e2;color:#991b1b}
-.b-info{background:#e0f2fe;color:#075985}
-.b-pin{background:#ede9fe;color:#5b21b6}
+/* TOP HEADER */
+.aps-topbar {
+  background: var(--bg-header);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 9px 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.brand-group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.brand-mark {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 15px; font-weight: 900; letter-spacing: 0.3px; color: var(--text-primary);
+}
+.brand-k {
+  width: 28px; height: 28px; border-radius: 7px;
+  background: var(--status-planned-bg); border: 1px solid var(--status-planned-border);
+  color: var(--border-focus); display: inline-flex; align-items: center; justify-content: center; font-size: 13px;
+}
+.tag-goon {
+  font-size: 10px; font-weight: 800; letter-spacing: 0.5px; padding: 2px 7px; border-radius: 4px;
+  background: var(--status-running-bg); color: var(--status-running-text); border: 1px solid var(--status-running-border);
+}
+.plant-pill {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
+  background: var(--bg-surface); border: 1px solid var(--border-card); color: var(--text-secondary);
+  font-size: 11px; font-weight: 700;
+}
+.top-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.search-box {
+  position: relative; width: 300px; max-width: 100%;
+}
+.search-box i {
+  position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+  color: var(--text-muted); font-size: 12px;
+}
+.search-box input {
+  width: 100%; padding: 6px 10px 6px 30px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border-card); background: var(--bg-surface); color: var(--text-primary);
+  font-size: 12px; outline: none;
+}
+.search-box input:focus { border-color: var(--border-focus); }
+.user-pill {
+  display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 999px;
+  background: var(--bg-surface); border: 1px solid var(--border-card); font-size: 11px;
+}
+.user-av {
+  width: 22px; height: 22px; border-radius: 50%; background: var(--status-planned-border); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 10px;
+}
 
-.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;justify-content:center;align-items:center;z-index:1000;padding:15px}
-.modal-card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px;width:100%;max-width:620px;max-height:90vh;overflow-y:auto}
-label{display:block;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;margin:8px 0 4px}
-input,select{width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:12.5px}
-.row-2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* SUBHEADER BREADCRUMB & ACTIONS */
+.aps-shell { max-width: 1720px; margin: 0 auto; padding: 12px 16px 28px; }
+.aps-subbar {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.breadcrumb-line { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-secondary); }
+.breadcrumb-line strong { color: var(--text-primary); font-size: 14px; font-weight: 800; }
+.sub-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border-card); background: var(--bg-surface); color: var(--text-primary);
+  font-size: 12px; font-weight: 700; cursor: pointer; text-decoration: none; transition: border-color 0.12s, background 0.12s;
+}
+.btn:hover { border-color: var(--border-focus); background: var(--bg-surface-elevated); }
+.btn-sm { padding: 4px 8px; font-size: 11px; }
+.btn-pub {
+  background: #10b981; border-color: #10b981; color: #052e16; font-weight: 800;
+}
+.btn-pub:hover { filter: brightness(1.08); background: #10b981; color: #052e16; }
+.btn-primary-act { background: #2563eb; border-color: #3b82f6; color: #fff; }
+.btn-primary-act:hover { background: #1d4ed8; }
+.btn-warn-act { background: var(--status-smed-bg); border-color: var(--status-smed-border); color: var(--status-smed-text); }
+.btn-danger-act { background: var(--status-alert-bg); border-color: var(--status-alert-border); color: var(--status-alert-text); }
+.lang-btn { padding: 4px 7px; border-radius: 5px; border: 1px solid var(--border-card); background: var(--bg-surface); color: var(--text-secondary); font-size: 10.5px; font-weight: 800; cursor: pointer; }
+.lang-btn.active { background: var(--status-planned-border); border-color: var(--status-planned-border); color: #fff; }
+
+.pack-bar {
+  display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  background: var(--bg-surface); border: 1px solid var(--border-card); border-radius: var(--radius-md);
+  padding: 9px 12px; margin-bottom: 12px; font-size: 12px;
+}
+
+/* 5-CARD KPI STRIP */
+.kpi-strip-5 {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px;
+}
+@media (max-width: 1180px) { .kpi-strip-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 680px) { .kpi-strip-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.kpi-card {
+  background: var(--bg-surface); border: 1px solid var(--border-card); border-radius: var(--radius-md);
+  padding: 11px 13px; box-shadow: var(--shadow-card); display: flex; flex-direction: column; justify-content: space-between; min-height: 92px;
+}
+.kpi-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+.kpi-lbl { font-size: 11px; font-weight: 700; color: var(--text-secondary); }
+.kpi-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.kpi-val { font-size: 23px; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1.05; color: var(--text-primary); }
+.kpi-sub { font-size: 10.5px; color: var(--text-secondary); margin-top: 4px; }
+.kpi-ico {
+  width: 28px; height: 28px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bg-surface-elevated); border: 1px solid var(--border-card); color: var(--text-secondary); font-size: 12.5px; flex-shrink: 0;
+}
+
+/* MAIN WORKSPACE: BACKLOG + SHIFT GANTT */
+.aps-workspace {
+  display: grid; grid-template-columns: 268px minmax(0, 1fr); gap: 12px; align-items: stretch; margin-bottom: 14px;
+}
+@media (max-width: 1080px) { .aps-workspace { grid-template-columns: 1fr; } }
+
+.backlog-panel {
+  background: var(--bg-surface); border: 1px solid var(--border-card); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card); padding: 12px; display: flex; flex-direction: column; gap: 10px;
+  transition: border-color 0.15s, background 0.15s;
+}
+.backlog-panel.drag-over { border-color: var(--border-focus); background: rgba(56, 189, 248, 0.08); }
+.backlog-title { font-size: 13px; font-weight: 800; color: var(--text-primary); margin: 0; }
+.backlog-sub { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+.backlog-list {
+  flex: 1; display: flex; flex-direction: column; gap: 8px; max-height: 490px; overflow-y: auto; padding-right: 2px;
+}
+.backlog-card {
+  background: var(--bg-surface-elevated); border: 1px solid var(--border-card); border-radius: var(--radius-sm);
+  padding: 9px 10px; cursor: grab; transition: border-color 0.12s, transform 0.12s;
+}
+.backlog-card:hover { border-color: var(--border-focus); transform: translateY(-1px); }
+.backlog-card.shortage { border-left: 3px solid var(--status-alert-border); }
+.backlog-card:active { cursor: grabbing; }
+
+.gantt-panel {
+  background: var(--bg-surface); border: 1px solid var(--border-card); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card); padding: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0;
+}
+.gantt-panel-head {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.gantt-filter-pills { display: flex; gap: 5px; flex-wrap: wrap; }
+.g-pill {
+  padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border-card); background: var(--bg-canvas);
+  color: var(--text-secondary); font-size: 11px; font-weight: 700; cursor: pointer;
+}
+.g-pill.active { background: var(--status-planned-bg); border-color: var(--status-planned-border); color: var(--status-planned-text); }
+
+/* SHIFT GANTT GRID */
+.gantt-wrap {
+  overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-canvas);
+}
+.gantt-grid { min-width: 1160px; }
+.gantt-head {
+  display: grid; grid-template-columns: 215px 1fr;
+  border-bottom: 1px solid var(--border-card); background: var(--bg-header); position: sticky; top: 0; z-index: 12;
+}
+.gantt-head-mach {
+  padding: 10px 12px; font-size: 10.5px; font-weight: 800; color: var(--text-secondary);
+  text-transform: uppercase; letter-spacing: 0.45px; border-right: 1px solid var(--border-card);
+  display: flex; align-items: center;
+}
+.gantt-days-wrap { display: grid; }
+.gantt-day-col { border-left: 1px solid var(--border-card); }
+.gantt-day-title {
+  padding: 5px 4px; text-align: center; font-size: 11px; font-weight: 800; color: var(--text-primary);
+  text-transform: uppercase; border-bottom: 1px solid var(--border-subtle);
+}
+.gantt-shifts-hdr { display: grid; grid-template-columns: repeat(3, 1fr); }
+.gantt-shift-lbl {
+  padding: 3px 2px; text-align: center; font-size: 9.5px; font-weight: 700; color: var(--text-secondary);
+  border-left: 1px solid var(--border-subtle);
+}
+.gantt-shift-lbl:first-child { border-left: none; }
+.gantt-shift-lbl small { display: block; font-size: 8.5px; color: var(--text-muted); font-weight: 600; }
+
+.gantt-row {
+  display: grid; grid-template-columns: 215px 1fr; border-bottom: 1px solid var(--border-subtle); min-height: 80px;
+}
+.gantt-mach {
+  padding: 9px 11px; background: var(--bg-surface); border-right: 1px solid var(--border-card);
+  display: flex; flex-direction: column; justify-content: center; gap: 4px; position: sticky; left: 0; z-index: 6;
+}
+.mach-title { font-size: 12px; font-weight: 800; color: var(--text-primary); display: flex; justify-content: space-between; gap: 4px; }
+.mach-meta { font-size: 10.5px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mach-cap-track { height: 5px; border-radius: 999px; background: var(--bg-canvas); border: 1px solid var(--border-subtle); overflow: hidden; }
+.mach-cap-fill { height: 100%; border-radius: 999px; background: var(--status-running-border); transition: width 0.2s; }
+
+.gantt-lane { position: relative; min-height: 78px; background: var(--bg-canvas); }
+.gantt-drop-grid {
+  position: absolute; inset: 0; display: grid; z-index: 1;
+}
+.gantt-drop-cell {
+  border-left: 1px solid var(--border-subtle); transition: background 0.1s, box-shadow 0.1s;
+}
+.gantt-drop-cell.shift-t1 { border-left: 1px solid var(--border-card); }
+.gantt-drop-cell.drag-over {
+  background: rgba(56, 189, 248, 0.16);
+  box-shadow: inset 0 0 0 1.5px var(--border-focus);
+}
+
+.gantt-bar {
+  position: absolute; top: 8px; height: 62px; min-width: 112px; border-radius: var(--radius-sm);
+  overflow: hidden; display: flex; cursor: grab; z-index: 4;
+  border: 1px solid var(--status-planned-border); background: var(--bg-surface-elevated);
+  box-shadow: 0 2px 6px rgba(0,0,0,0.3); transition: transform 0.12s, border-color 0.12s;
+}
+.gantt-bar:hover { transform: translateY(-1px); z-index: 30; min-width: 210px; border-color: var(--border-focus); }
+.gantt-bar:active { cursor: grabbing; }
+.gantt-bar.st-running { border-color: var(--status-running-border); }
+.gantt-bar.st-shortage { border-color: var(--status-alert-border); }
+.gantt-bar.st-pinned { border-color: #a78bfa; }
+
+.bar-smed {
+  background: var(--status-smed-bg); color: var(--status-smed-text); border-right: 1px solid var(--status-smed-border);
+  font-size: 9.5px; font-weight: 800; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 0 4px; min-width: 34px; text-align: center; line-height: 1.1;
+}
+.bar-prod {
+  flex: 1; min-width: 0; padding: 5px 7px; display: flex; flex-direction: column; justify-content: space-between;
+  background: var(--status-planned-bg); color: var(--text-primary);
+}
+.bar-prod.running { background: var(--status-running-bg); }
+.bar-prod.shortage { background: var(--status-alert-bg); }
+.bar-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+.bar-wo { font-size: 11px; font-weight: 800; color: var(--text-primary); white-space: nowrap; }
+.bar-pn { font-size: 10.5px; font-weight: 700; color: var(--status-planned-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-prod.running .bar-pn { color: var(--status-running-text); }
+.bar-prod.shortage .bar-pn { color: var(--status-alert-text); }
+.bar-bottom { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-size: 10px; color: var(--text-secondary); }
+
+.st-chip {
+  font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 4px; white-space: nowrap; flex-shrink: 0;
+  border: 1px solid transparent;
+}
+.st-chip.ok { background: var(--status-running-bg); color: var(--status-running-text); border-color: var(--status-running-border); }
+.st-chip.plan { background: var(--status-planned-bg); color: var(--status-planned-text); border-color: var(--status-planned-border); }
+.st-chip.smed { background: var(--status-smed-bg); color: var(--status-smed-text); border-color: var(--status-smed-border); }
+.st-chip.bad { background: var(--status-alert-bg); color: var(--status-alert-text); border-color: var(--status-alert-border); }
+
+/* GANTT FOOTER */
+.gantt-footer {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding-top: 8px; border-top: 1px solid var(--border-subtle);
+}
+.shift-bal-box { display: flex; align-items: center; gap: 10px; }
+.shift-bars { display: flex; align-items: flex-end; gap: 7px; height: 34px; }
+.shift-bar-col { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 9px; font-weight: 800; color: var(--text-secondary); }
+.shift-bar-fill { width: 16px; border-radius: 3px 3px 0 0; min-height: 5px; transition: height 0.2s; }
+.legend-list { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 11px; color: var(--text-secondary); }
+.leg-dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; margin-right: 4px; }
+
+/* DETAILED TABLE CARD */
+.table-card {
+  background: var(--bg-surface); border: 1px solid var(--border-card); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card); padding: 12px 14px;
+}
+.table-wrap { overflow-x: auto; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); max-height: 440px; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+thead th {
+  position: sticky; top: 0; z-index: 4; background: var(--bg-header); color: var(--text-secondary);
+  font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.45px;
+  padding: 8px 9px; text-align: left; border-bottom: 1px solid var(--border-card); white-space: nowrap;
+}
+tbody td { padding: 7px 9px; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
+tbody tr:hover td { background: var(--bg-surface-elevated); }
+
+.badge {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 4px;
+  font-size: 10.5px; font-weight: 700; white-space: nowrap; border: 1px solid transparent;
+}
+.b-ok { background: var(--status-running-bg); color: var(--status-running-text); border-color: var(--status-running-border); }
+.b-warn { background: var(--status-smed-bg); color: var(--status-smed-text); border-color: var(--status-smed-border); }
+.b-bad { background: var(--status-alert-bg); color: var(--status-alert-text); border-color: var(--status-alert-border); }
+.b-info { background: var(--status-planned-bg); color: var(--status-planned-text); border-color: var(--status-planned-border); }
+.b-pin { background: rgba(139, 92, 246, 0.2); color: #c4b5fd; border-color: #8b5cf6; }
+
+/* MODALS */
+.modal {
+  position: fixed; inset: 0; background: rgba(2, 6, 23, 0.78); backdrop-filter: blur(3px);
+  display: none; justify-content: center; align-items: center; z-index: 2000; padding: 14px;
+}
+.modal-card {
+  background: var(--bg-surface); border: 1px solid var(--border-card); border-radius: var(--radius-md);
+  padding: 18px; width: 100%; max-width: 640px; max-height: 90vh; overflow-y: auto; box-shadow: var(--shadow-card);
+}
+label { display: block; font-size: 10.5px; font-weight: 800; color: var(--text-secondary); text-transform: uppercase; margin: 8px 0 4px; }
+input, select {
+  width: 100%; padding: 7px 10px; border: 1px solid var(--border-card); border-radius: var(--radius-sm);
+  background: var(--bg-canvas); color: var(--text-primary); font-size: 12.5px; font-family: inherit;
+}
+input:focus, select:focus { outline: none; border-color: var(--border-focus); }
+.row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 600px) { .row-2 { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
-<div class="container">
-  <div class="header">
-    <div style="display:flex;align-items:center;gap:12px">
-      <a href="planeacion_hub.html" class="btn btn-back" onclick="KraemNav.back('planeacion_hub.html'); return false;"><i class="fas fa-arrow-left"></i> <span id="lblBack">Cockpit</span></a>
-      <div>
-        <h1 style="margin:0;font-size:21px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <span><i class="fas fa-calendar-week" style="color:var(--accent)"></i> <span id="lblTitle">Tablero APS & Gantt por Máquina</span></span>
-          <span style="font-size:10.5px;font-weight:800;color:var(--primary);background:rgba(37,99,235,0.14);padding:2px 7px;border-radius:5px">by GO·ON</span>
-        </h1>
-        <small id="lblSub" style="color:var(--muted)">Programación de pedidos firmes por prensa, empaque retornable y surtido Kitting FIFO.</small>
-      </div>
+
+<header class="aps-topbar">
+  <div class="brand-group">
+    <a href="planeacion_hub.html" class="btn btn-sm" onclick="KraemNav.back('planeacion_hub.html'); return false;" title="Volver a Planeación">
+      <i class="fas fa-arrow-left"></i> <span id="lblBack">Cockpit</span>
+    </a>
+    <div class="brand-mark">
+      <span class="brand-k"><i class="fas fa-cubes"></i></span>
+      <span>KRAEM MRP / APS</span>
     </div>
-    <div class="controls">
-      <div id="apsPlantBadge" title="Planta activa para APS" style="display:inline-flex;align-items:center;gap:5px;background:rgba(37,99,235,0.08);border:1px solid rgba(37,99,235,0.22);padding:5px 9px;border-radius:8px;font-size:11px;font-weight:700;color:var(--primary)">
-        <i class="fas fa-industry"></i> <span class="active-plant-name">Planta Monterrey</span>
-      </div>
+    <span class="tag-goon">KRAEM BY GO·ON</span>
+    <span class="plant-pill" id="apsPlantBadge"><i class="fas fa-industry" style="color:var(--border-focus)"></i> <span class="active-plant-name">Planta Monterrey</span></span>
+  </div>
+  <div class="top-right">
+    <div class="search-box">
+      <i class="fas fa-search"></i>
+      <input type="text" id="apsGlobalSearch" placeholder="Buscar por Molde, No. Parte, WO, Máquina..." oninput="onGlobalSearchInput()">
+    </div>
+    <div style="display:flex;gap:4px;">
       <button class="lang-btn" id="langEs" onclick="setLang('es')">ES</button>
       <button class="lang-btn" id="langKo" onclick="setLang('ko')">KO</button>
       <button class="lang-btn" id="langEn" onclick="setLang('en')">EN</button>
-      <button class="btn btn-accent" id="btnGenAps" onclick="generarPropuestaAutomatica()"><i class="fas fa-wand-magic-sparkles"></i> <span id="lblBtnGen">Generar / Sincronizar APS</span></button>
-      <button class="btn btn-primary" id="btnPublicarMes" onclick="publicarOrdenesAPiso(false)"><i class="fas fa-paper-plane"></i> <span id="lblBtnPub">Publicar a Piso MES</span></button>
-      <a href="planeacion_montaje_moldes.html" class="btn btn-success"><i class="fas fa-wrench"></i> Siguiente: Montaje SMED →</a>
-      <button class="btn" onclick="toggleTheme()"><i id="themeIcon" class="fas fa-moon"></i></button>
+    </div>
+    <button class="btn btn-sm" onclick="toggleTheme()" title="Cambiar tema"><i id="themeIcon" class="fas fa-sun"></i></button>
+    <div class="user-pill">
+      <span class="user-av" id="apsUserAv">KR</span>
+      <div>
+        <div id="apsUserName" style="font-weight:800;line-height:1.1;">Planificador</div>
+        <div id="apsUserRole" style="font-size:9.5px;color:var(--text-secondary);">APS</div>
+      </div>
     </div>
   </div>
+</header>
 
-  <details class="banner admin-only-tech" style="display:block">
-    <summary style="cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-      <span><i class="fas fa-sliders" style="color:var(--primary)"></i> <strong id="lblRuleHead">Diagnóstico Técnico APS</strong> <span class="badge b-info" style="margin-left:4px">Solo Admin</span></span>
+<div class="aps-shell">
+  <div class="aps-subbar">
+    <div class="breadcrumb-line">
+      <span>Operaciones &amp; Planta / 1.2 Planeación MRP-APS /</span>
+      <strong id="lblTitle">Tablero de Prensa &amp; Hoja Viajera</strong>
       <span id="sourceBadge" class="badge b-info">Sincronizando...</span>
-    </summary>
-    <div id="lblRuleBody" style="margin-top:8px;color:var(--muted);font-size:12px">Sincroniza WOs activas + pedidos firmes abiertos (excluye pronósticos). Divide lotes por empaque retornable y surte Kitting FIFO directo a WMS.</div>
-  </details>
+      <button type="button" class="btn btn-sm" onclick="togglePackConfig()" title="Parámetros de empaque retornable"><i class="fas fa-sliders-h"></i> Empaque</button>
+    </div>
+    <div class="sub-actions">
+      <button class="btn" id="btnGenAps" onclick="generarPropuestaAutomatica()"><i class="fas fa-wand-magic-sparkles" style="color:var(--border-focus)"></i> <span id="lblBtnGen">Generar Plan APS</span></button>
+      <a href="planeacion_montaje_moldes.html" class="btn"><i class="fas fa-arrows-rotate" style="color:var(--status-smed-text)"></i> Sincronizar SMED</a>
+      <button class="btn btn-pub" id="btnPublicarMes" onclick="publicarOrdenesAPiso(false)"><i class="fas fa-paper-plane"></i> <span id="lblBtnPub">Publicar a Piso (Hojas Viajeras)</span></button>
+      <select id="cfgHorizonDays" onchange="cambiarHorizonte(this.value)" style="width:auto;padding:6px 10px;font-size:12px;font-weight:700;background:var(--bg-surface);">
+        <option value="3">Vista 3 Días (Turnos)</option>
+        <option value="5" selected>Vista Semanal por Turnos (5d)</option>
+        <option value="7">Vista 7 Días por Turnos</option>
+        <option value="14">Vista Quincenal (14d)</option>
+      </select>
+    </div>
+  </div>
 
-  <div class="card" style="padding:12px 14px">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-      <div style="font-size:12.5px">
-        <strong><i class="fas fa-boxes-packing" style="color:var(--warning)"></i> Restricción Empaque Retornable:</strong>
-        <span style="color:var(--muted)"><code>CARRO_INTERNO</code> / <code>RETORNABLE_CLIENTE</code> dividen el lote por ola con días de retorno. Cartón = continuo.</span>
+  <!-- CONFIGURACIÓN COLAPSABLE DE EMPAQUE RETORNABLE -->
+  <div class="pack-bar" id="cfgPackBar">
+    <div>
+      <strong><i class="fas fa-boxes-packing" style="color:var(--status-smed-text)"></i> Restricción Empaque Retornable:</strong>
+      <span style="color:var(--text-secondary);"><code>CARRO_INTERNO</code> / <code>RETORNABLE_CLIENTE</code> dividen el lote por ola con días de retorno. Cartón = continuo.</span>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+      <div style="display:flex;align-items:center;gap:6px;">
+        <span style="font-size:11px;color:var(--text-secondary);">Carros máx/parte:</span>
+        <input type="number" id="cfgMaxCont" value="12" min="1" style="width:68px;padding:4px 7px;">
       </div>
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-        <div style="display:flex;align-items:center;gap:6px">
-          <label style="margin:0">Carros máx/parte:</label>
-          <input type="number" id="cfgMaxCont" value="12" min="1" style="width:72px;padding:5px">
+      <div style="display:flex;align-items:center;gap:6px;">
+        <span style="font-size:11px;color:var(--text-secondary);">Días retorno:</span>
+        <input type="number" id="cfgRetDays" value="2" min="1" max="7" style="width:60px;padding:4px 7px;">
+      </div>
+      <button class="btn btn-sm btn-primary-act" onclick="generarPropuestaAutomatica()"><i class="fas fa-sync"></i> Recalcular</button>
+    </div>
+  </div>
+
+  <!-- 5 KPI CARDS -->
+  <section class="kpi-strip-5">
+    <div class="kpi-card">
+      <div class="kpi-top">
+        <span class="kpi-lbl">Capacidad de Planta (<span id="kMachCount">0</span> Prensas)</span>
+        <i class="fas fa-gauge-high" style="color:var(--border-focus);font-size:13px;"></i>
+      </div>
+      <div class="kpi-main">
+        <div>
+          <div class="kpi-val mono" id="kCapPct">0%</div>
+          <div class="kpi-sub" id="kCapSub">Cargada (T1–T3)</div>
         </div>
-        <div style="display:flex;align-items:center;gap:6px">
-          <label style="margin:0">Días retorno:</label>
-          <input type="number" id="cfgRetDays" value="2" min="1" max="7" style="width:62px;padding:5px">
+        <svg width="74" height="42" viewBox="0 0 80 46" aria-hidden="true">
+          <path d="M 8 40 A 32 32 0 0 1 72 40" fill="none" stroke="var(--border-card)" stroke-width="7" stroke-linecap="round"/>
+          <path id="capGaugeArc" d="M 8 40 A 32 32 0 0 1 72 40" fill="none" stroke="#38bdf8" stroke-width="7" stroke-linecap="round" stroke-dasharray="100.5" stroke-dashoffset="100.5"/>
+        </svg>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-top">
+        <span class="kpi-lbl" id="lblKpiWos">Órdenes Programadas (WO)</span>
+        <span class="kpi-ico"><i class="fas fa-calendar-check"></i></span>
+      </div>
+      <div>
+        <div class="kpi-val mono"><span id="kWos">0</span> <span style="font-size:13px;font-weight:700;color:var(--text-secondary)">Órdenes</span></div>
+        <div class="kpi-sub" id="kWosSub">0 en Curso · 0 Programadas</div>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-top">
+        <span class="kpi-lbl" id="lblKpiSmed">Cambios de Molde (SMED)</span>
+        <span class="kpi-ico" style="color:var(--status-smed-text);"><i class="fas fa-exchange-alt"></i></span>
+      </div>
+      <div>
+        <div class="kpi-val mono" id="kSmed">0</div>
+        <div class="kpi-sub" id="kSmedSub" style="color:var(--status-smed-text);">Programados · Promedio 0 min</div>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-top">
+        <span class="kpi-lbl">Cola por Programar (Backlog)</span>
+        <span id="kBacklogBadge" class="badge b-warn"><i class="fas fa-triangle-exclamation"></i> Atención</span>
+      </div>
+      <div>
+        <div class="kpi-val mono" id="kBacklog">0</div>
+        <div class="kpi-sub" id="kBacklogSub">Pedidos Pendientes · 0 Cortos</div>
+      </div>
+    </div>
+
+    <div class="kpi-card">
+      <div class="kpi-top">
+        <span class="kpi-lbl">Estado Hojas Viajeras</span>
+        <span class="kpi-ico"><i class="fas fa-file-invoice"></i></span>
+      </div>
+      <div>
+        <div class="kpi-val mono" id="kViajeras">0</div>
+        <div class="kpi-sub" id="kViajerasSub">Publicadas · 0 Surtidas WMS</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SPLIT WORKSPACE: BACKLOG SIDEBAR + SHIFT GANTT -->
+  <section class="aps-workspace">
+    <aside class="backlog-panel" id="backlogPanel" ondragover="onDragOverBacklog(event)" ondragleave="onDragLeaveBacklog(event)" ondrop="onDropToBacklog(event)">
+      <div>
+        <h3 class="backlog-title">Cola de Pedidos por Programar (Backlog)</h3>
+        <div class="backlog-sub">Arrastra tarjetas hacia una prensa y turno en el tablero, o suelta aquí para regresar.</div>
+      </div>
+      <div class="backlog-list" id="backlogList"></div>
+      <div style="display:flex;flex-direction:column;gap:6px;padding-top:6px;border-top:1px solid var(--border-subtle);">
+        <button type="button" class="btn" style="justify-content:center;" onclick="abrirModalNuevoPedido()"><i class="fas fa-plus"></i> Agregar Pedido</button>
+        <button type="button" class="btn btn-primary-act" style="justify-content:center;" onclick="autoPlanificarBacklog()"><i class="fas fa-sync-alt"></i> Autoplanificar por Prioridad</button>
+      </div>
+    </aside>
+
+    <div class="gantt-panel">
+      <div class="gantt-panel-head">
+        <div>
+          <strong style="font-size:13.5px;color:var(--text-primary);">Tablero de Secuenciación por Prensa - Vista por Turnos (T1 / T2 / T3)</strong>
+          <div style="font-size:11px;color:var(--text-muted);" id="lblSub">Programación por prensa, empaque retornable, SMED y surtido Kitting FIFO.</div>
         </div>
-        <button class="btn btn-sm btn-primary" onclick="generarPropuestaAutomatica()"><i class="fas fa-arrows-rotate"></i> Recalcular APS</button>
+        <div class="gantt-filter-pills" id="ganttFilterPills">
+          <button type="button" class="g-pill active" data-gf="ALL" onclick="setGanttFilter('ALL')">Todas</button>
+          <button type="button" class="g-pill" data-gf="LOADED" onclick="setGanttFilter('LOADED')">Con Carga</button>
+          <button type="button" class="g-pill" data-gf="RUNNING" onclick="setGanttFilter('RUNNING')">En Proceso</button>
+          <button type="button" class="g-pill" data-gf="SHORTAGE" onclick="setGanttFilter('SHORTAGE')">Corto Mat</button>
+        </div>
+      </div>
+
+      <div class="gantt-wrap">
+        <div class="gantt-grid" id="ganttGrid"></div>
+      </div>
+
+      <div class="gantt-footer">
+        <div class="shift-bal-box">
+          <div style="font-size:10.5px;font-weight:700;color:var(--text-secondary);max-width:118px;line-height:1.2;">Balanceo de Carga de Operadores por Turno</div>
+          <div class="shift-bars" id="shiftBalanceChart"></div>
+        </div>
+        <div class="legend-list">
+          <span><i class="leg-dot" style="background:var(--status-smed-border)"></i>SMED / Cambio Molde</span>
+          <span><i class="leg-dot" style="background:var(--status-planned-border)"></i>Producción Programada</span>
+          <span><i class="leg-dot" style="background:var(--status-running-border)"></i>En Proceso / OK</span>
+          <span><i class="leg-dot" style="background:var(--status-alert-border)"></i>Material Faltante</span>
+          <span><i class="fas fa-file-lines" style="color:var(--text-secondary);margin-right:4px"></i>Hoja Viajera</span>
+        </div>
+        <button type="button" class="btn" onclick="imprimirHojasViajerasPdf()"><i class="fas fa-print"></i> Imprimir / Enviar Hojas Viajeras del Plan Liberado</button>
       </div>
     </div>
-  </div>
+  </section>
 
-  <div class="kpi-strip">
-    <div class="kpi"><div class="t" id="lblKpiWos">Órdenes Programadas (WO)</div><div class="v" id="kWos">0</div></div>
-    <div class="kpi" style="border-left-color:var(--warning)"><div class="t" id="lblKpiSmed">Cambios de Molde (SMED)</div><div class="v" id="kSmed">0</div></div>
-    <div class="kpi" style="border-left-color:var(--danger)"><div class="t" id="lblKpiShort">Cortos de Material</div><div class="v" id="kShortage" style="color:var(--danger)">0</div></div>
-    <div class="kpi" style="border-left-color:#0891b2"><div class="t" id="lblKpiSplit">Olas por Empaque</div><div class="v" id="kSplit">0</div></div>
-    <div class="kpi" style="border-left-color:var(--success)"><div class="t" id="lblKpiHrs">Horas Totales Cargadas</div><div class="v" id="kHrs">0 h</div></div>
-  </div>
-
-  <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <h3 style="margin:0"><i class="fas fa-bars-staggered" style="color:var(--accent)"></i> Diagrama de Gantt por Máquina</h3>
-        <select id="cfgHorizonDays" onchange="cambiarHorizonte(this.value)" style="width:auto;padding:4px 8px;font-size:12px;font-weight:700">
-          <option value="3">3 Días</option>
-          <option value="7" selected>7 Días (Semanal)</option>
-          <option value="14">14 Días (Quincenal)</option>
-        </select>
-      </div>
-      <div style="display:flex;gap:6px;font-size:10.5px;align-items:center;flex-wrap:wrap">
-        <span class="badge" style="background:#d97706;color:#fff">SMED</span>
-        <span class="badge" style="background:#1d4ed8;color:#fff">Material OK</span>
-        <span class="badge" style="background:#991b1b;color:#fff">Shortage</span>
-        <span class="badge" style="background:#0e7490;color:#fff">Carrito Retornable</span>
-        <span class="badge" style="background:#6d28d9;color:#fff">Fija Manual</span>
-      </div>
+  <!-- DETAILED TABLE -->
+  <section class="table-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+      <h3 style="margin:0;font-size:13.5px;"><i class="fas fa-list-check" style="color:var(--border-focus)"></i> Programa Detallado de Montaje, Corrida y Kitting WMS</h3>
+      <span style="font-size:11px;color:var(--text-secondary);">Horas Totales Cargadas: <b id="kHrs" class="mono" style="color:var(--text-primary)">0 h</b> · Olas Empaque: <b id="kSplit" class="mono" style="color:var(--text-primary)">0</b> · Cortos: <b id="kShortage" class="mono" style="color:var(--status-alert-text)">0</b></span>
     </div>
-    <div class="gantt-wrap">
-      <div class="gantt-grid" id="ganttGrid"></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>WO / Estado BD</th><th>Máquina</th><th>Molde</th><th>PT (Entrega Req.)</th><th class="num">Meta Lote</th>
+            <th>Setup SMED</th><th>Ventana Producción</th><th>Empaque / Ola</th><th>Kitting WMS</th><th>Estatus Material (MRP)</th><th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody id="woBody"></tbody>
+      </table>
     </div>
-  </div>
-
-  <div class="card" style="overflow-x:auto">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
-      <h3 style="margin:0"><i class="fas fa-list-check" style="color:var(--primary)"></i> Programa Detallado de Montaje, Corrida y Kitting WMS</h3>
-      <small style="color:var(--muted)">Cada ajuste reprograma la cola de máquina y persiste sin duplicar al publicar.</small>
-    </div>
-    <table>
-      <thead>
-        <tr>
-          <th>WO / Estado BD</th><th>Máquina</th><th>Molde</th><th>PT (Entrega Req.)</th><th class="num">Meta Lote</th>
-          <th>Setup SMED</th><th>Ventana Producción</th><th>Empaque / Ola</th><th>Kitting WMS</th><th>Estatus Material (MRP)</th><th>Acciones</th>
-        </tr>
-      </thead>
-      <tbody id="woBody"></tbody>
-    </table>
-  </div>
+  </section>
 </div>
 
-<!-- MODAL EXCEPCIÓN MANUAL -->
+<!-- MODAL AJUSTAR ORDEN -->
 <div class="modal" id="editModal" onclick="if(event.target===this)cerrarModal()">
   <div class="modal-card">
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <h3 style="margin:0" id="mTitle">Ajustar Orden</h3>
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h3 style="margin:0;" id="mTitle">Ajustar Orden</h3>
       <button class="btn btn-sm" onclick="cerrarModal()"><i class="fas fa-times"></i></button>
     </div>
-    <p id="mSub" style="font-size:12px;color:var(--muted);margin:6px 0 10px"></p>
+    <p id="mSub" style="font-size:12px;color:var(--text-secondary);margin:6px 0 10px;"></p>
     <div id="mShortageNotice"></div>
     <label>Máquina Asignada</label>
     <select id="eMach"></select>
@@ -203,7 +617,7 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--border);border-r
       </div>
       <div>
         <label>Hora Inicio Deseada (00–23h)</label>
-        <input type="number" id="eHour" min="0" max="23" step="0.5" value="7">
+        <input type="number" id="eHour" min="0" max="23" step="0.5" value="6">
       </div>
     </div>
     <label>Modo de Programación</label>
@@ -211,12 +625,57 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--border);border-r
       <option value="true">Fijar en esta fecha/hora y reprogramar cascada</option>
       <option value="false">Automático (siguiente hueco libre)</option>
     </select>
-    <div style="display:flex;gap:8px;justify-content:space-between;margin-top:16px;flex-wrap:wrap">
-      <button class="btn btn-danger" onclick="cancelarOrdenModal()"><i class="fas fa-ban"></i> Cancelar Orden</button>
-      <div style="display:flex;gap:8px">
-        <button class="btn" onclick="cerrarModal()">Cerrar</button>
-        <button class="btn btn-primary" onclick="guardarAjusteModal()"><i class="fas fa-check"></i> Mover y Reprogramar</button>
+    <div style="display:flex;gap:8px;justify-content:space-between;margin-top:16px;flex-wrap:wrap;">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button class="btn btn-danger-act btn-sm" onclick="cancelarOrdenModal()"><i class="fas fa-ban"></i> Cancelar</button>
+        <button class="btn btn-warn-act btn-sm" onclick="enviarModalABacklog()"><i class="fas fa-inbox"></i> A Backlog</button>
+        <button class="btn btn-sm" onclick="imprimirHojasViajerasPdf(editIdx)"><i class="fas fa-file-pdf"></i> Hoja Viajera</button>
       </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-sm" onclick="cerrarModal()">Cerrar</button>
+        <button class="btn btn-primary-act btn-sm" onclick="guardarAjusteModal()"><i class="fas fa-check"></i> Mover y Reprogramar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL + AGREGAR PEDIDO MANUAL / BACKLOG -->
+<div class="modal" id="addOrderModal" onclick="if(event.target===this)cerrarModalNuevoPedido()">
+  <div class="modal-card" style="max-width:520px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h3 style="margin:0;"><i class="fas fa-plus-circle" style="color:var(--border-focus)"></i> Agregar Pedido al Tablero APS</h3>
+      <button class="btn btn-sm" onclick="cerrarModalNuevoPedido()"><i class="fas fa-times"></i></button>
+    </div>
+    <p style="font-size:11.5px;color:var(--text-secondary);margin:6px 0 10px;">Crea un pedido rápido en la Cola (Backlog) para arrastrarlo al turno deseado o programarlo de inmediato en su prensa principal.</p>
+    <label>Número de Parte (Producto Terminado / Sub-ensamble) *</label>
+    <select id="npPartSel" onchange="onChangeNewOrderPart()"></select>
+    <div class="row-2">
+      <div>
+        <label>Cantidad Solicitada *</label>
+        <input type="number" id="npQtyInp" min="1" value="1000">
+      </div>
+      <div>
+        <label>Fecha Entrega *</label>
+        <input type="date" id="npDueDateInp">
+      </div>
+    </div>
+    <div class="row-2">
+      <div>
+        <label>Folio / Referencia Cliente</label>
+        <input type="text" id="npRefInp" placeholder="Ej: PO-4821">
+      </div>
+      <div>
+        <label>Destino Inicial</label>
+        <select id="npDestMode">
+          <option value="BACKLOG">Enviar a Cola (Backlog)</option>
+          <option value="SCHEDULE">Programar directo en Prensa</option>
+        </select>
+      </div>
+    </div>
+    <div id="npPartHint" style="margin-top:8px;font-size:11px;color:var(--text-secondary);"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+      <button class="btn btn-sm" onclick="cerrarModalNuevoPedido()">Cancelar</button>
+      <button class="btn btn-pub btn-sm" onclick="guardarNuevoPedidoManual()"><i class="fas fa-check"></i> Agregar Pedido</button>
     </div>
   </div>
 </div>
@@ -224,13 +683,13 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--border);border-r
 <!-- MODAL KITTING WMS FIFO -->
 <div class="modal" id="kittingModal" onclick="if(event.target===this)cerrarKittingModal()">
   <div class="modal-card">
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <h3 style="margin:0"><i class="fas fa-dolly" style="color:var(--success)"></i> <span id="kTitle">Surtido Kitting WMS FIFO</span></h3>
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h3 style="margin:0;"><i class="fas fa-dolly" style="color:var(--status-running-text)"></i> <span id="kTitle">Surtido Kitting WMS FIFO</span></h3>
       <button class="btn btn-sm" onclick="cerrarKittingModal()"><i class="fas fa-times"></i></button>
     </div>
-    <p id="kSub" style="font-size:12px;color:var(--muted);margin:6px 0 10px"></p>
+    <p id="kSub" style="font-size:12px;color:var(--text-secondary);margin:6px 0 10px;"></p>
     <div id="kDraftNotice"></div>
-    <div style="overflow-x:auto">
+    <div style="overflow-x:auto;">
       <table>
         <thead>
           <tr><th>Componente / Material</th><th class="num">Requerido</th><th class="num">Stock WMS</th><th>Selección FIFO (Lotes Antiguos)</th><th>Estado</th></tr>
@@ -238,15 +697,16 @@ input,select{width:100%;padding:8px 10px;border:1px solid var(--border);border-r
         <tbody id="kItemsBody"></tbody>
       </table>
     </div>
-    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
-      <button class="btn" onclick="cerrarKittingModal()">Cancelar</button>
-      <button class="btn btn-success" id="btnConfirmKit" onclick="confirmarKittingWms()"><i class="fas fa-check-double"></i> Confirmar Salida FIFO y Marcar SURTIDO</button>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px;">
+      <button class="btn btn-sm" onclick="cerrarKittingModal()">Cancelar</button>
+      <button class="btn btn-pub btn-sm" id="btnConfirmKit" onclick="confirmarKittingWms()"><i class="fas fa-check-double"></i> Confirmar Salida FIFO y Marcar SURTIDO</button>
     </div>
   </div>
 </div>
 
 <script>
-const LS_APS_CACHE = 'kraem_aps_board_cache_v2';
+const LS_APS_CACHE = 'kraem_aps_board_cache_v3';
+const LS_PRINTED_TRAVELERS = 'kraem_aps_printed_viajeras_v1';
 
 let allParts = [], pts = [], machines = [], molds = [], partMolds = [], moldMachines = [], boms = [], packs = [], partRoutings = [], procesos = [];
 let stockMap = {}, fifoBucketsByPart = {}, firmDemands = [], dbPos = [];
@@ -254,18 +714,31 @@ let wos = [];
 let baseDayMs = 0;
 let editIdx = -1;
 let kitIdx = -1;
-let currentHorizonDays = 7;
+let currentHorizonDays = 5;
 let canEditPlan = true, canKitWms = true;
+let apsSearchQuery = '';
+let apsGanttFilter = 'ALL';
+let draggedWoUid = null;
+let manualDraftSeq = 1;
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => Number(n || 0).toLocaleString('es-MX', { maximumFractionDigits: 1 });
 const sameId = (a, b) => String(a ?? '') === String(b ?? '');
 
 const APS_I18N = {
-  es: { back:'Cockpit', title:'Tablero APS & Gantt por Máquina', sub:'Programación de pedidos firmes por prensa, empaque retornable y surtido Kitting FIFO.', gen:'Generar / Sincronizar APS', pub:'Publicar a Piso MES', kWos:'Órdenes Programadas (WO)', kSmed:'Cambios de Molde (SMED)', kShort:'Cortos de Material', kSplit:'Olas por Empaque', kHrs:'Horas Totales Cargadas' },
-  ko: { back:'조종실', title:'APS 스케줄 보드 및 설비 간트', sub:'확정 주문 기반 설비 스케줄링, 회수용 포장 분할 및 FIFO 키팅 불출.', gen:'APS 생성 / 동기화', pub:'MES 작업지시 발행', kWos:'계획 작업지시(WO)', kSmed:'금형 교체(SMED)', kShort:'자재 부족 알림', kSplit:'포장 분할 오더', kHrs:'총 부하 시간' },
-  en: { back:'Cockpit', title:'APS Schedule Board & Machine Gantt', sub:'Firm order machine scheduling, returnable packaging waves & WMS FIFO Kitting.', gen:'Generate / Sync APS', pub:'Publish to MES Floor', kWos:'Scheduled WOs', kSmed:'Mold Changeovers (SMED)', kShort:'Material Shortages', kSplit:'Packaging Split Waves', kHrs:'Total Loaded Hours' }
+  es: { back:'Cockpit', title:'Tablero de Prensa & Hoja Viajera', sub:'Programación por prensa, empaque retornable, SMED y surtido Kitting FIFO.', gen:'Generar Plan APS', pub:'Publicar a Piso (Hojas Viajeras)', kWos:'Órdenes Programadas (WO)', kSmed:'Cambios de Molde (SMED)' },
+  ko: { back:'조종실', title:'프레스 스케줄 보드 & 작업전표', sub:'설비별 교대(T1/T2/T3) 스케줄링, 회수용 포장 및 FIFO 키팅 불출.', gen:'APS 생성 / 동기화', pub:'MES 발행 (작업전표)', kWos:'계획 작업지시 (WO)', kSmed:'금형 교체 (SMED)' },
+  en: { back:'Cockpit', title:'Press Sequence Board & Traveler', sub:'Shift scheduling (T1/T2/T3), returnable packaging waves & WMS FIFO Kitting.', gen:'Generate APS Plan', pub:'Publish to Floor (Travelers)', kWos:'Scheduled Orders (WO)', kSmed:'Mold Changeovers (SMED)' }
 };
+
+function getPrintedMap() {
+  try { return JSON.parse(localStorage.getItem(LS_PRINTED_TRAVELERS) || '{}'); } catch (_) { return {}; }
+}
+function markTravelerPrinted(woCode) {
+  const m = getPrintedMap();
+  m[String(woCode)] = Date.now();
+  localStorage.setItem(LS_PRINTED_TRAVELERS, JSON.stringify(m));
+}
 
 function setLang(lang) {
   const l = APS_I18N[lang] ? lang : 'es';
@@ -280,14 +753,11 @@ function setLang(lang) {
   document.getElementById('lblBtnPub').textContent = t.pub;
   document.getElementById('lblKpiWos').textContent = t.kWos;
   document.getElementById('lblKpiSmed').textContent = t.kSmed;
-  document.getElementById('lblKpiShort').textContent = t.kShort;
-  document.getElementById('lblKpiSplit').textContent = t.kSplit;
-  document.getElementById('lblKpiHrs').textContent = t.kHrs;
   ['Es','Ko','En'].forEach(k => document.getElementById('lang' + k)?.classList.toggle('active', k.toLowerCase() === l));
 }
 
 function applyTheme() {
-  const theme = localStorage.getItem('theme') || 'light';
+  const theme = localStorage.getItem('theme') || 'dark';
   document.documentElement.setAttribute('data-theme', theme);
   const icon = document.getElementById('themeIcon');
   if (icon) icon.className = theme === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
@@ -299,32 +769,58 @@ function toggleTheme() {
   applyTheme();
 }
 
+window.addEventListener('message', (ev) => {
+  if (ev?.data?.type === 'KRAEM_THEME_CHANGED' && ev.data.theme) {
+    localStorage.setItem('theme', ev.data.theme);
+    applyTheme();
+  }
+});
+
+function togglePackConfig() {
+  const el = document.getElementById('cfgPackBar');
+  if (!el) return;
+  el.style.display = el.style.display === 'flex' ? 'none' : 'flex';
+}
+
 function syncPermissions() {
   canEditPlan = !(window.KraemAuth && typeof KraemAuth.canEdit === 'function') || KraemAuth.canEdit('planeacion');
   canKitWms = !(window.KraemAuth && typeof KraemAuth.canEdit === 'function') || KraemAuth.canEdit('planeacion') || KraemAuth.canEdit('wms');
   const pubBtn = document.getElementById('btnPublicarMes');
   if (pubBtn) pubBtn.style.display = canEditPlan ? 'inline-flex' : 'none';
+
+  const auth = window.KraemAuth || {};
+  const uName = auth.profile?.full_name || auth.profile?.username || (auth.user?.email || '').split('@')[0] || 'Planificador';
+  const uRole = auth.role || 'APS';
+  const initials = String(uName).trim().split(/\s+/).slice(0, 2).map(x => x[0] || '').join('').toUpperCase() || 'KR';
+  document.getElementById('apsUserName').textContent = uName;
+  document.getElementById('apsUserRole').textContent = uRole;
+  document.getElementById('apsUserAv').textContent = initials;
 }
 
 document.addEventListener('kraem:authready', syncPermissions);
 
-function dayStartMs(dateStr){
+function dayStartMs(dateStr) {
   const parts = String(dateStr || '').split('-').map(Number);
   if (parts.length !== 3 || parts.some(isNaN)) return baseDayMs;
   return new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0).getTime();
 }
 
-function todayStr(offsetDays = 0){
-  const dt = new Date();
-  dt.setHours(0,0,0,0);
-  dt.setDate(dt.getDate() + offsetDays);
-  return dt.toISOString().slice(0,10);
+function localDateIso(ms) {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-function fmtDT(ms){
+function todayStr(offsetDays = 0) {
+  const dt = new Date();
+  dt.setHours(0, 0, 0, 0);
+  dt.setDate(dt.getDate() + offsetDays);
+  return localDateIso(dt.getTime());
+}
+
+function fmtDT(ms) {
   const d = new Date(ms);
-  const dd = d.toLocaleDateString('es-MX', { day:'2-digit', month:'short' });
-  const hm = d.toTimeString().slice(0,5);
+  const dd = d.toLocaleDateString('es-MX', { day: '2-digit', month: 'short' });
+  const hm = d.toTimeString().slice(0, 5);
   return `${dd} ${hm}`;
 }
 
@@ -358,11 +854,11 @@ async function refreshInventoryFromDB() {
     fifoBucketsByPart[pid].push({ ...s, part_id: pid, quantity: qty });
   });
   Object.keys(fifoBucketsByPart).forEach(pid => {
-    fifoBucketsByPart[pid].sort((a,b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+    fifoBucketsByPart[pid].sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
   });
 }
 
-async function init(){
+async function init() {
   applyTheme();
   setLang(localStorage.getItem('lang') || localStorage.getItem('kraem_lang') || 'es');
   syncPermissions();
@@ -411,7 +907,7 @@ async function init(){
     dbPos = rDbPo.data || [];
 
     const badge = document.getElementById('sourceBadge');
-    badge.textContent = `${dbPos.length} WOs activas · ${firmDemands.length} Pedidos Firmes · ${machines.length} Máq`;
+    badge.textContent = `${dbPos.length} WOs · ${firmDemands.length} Pedidos · ${machines.length} Prensas`;
     badge.className = 'badge b-ok';
   } catch (e) {
     console.warn('APS init error:', e);
@@ -421,13 +917,13 @@ async function init(){
   }
 
   document.getElementById('eMach').innerHTML = machines.map(m =>
-    `<option value="${m.id}">${esc(m.machine_code || m.machine_name)} (${m.tonnage || '?'}T)</option>`
+    `<option value="${m.id}">${esc(m.machine_code || m.machine_name)} (${m.tonnage || '?'} Ton)</option>`
   ).join('');
 
-  construirTableroDesdeBD();
+  construirTableroDesdeBD(false);
 }
 
-function getPartPackagingLimit(part){
+function getPartPackagingLimit(part) {
   const pk = packs.find(x => x.active !== false && (Number(x.part_id) === Number(part.id) || x.part_number === part.part_number) && x.es_empaque_primario)
           || packs.find(x => x.active !== false && (Number(x.part_id) === Number(part.id) || x.part_number === part.part_number));
   const stdPack = Number(pk?.standard_pack || part.std_pack || 0);
@@ -439,10 +935,10 @@ function getPartPackagingLimit(part){
   return { limited, tipo, codigo: pk?.empaques?.codigo || 'ESTÁNDAR', stdPack, maxCont, retDays, maxBatchQty };
 }
 
-function getPartRoutingMeta(partId){
+function getPartRoutingMeta(partId) {
   const steps = partRoutings
     .filter(r => Number(r.part_id) === Number(partId) && r.is_active !== false)
-    .sort((a,b) => Number(a.seq_num) - Number(b.seq_num))
+    .sort((a, b) => Number(a.seq_num) - Number(b.seq_num))
     .map(r => {
       const proc = procesos.find(pr => sameId(pr.id, r.proceso_id)) || {};
       return { ...r, procCode: proc.codigo || '', procTipo: proc.tipo || '', procName: proc.nombre || '' };
@@ -453,7 +949,7 @@ function getPartRoutingMeta(partId){
   return { steps, routeChain, injStep, operatorsReq, smedChecklistId: injStep?.checklist_id || null };
 }
 
-function chooseMoldAndMachine(part, machineIndexFallback){
+function chooseMoldAndMachine(part, machineIndexFallback) {
   const rMeta = getPartRoutingMeta(part.id);
   const pmRels = partMolds.filter(pm => Number(pm.part_id) === Number(part.id));
   const pm = pmRels.find(r => r.is_primary) || pmRels[0];
@@ -483,12 +979,13 @@ function chooseMoldAndMachine(part, machineIndexFallback){
   return { mold, mach, cav, cyc, setupMin, rMeta };
 }
 
-function construirTableroDesdeBD() {
+function construirTableroDesdeBD(autoScheduleDrafts = false) {
   const nextWos = [];
   const coveredReqIds = new Set();
   const unlinkedOpenWoByPart = {};
+  const printedMap = getPrintedMap();
 
-  // 1. Cargar WOs persistidas activas en production_orders sin duplicar
+  // 1. WOs persistidas activas siempre van directo al Gantt (inBacklog: false)
   dbPos.forEach((po, idx) => {
     const part = allParts.find(p => Number(p.id) === Number(po.part_id)) || { id: po.part_id, cavities: 2, cycle_time_seg: 30 };
     const { mold: defMold, mach: defMach, cav, cyc, setupMin, rMeta } = chooseMoldAndMachine(part, idx);
@@ -496,16 +993,18 @@ function construirTableroDesdeBD() {
     const mold = molds.find(m => sameId(m.id, po.mold_id)) || defMold || null;
     const packInfo = getPartPackagingLimit(part);
     const olaNum = Number(po.ola_num || 1);
-    const startMs = po.planned_start_at ? Date.parse(po.planned_start_at) : (baseDayMs + 7 * 3600000);
+    const startMs = po.planned_start_at ? Date.parse(po.planned_start_at) : (baseDayMs + 6 * 3600000);
     if (po.requerimiento_id != null) coveredReqIds.add(Number(po.requerimiento_id));
     else if (Number(po.part_id)) {
       unlinkedOpenWoByPart[Number(po.part_id)] = (unlinkedOpenWoByPart[Number(po.part_id)] || 0) + Number(po.quantity_planned || 0);
     }
-
+    const woCode = po.folio || ('WO-' + String(po.id).padStart(5, '0'));
     nextWos.push({
+      uid: 'po_' + po.id,
       po_id: po.id,
       persisted: true,
-      wo: po.folio || ('WO-' + String(po.id).padStart(5, '0')),
+      inBacklog: false,
+      wo: woCode,
       requerimiento_id: po.requerimiento_id ? Number(po.requerimiento_id) : null,
       folio_demanda: null,
       ola_num: olaNum,
@@ -516,7 +1015,7 @@ function construirTableroDesdeBD() {
       cav,
       cyc,
       demand_date: po.due_date || todayStr(2),
-      min_start_ms: isNaN(startMs) ? (baseDayMs + 7 * 3600000) : startMs,
+      min_start_ms: isNaN(startMs) ? (baseDayMs + 6 * 3600000) : startMs,
       pinned: Boolean(po.is_pinned),
       isSplit: Boolean((po.pack_note || '').includes('Limitado')),
       pack_note: po.pack_note || (packInfo.limited ? `Limitado: máx ${packInfo.maxCont} ${packInfo.codigo} (${packInfo.maxBatchQty} pzs/ola)` : `Ilimitado (${packInfo.codigo})`),
@@ -524,17 +1023,18 @@ function construirTableroDesdeBD() {
       status: po.status || 'PROGRAMADA',
       setup_status: po.setup_status || 'PENDIENTE',
       kitting_status: po.kitting_status || 'PENDIENTE',
+      traveler_printed: Boolean(printedMap[woCode]),
       route_chain: rMeta.routeChain || '',
       operators_req: rMeta.operatorsReq || 1
     });
   });
 
-  // 2. Generar borradores únicamente para demandas ABIERTO + PEDIDO_FIRME no cubiertas todavía
+  // 2. Pedidos firmes sin WO: van a Backlog para arrastrar o Autoplanificar
   const runningStock = {};
   let draftSeq = 1;
   [...firmDemands]
     .filter(d => (d.status === 'ABIERTO' || d.status === 'open') && (d.tipo_demanda || 'PEDIDO_FIRME') === 'PEDIDO_FIRME')
-    .sort((a,b) => String(a.due_date || '').localeCompare(String(b.due_date || '')) || (Number(a.id) - Number(b.id)))
+    .sort((a, b) => String(a.due_date || '').localeCompare(String(b.due_date || '')) || (Number(a.id) - Number(b.id)))
     .forEach((d, idx) => {
       if (coveredReqIds.has(Number(d.id))) return;
       const part = allParts.find(p => Number(p.id) === Number(d.part_id));
@@ -558,10 +1058,13 @@ function construirTableroDesdeBD() {
       while (remaining > 0 && wave < 12) {
         const batchQty = (packInfo.limited && wave < 11) ? Math.min(remaining, packInfo.maxBatchQty) : remaining;
         const olaDay = todayStr(wave * packInfo.retDays);
+        const woCode = 'BORR-' + String(draftSeq++).padStart(4, '0');
         nextWos.push({
+          uid: 'req_' + d.id + '_w' + (wave + 1),
           po_id: null,
           persisted: false,
-          wo: 'BORR-' + String(draftSeq++).padStart(4, '0'),
+          inBacklog: !autoScheduleDrafts,
+          wo: woCode,
           requerimiento_id: Number(d.id),
           folio_demanda: d.folio_demanda || ('DEM-' + String(d.id).padStart(5, '0')),
           ola_num: wave + 1,
@@ -572,7 +1075,7 @@ function construirTableroDesdeBD() {
           cav,
           cyc,
           demand_date: d.due_date || olaDay,
-          min_start_ms: dayStartMs(olaDay) + 7 * 3600000,
+          min_start_ms: dayStartMs(olaDay) + 6 * 3600000,
           pinned: false,
           isSplit: packInfo.limited && woTotal > packInfo.maxBatchQty,
           pack_note: packInfo.limited
@@ -582,6 +1085,7 @@ function construirTableroDesdeBD() {
           status: 'BORRADOR_APS',
           setup_status: 'PENDIENTE',
           kitting_status: 'PENDIENTE',
+          traveler_printed: Boolean(printedMap[woCode]),
           route_chain: rMeta.routeChain || '',
           operators_req: rMeta.operatorsReq || 1
         });
@@ -590,11 +1094,13 @@ function construirTableroDesdeBD() {
       }
     });
 
-  wos = nextWos;
+  // Conservar pedidos rápidos agregados manualmente en la sesión que aún están en backlog
+  const manualOrders = wos.filter(x => x.isManualDraft && x.inBacklog);
+  wos = [...nextWos, ...manualOrders];
   reprogramarCascada();
 }
 
-async function generarPropuestaAutomatica(){
+async function generarPropuestaAutomatica() {
   try {
     if (client && client.from) {
       const [rFirm, rPo] = await Promise.all([
@@ -609,49 +1115,54 @@ async function generarPropuestaAutomatica(){
 
   const badge = document.getElementById('sourceBadge');
   if (badge) {
-    badge.textContent = `${dbPos.length} WOs activas · ${firmDemands.length} Pedidos Firmes · ${machines.length} Máq`;
+    badge.textContent = `${dbPos.length} WOs · ${firmDemands.length} Pedidos · ${machines.length} Prensas`;
     badge.className = 'badge b-ok';
   }
-  construirTableroDesdeBD();
+  construirTableroDesdeBD(true);
 }
 
-function reprogramarCascada(){
+function getWoTimingPreview(w, sameMold) {
+  const mach = machines.find(m => sameId(m.id, w.machine_id)) || machines[0];
+  const defOee = window.KraemSettings ? Number(KraemSettings.get('planeacion', 'aps_oee_default_pct', 85)) : 85;
+  const defSmed = window.KraemSettings ? Number(KraemSettings.get('planeacion', 'smed_default_min', 45)) : 45;
+  const oee = Math.max(10, Number(mach?.oee_target_pct || defOee)) / 100;
+  const pph = Math.round((3600 / Math.max(1, Number(w.cyc || 30))) * Number(w.cav || 1));
+  const prodHrs = (w.qty / Math.max(1, pph)) / oee;
+  const effectiveSetupMin = sameMold ? 0 : Number(w.setup_min || defSmed);
+  return { prodHrs, effectiveSetupMin, totalHrs: prodHrs + effectiveSetupMin / 60 };
+}
+
+function reprogramarCascada() {
   const machFreeAt = {};
   const lastMoldByMach = {};
-  machines.forEach(m => { machFreeAt[m.id] = baseDayMs + 7 * 3600000; });
+  machines.forEach(m => { machFreeAt[m.id] = baseDayMs + 6 * 3600000; });
 
-  const ordered = [...wos].sort((a,b) => (a.min_start_ms || 0) - (b.min_start_ms || 0) || (a.ola_num || 1) - (b.ola_num || 1));
+  const scheduled = wos.filter(w => !w.inBacklog).sort((a, b) => (a.min_start_ms || 0) - (b.min_start_ms || 0) || (a.ola_num || 1) - (b.ola_num || 1));
+  const backlog = wos.filter(w => w.inBacklog).sort((a, b) => String(a.demand_date || '').localeCompare(String(b.demand_date || '')));
   const runningMatStock = { ...stockMap };
 
-  ordered.forEach(w => {
+  scheduled.forEach(w => {
     const mach = machines.find(m => sameId(m.id, w.machine_id)) || machines[0];
     if (mach) {
       w.machine_id = mach.id;
-      const defOee = window.KraemSettings ? Number(KraemSettings.get('planeacion', 'aps_oee_default_pct', 85)) : 85;
-      const defSmed = window.KraemSettings ? Number(KraemSettings.get('planeacion', 'smed_default_min', 45)) : 45;
-      const oee = Math.max(10, Number(mach.oee_target_pct || defOee)) / 100;
-      const pph = Math.round((3600 / Math.max(1, Number(w.cyc || 30))) * Number(w.cav || 1));
-      const prodHrs = (w.qty / Math.max(1, pph)) / oee;
-
       const sameMold = lastMoldByMach[mach.id] && sameId(lastMoldByMach[mach.id], w.mold_id);
-      const effectiveSetupMin = sameMold ? 0 : Number(w.setup_min || defSmed);
-      const totalHrs = prodHrs + effectiveSetupMin / 60;
+      const tMeta = getWoTimingPreview(w, sameMold);
 
       let startMs = w.pinned
         ? Math.max(w.min_start_ms || machFreeAt[mach.id], baseDayMs)
-        : Math.max(machFreeAt[mach.id] || (baseDayMs + 7*3600000), w.min_start_ms || 0);
+        : Math.max(machFreeAt[mach.id] || (baseDayMs + 6 * 3600000), w.min_start_ms || 0);
       if (!w.pinned && startMs < machFreeAt[mach.id]) startMs = machFreeAt[mach.id];
 
-      const setupEndMs = startMs + effectiveSetupMin * 60000;
-      const endMs = setupEndMs + prodHrs * 3600000;
+      const setupEndMs = startMs + tMeta.effectiveSetupMin * 60000;
+      const endMs = setupEndMs + tMeta.prodHrs * 3600000;
 
-      w.effective_setup_min = effectiveSetupMin;
-      w.prod_hrs = Number(prodHrs.toFixed(2));
-      w.total_hrs = Number(totalHrs.toFixed(2));
+      w.effective_setup_min = tMeta.effectiveSetupMin;
+      w.prod_hrs = Number(tMeta.prodHrs.toFixed(2));
+      w.total_hrs = Number(tMeta.totalHrs.toFixed(2));
       w.start_ms = startMs;
       w.setup_end_ms = setupEndMs;
       w.end_ms = endMs;
-      w.date = new Date(startMs).toISOString().slice(0,10);
+      w.date = localDateIso(startMs);
 
       machFreeAt[mach.id] = Math.max(machFreeAt[mach.id], endMs);
       lastMoldByMach[mach.id] = w.mold_id;
@@ -659,36 +1170,47 @@ function reprogramarCascada(){
       w.effective_setup_min = 0;
       w.prod_hrs = 8;
       w.total_hrs = 8;
-      w.start_ms = w.min_start_ms || (baseDayMs + 7*3600000);
+      w.start_ms = w.min_start_ms || (baseDayMs + 6 * 3600000);
       w.setup_end_ms = w.start_ms;
-      w.end_ms = w.start_ms + 8*3600000;
-      w.date = new Date(w.start_ms).toISOString().slice(0,10);
+      w.end_ms = w.start_ms + 8 * 3600000;
+      w.date = localDateIso(w.start_ms);
     }
 
     w.shortage = evaluateMaterialShortage(w, runningMatStock);
     if (w.shortage.isShortage) w.suggested_date = todayStr(w.shortage.maxLeadTime);
   });
 
-  wos = ordered;
-  localStorage.setItem(LS_APS_CACHE, JSON.stringify(wos));
+  backlog.forEach(w => {
+    const tMeta = getWoTimingPreview(w, false);
+    w.effective_setup_min = tMeta.effectiveSetupMin;
+    w.prod_hrs = Number(tMeta.prodHrs.toFixed(2));
+    w.total_hrs = Number(tMeta.totalHrs.toFixed(2));
+    w.shortage = evaluateMaterialShortage(w, runningMatStock);
+    if (w.shortage.isShortage) w.suggested_date = todayStr(w.shortage.maxLeadTime);
+  });
+
+  wos = [...scheduled, ...backlog];
+  try { localStorage.setItem(LS_APS_CACHE, JSON.stringify(wos)); } catch (_) {}
   renderAll();
 }
 
 function evaluateMaterialShortage(w, poolRef) {
   if (String(w.kitting_status || 'PENDIENTE').toUpperCase() === 'SURTIDO') {
-    return { hasBom: true, isShortage: false, alreadyKitted: true, items: [], maxLeadTime: 0, summary: 'Kit Surtido OK en WMS' };
+    return { hasBom: true, isShortage: false, alreadyKitted: true, items: [], maxLeadTime: 0, matLabel: 'Kit Surtido OK', summary: 'Kit Surtido OK en WMS' };
   }
   const rels = boms.filter(b => Number(b.parent_id) === Number(w.part_id) && b.is_active !== false && Number(b.parent_id) !== Number(b.child_id));
   if (!rels.length) {
-    return { hasBom: false, isShortage: false, items: [], maxLeadTime: 0, summary: 'Sin BOM registrado' };
+    return { hasBom: false, isShortage: false, items: [], maxLeadTime: 0, matLabel: 'Sin BOM', summary: 'Sin BOM registrado' };
   }
   const pool = poolRef || stockMap;
   const items = [];
+  const matNames = [];
   let maxLeadTime = 0;
 
   for (const r of rels) {
     const child = allParts.find(x => Number(x.id) === Number(r.child_id));
     if (!child) continue;
+    if (matNames.length < 2) matNames.push(child.part_name || child.part_number);
     const stockUom = window.KraemUom ? KraemUom.getPartUom(child) : (child.unit_of_measure || child.uom || (child.product_type === 'RESINA' ? 'KG' : 'PZA'));
     const bomUom = window.KraemUom ? KraemUom.normalize(r.unit || stockUom) : (r.unit || stockUom);
     const usage = Number(r.usage_qty ?? r.quantity ?? 0);
@@ -704,14 +1226,7 @@ function evaluateMaterialShortage(w, poolRef) {
       const lt = Math.max(1, Number(child.lead_time_days || 5));
       if (lt > maxLeadTime) maxLeadTime = lt;
       const deficit = isDec ? Number((needed - inStock).toFixed(4)) : (needed - inStock);
-      items.push({
-        child,
-        needed,
-        inStock,
-        deficit,
-        uom: stockUom,
-        leadTime: lt
-      });
+      items.push({ child, needed, inStock, deficit, uom: stockUom, leadTime: lt });
     }
   }
 
@@ -721,6 +1236,7 @@ function evaluateMaterialShortage(w, poolRef) {
     isShortage,
     items,
     maxLeadTime: maxLeadTime || 3,
+    matLabel: matNames.join(', ') || 'Material BOM',
     summary: isShortage ? items.map(i => {
       const defTxt = window.KraemUom ? KraemUom.formatQty(i.deficit, i.uom) : i.deficit.toLocaleString();
       return `${i.child.part_number}: falta ${defTxt} ${i.uom} (LT: ${i.leadTime}d)`;
@@ -728,9 +1244,31 @@ function evaluateMaterialShortage(w, poolRef) {
   };
 }
 
-function cambiarHorizonte(days) {
-  currentHorizonDays = Number(days) || 7;
+function matchesSearch(w, extraText) {
+  if (!apsSearchQuery) return true;
+  const p = allParts.find(x => Number(x.id) === Number(w.part_id)) || {};
+  const m = machines.find(x => sameId(x.id, w.machine_id)) || {};
+  const mo = molds.find(x => sameId(x.id, w.mold_id)) || {};
+  const hay = `${w.wo} ${w.folio_demanda || ''} ${p.part_number || ''} ${p.part_name || ''} ${m.machine_code || ''} ${m.machine_name || ''} ${mo.mold_code || ''} ${extraText || ''}`.toLowerCase();
+  return hay.includes(apsSearchQuery);
+}
+
+function onGlobalSearchInput() {
+  apsSearchQuery = (document.getElementById('apsGlobalSearch')?.value || '').trim().toLowerCase();
+  renderAll();
+}
+
+function setGanttFilter(gf) {
+  apsGanttFilter = gf || 'ALL';
+  document.querySelectorAll('#ganttFilterPills .g-pill').forEach(b => {
+    b.classList.toggle('active', b.dataset.gf === apsGanttFilter);
+  });
   renderGantt();
+}
+
+function cambiarHorizonte(days) {
+  currentHorizonDays = Number(days) || 5;
+  renderAll();
 }
 
 function moverAFechaViable(idx) {
@@ -738,81 +1276,321 @@ function moverAFechaViable(idx) {
   if (!w) return;
   const shortInfo = w.shortage || evaluateMaterialShortage(w);
   const lt = shortInfo.maxLeadTime || 3;
-  w.min_start_ms = dayStartMs(todayStr(lt)) + 7 * 3600000;
+  w.inBacklog = false;
+  w.min_start_ms = dayStartMs(todayStr(lt)) + 6 * 3600000;
   w.pinned = true;
   if (editIdx >= 0) cerrarModal();
   reprogramarCascada();
 }
 
-function renderAll(){
+/* ==================== DRAG & DROP ENTRE BACKLOG Y TURNOS (T1/T2/T3) ==================== */
+function onDragStartWo(ev, uid) {
+  draggedWoUid = uid;
+  if (ev.dataTransfer) {
+    ev.dataTransfer.setData('text/plain', uid);
+    ev.dataTransfer.effectAllowed = 'move';
+  }
+}
+
+function onDragOverShift(ev) {
+  ev.preventDefault();
+  if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+  ev.currentTarget.classList.add('drag-over');
+}
+
+function onDragLeaveShift(ev) {
+  ev.currentTarget.classList.remove('drag-over');
+}
+
+function onDropShiftCell(ev, machId, dayIdx, shiftIdx) {
+  ev.preventDefault();
+  ev.currentTarget.classList.remove('drag-over');
+  const uid = draggedWoUid || (ev.dataTransfer && ev.dataTransfer.getData('text/plain'));
+  draggedWoUid = null;
+  if (!uid) return;
+  const w = wos.find(x => x.uid === uid);
+  if (!w) return;
+  const shiftStartHrs = [6, 14, 22];
+  const hr = shiftStartHrs[Number(shiftIdx) || 0] ?? 6;
+  w.inBacklog = false;
+  w.machine_id = machId;
+  w.min_start_ms = baseDayMs + Number(dayIdx) * 86400000 + hr * 3600000;
+  w.pinned = true;
+  reprogramarCascada();
+}
+
+function onDragOverBacklog(ev) {
+  ev.preventDefault();
+  document.getElementById('backlogPanel')?.classList.add('drag-over');
+}
+function onDragLeaveBacklog() {
+  document.getElementById('backlogPanel')?.classList.remove('drag-over');
+}
+function onDropToBacklog(ev) {
+  ev.preventDefault();
+  document.getElementById('backlogPanel')?.classList.remove('drag-over');
+  const uid = draggedWoUid || (ev.dataTransfer && ev.dataTransfer.getData('text/plain'));
+  draggedWoUid = null;
+  if (!uid) return;
+  const w = wos.find(x => x.uid === uid);
+  if (!w) return;
+  if (w.persisted && w.status === 'EN_PROCESO') {
+    return alert('Esta orden ya está EN PROCESO en piso; no puede regresarse al Backlog.');
+  }
+  w.inBacklog = true;
+  w.pinned = false;
+  reprogramarCascada();
+}
+
+function autoPlanificarBacklog() {
+  const bItems = wos.filter(w => w.inBacklog);
+  if (!bItems.length) return alert('La cola de Backlog ya está vacía.');
+  bItems.sort((a, b) => String(a.demand_date || '').localeCompare(String(b.demand_date || '')) || Number(a.mold_id || 0) - Number(b.mold_id || 0));
+  bItems.forEach(w => {
+    w.inBacklog = false;
+    w.pinned = false;
+  });
+  reprogramarCascada();
+}
+
+function renderAll() {
+  renderKpisAndFooter();
+  renderBacklog();
   renderGantt();
   renderTable();
 }
 
-function renderGantt(){
-  const horizonDays = currentHorizonDays || 7;
+function renderKpisAndFooter() {
+  const sched = wos.filter(w => !w.inBacklog);
+  const back = wos.filter(w => w.inBacklog);
+  const horizonDays = currentHorizonDays || 5;
+
+  // Capacidad sobre turnos base T1+T2 (16h/día por prensa activa)
+  const totalCapHrs = Math.max(1, machines.length * horizonDays * 16);
+  const totalLoadedHrs = sched.reduce((s, w) => s + Number(w.total_hrs || 0), 0);
+  const capPct = Math.min(100, Math.round((totalLoadedHrs / totalCapHrs) * 100));
+
+  document.getElementById('kMachCount').textContent = machines.length;
+  document.getElementById('kCapPct').textContent = `${capPct}%`;
+  document.getElementById('kCapSub').textContent = `${totalLoadedHrs.toFixed(0)}h / ${totalCapHrs}h (${horizonDays}d)`;
+  const arc = document.getElementById('capGaugeArc');
+  if (arc) {
+    const len = 100.5;
+    arc.setAttribute('stroke-dashoffset', (len * (1 - capPct / 100)).toFixed(1));
+    arc.setAttribute('stroke', capPct >= 95 ? '#f59e0b' : (capPct >= 75 ? '#38bdf8' : '#10b981'));
+  }
+
+  const runningCnt = sched.filter(w => w.status === 'EN_PROCESO').length;
+  const smedList = sched.filter(w => Number(w.effective_setup_min || 0) > 0);
+  const avgSmed = smedList.length ? Math.round(smedList.reduce((s, w) => s + Number(w.effective_setup_min || 0), 0) / smedList.length) : 0;
+  const backShort = back.filter(w => (w.shortage || evaluateMaterialShortage(w)).isShortage).length;
+  const pubCnt = sched.filter(w => w.persisted).length;
+  const kitCnt = sched.filter(w => String(w.kitting_status || '').toUpperCase() === 'SURTIDO').length;
+  const printedCnt = sched.filter(w => w.traveler_printed).length;
+  const shortCount = wos.filter(w => (w.shortage || evaluateMaterialShortage(w)).isShortage).length;
+
+  document.getElementById('kWos').textContent = sched.length;
+  document.getElementById('kWosSub').textContent = `${runningCnt} en Curso · ${Math.max(0, sched.length - runningCnt)} Programadas`;
+  document.getElementById('kSmed').textContent = smedList.length;
+  document.getElementById('kSmedSub').textContent = `Programados · Promedio ${avgSmed} min`;
+  document.getElementById('kBacklog').textContent = back.length;
+  document.getElementById('kBacklogSub').textContent = `${back.length} Pendientes · ${backShort} Corto Mat`;
+  const bBadge = document.getElementById('kBacklogBadge');
+  if (bBadge) bBadge.style.display = back.length > 0 ? 'inline-flex' : 'none';
+  document.getElementById('kViajeras').textContent = Math.max(pubCnt, printedCnt);
+  document.getElementById('kViajerasSub').textContent = `${pubCnt} Publicadas · ${kitCnt} Surtidas WMS`;
+
+  document.getElementById('kHrs').textContent = totalLoadedHrs.toFixed(1) + ' h';
+  document.getElementById('kSplit').textContent = wos.filter(w => w.isSplit).length;
+  document.getElementById('kShortage').textContent = shortCount;
+
+  renderShiftBalance(sched);
+}
+
+function renderShiftBalance(sched) {
+  const el = document.getElementById('shiftBalanceChart');
+  if (!el) return;
+  let t1 = 0, t2 = 0, t3 = 0;
+  sched.forEach(w => {
+    const ops = Math.max(1, Number(w.operators_req || 1));
+    const h = new Date(w.start_ms || (baseDayMs + 6 * 3600000)).getHours();
+    if (h >= 6 && h < 14) t1 += ops;
+    else if (h >= 14 && h < 22) t2 += ops;
+    else t3 += ops;
+  });
+  const maxV = Math.max(1, t1, t2, t3);
+  const cols = [
+    { lbl: 'T1', v: t1, color: '#10b981' },
+    { lbl: 'T2', v: t2, color: '#3b82f6' },
+    { lbl: 'T3', v: t3, color: '#f59e0b' }
+  ];
+  el.innerHTML = cols.map(c => {
+    const px = Math.max(6, Math.round((c.v / maxV) * 26));
+    return `<div class="shift-bar-col" title="${c.lbl}: ${c.v} operador(es) req.">
+      <div class="shift-bar-fill" style="height:${px}px;background:${c.color};"></div>
+      <span>${c.lbl}:${c.v}</span>
+    </div>`;
+  }).join('');
+}
+
+function renderBacklog() {
+  const listEl = document.getElementById('backlogList');
+  if (!listEl) return;
+  const items = wos.filter(w => w.inBacklog && matchesSearch(w));
+  if (!items.length) {
+    listEl.innerHTML = `<div style="padding:18px 10px;text-align:center;color:var(--text-muted);font-size:11.5px;border:1px dashed var(--border-card);border-radius:var(--radius-sm);">
+      ${apsSearchQuery ? 'Sin pedidos en Backlog que coincidan con la búsqueda.' : 'Sin pedidos pendientes en Backlog.<br>Usa <b>+ Agregar Pedido</b> o arrastra órdenes aquí.'}
+    </div>`;
+    return;
+  }
+  listEl.innerHTML = items.map(w => {
+    const idx = wos.indexOf(w);
+    const p = allParts.find(x => Number(x.id) === Number(w.part_id)) || {};
+    const mo = molds.find(x => sameId(x.id, w.mold_id)) || {};
+    const ptUom = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
+    const isShort = Boolean(w.shortage && w.shortage.isShortage);
+    const matChip = isShort
+      ? `<span class="st-chip bad">⚠ Corto Mat</span>`
+      : `<span class="st-chip ok">${esc((w.shortage && w.shortage.matLabel) || 'Mat OK')}</span>`;
+    return `<div class="backlog-card ${isShort ? 'shortage' : ''}" draggable="true" ondragstart="onDragStartWo(event, '${esc(w.uid)}')" onclick="abrirModal(${idx})">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+        <strong class="mono" style="font-size:11.5px;color:var(--text-primary);">${esc(w.wo)}</strong>
+        ${matChip}
+      </div>
+      <div style="font-size:11.5px;font-weight:700;color:var(--border-focus);margin-top:3px;">
+        ${esc(ptUom)} ${esc(p.part_number || 'PT')} · ${Number(w.qty).toLocaleString()}
+      </div>
+      <div style="font-size:10.5px;color:var(--text-secondary);margin-top:2px;">
+        Molde ${esc(mo.mold_code || 'N/A')} (${w.cav}-Cav) · Ciclo ${w.cyc}s
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;font-size:10px;color:var(--text-muted);">
+        <span>Entrega: ${esc(w.demand_date || '-')}</span>
+        <span>${w.prod_hrs || '?'}h</span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderGantt() {
+  const horizonDays = currentHorizonDays || 5;
+  const ganttStartMs = baseDayMs + 6 * 3600000; // Alineado exactamente al inicio del Turno 1 (06:00)
   const horizonHrs = horizonDays * 24;
-  const horizonEndMs = baseDayMs + horizonHrs * 3600000;
+  const horizonEndMs = ganttStartMs + horizonHrs * 3600000;
 
   let daysHtml = '';
   for (let d = 0; d < horizonDays; d++) {
     const dt = new Date(baseDayMs + d * 86400000);
-    daysHtml += `<div class="gantt-day-cell">${dt.toLocaleDateString('es-MX', { weekday:'short', day:'2-digit', month:'short' })}</div>`;
+    const dayTxt = dt.toLocaleDateString('es-MX', { weekday: 'long', day: '2-digit', month: 'short' }).toUpperCase();
+    daysHtml += `<div class="gantt-day-col">
+      <div class="gantt-day-title">${esc(dayTxt)}</div>
+      <div class="gantt-shifts-hdr">
+        <div class="gantt-shift-lbl">T1<small>06:00-14:00</small></div>
+        <div class="gantt-shift-lbl">T2<small>14:00-22:00</small></div>
+        <div class="gantt-shift-lbl">T3<small>22:00-06:00</small></div>
+      </div>
+    </div>`;
   }
 
-  const rowsHtml = machines.length ? machines.map(m => {
-    const mWos = wos.filter(w => sameId(w.machine_id, m.id));
+  const totalShifts = horizonDays * 3;
+  const visibleMachines = machines.filter(m => {
+    const mWos = wos.filter(w => !w.inBacklog && sameId(w.machine_id, m.id));
+    if (apsGanttFilter === 'LOADED' && !mWos.length) return false;
+    if (apsGanttFilter === 'RUNNING' && !mWos.some(w => w.status === 'EN_PROCESO')) return false;
+    if (apsGanttFilter === 'SHORTAGE' && !mWos.some(w => w.shortage && w.shortage.isShortage)) return false;
+    if (apsSearchQuery) {
+      const mMatch = `${m.machine_code || ''} ${m.machine_name || ''}`.toLowerCase().includes(apsSearchQuery);
+      if (!mMatch && !mWos.some(w => matchesSearch(w))) return false;
+    }
+    return true;
+  });
+
+  const rowsHtml = visibleMachines.length ? visibleMachines.map(m => {
+    const mWos = wos.filter(w => !w.inBacklog && sameId(w.machine_id, m.id) && matchesSearch(w));
     const totalHrs = mWos.reduce((s, w) => s + Number(w.total_hrs || 0), 0);
+    const mCapPct = Math.min(100, Math.round((totalHrs / (horizonDays * 16)) * 100));
+    const firstMo = mWos.length ? (molds.find(x => sameId(x.id, mWos[0].mold_id)) || {}) : {};
+    const cycTxt = mWos.length ? `${mWos[0].cyc}s` : '-';
+
+    let dropCells = '';
+    for (let d = 0; d < horizonDays; d++) {
+      for (let sh = 0; sh < 3; sh++) {
+        dropCells += `<div class="gantt-drop-cell ${sh === 0 ? 'shift-t1' : ''}" ondragover="onDragOverShift(event)" ondragleave="onDragLeaveShift(event)" ondrop="onDropShiftCell(event, '${esc(m.id)}', ${d}, ${sh})"></div>`;
+      }
+    }
 
     const bars = mWos.map(w => {
       const idx = wos.indexOf(w);
       const p = allParts.find(x => Number(x.id) === Number(w.part_id)) || {};
+      const mo = molds.find(x => sameId(x.id, w.mold_id)) || {};
       const shortInfo = w.shortage || evaluateMaterialShortage(w);
       const isShort = shortInfo.isShortage;
+      const isRunning = w.status === 'EN_PROCESO';
 
-      const clampStart = Math.max(baseDayMs, Math.min(horizonEndMs, w.start_ms));
+      const clampStart = Math.max(ganttStartMs, Math.min(horizonEndMs - 1800000, w.start_ms));
       const clampEnd = Math.max(clampStart + 1800000, Math.min(horizonEndMs, w.end_ms));
-      const leftPct = ((clampStart - baseDayMs) / (horizonHrs * 3600000)) * 100;
-      const widthPct = Math.max(5.0, ((clampEnd - clampStart) / (horizonHrs * 3600000)) * 100);
+      const leftPct = ((clampStart - ganttStartMs) / (horizonHrs * 3600000)) * 100;
+      const widthPct = Math.max(6.2, ((clampEnd - clampStart) / (horizonHrs * 3600000)) * 100);
       const smedRatio = w.total_hrs > 0 ? ((w.effective_setup_min / 60) / w.total_hrs) * 100 : 0;
-      const prodClasses = ['bar-prod', w.pinned ? 'pinned' : '', w.isSplit ? 'split' : '', isShort ? 'shortage' : ''].filter(Boolean).join(' ');
-
       const ptUom = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
-      return `<div class="gantt-bar" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%" onclick="abrirModal(${idx})">
-        ${smedRatio > 0 ? `<div class="bar-smed" style="width:${Math.max(16, Math.min(30, smedRatio)).toFixed(0)}%"><i class="fas fa-wrench" style="font-size:9px"></i><span>${w.effective_setup_min}m</span></div>` : ''}
-        <div class="${prodClasses}">
-          <div class="bar-header"><span>${esc(w.wo)}</span> · <span class="bar-pn">${esc(p.part_number || 'PT')}</span></div>
-          <div class="bar-info"><strong>${Number(w.qty).toLocaleString()} ${esc(ptUom)}</strong> · ${w.prod_hrs}h</div>
-          ${isShort ? `<div class="shortage-badge-pill">CORTO MAT</div>` : `<div class="ok-badge-pill">${w.kitting_status === 'SURTIDO' ? 'SURTIDO' : 'Mat OK'}</div>`}
+
+      const barCls = isShort ? 'st-shortage' : (isRunning ? 'st-running' : (w.pinned ? 'st-pinned' : ''));
+      const prodCls = isShort ? 'shortage' : (isRunning ? 'running' : '');
+
+      let pillHtml = '';
+      if (isShort) pillHtml = '<span class="st-chip bad">Corto Mat</span>';
+      else if (w.traveler_printed) pillHtml = '<span class="st-chip plan">📄 Hoja Viajera</span>';
+      else if (String(w.kitting_status || '').toUpperCase() === 'SURTIDO') pillHtml = '<span class="st-chip ok">Surtido OK</span>';
+      else if (isRunning) pillHtml = '<span class="st-chip ok">En Proceso</span>';
+      else if (w.effective_setup_min > 0 && w.setup_status === 'PENDIENTE') pillHtml = '<span class="st-chip smed">SMED / Kitting</span>';
+      else pillHtml = '<span class="st-chip ok">Material OK</span>';
+
+      return `<div class="gantt-bar ${barCls}" draggable="true" ondragstart="onDragStartWo(event, '${esc(w.uid)}')" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%" onclick="abrirModal(${idx})" title="${esc(w.wo)} · ${esc(p.part_number || '')} · ${fmtDT(w.start_ms)} → ${fmtDT(w.end_ms)}">
+        ${smedRatio > 0 ? `<div class="bar-smed" style="width:${Math.max(15, Math.min(26, smedRatio)).toFixed(0)}%"><span>SMED</span><span>${w.effective_setup_min}m</span></div>` : ''}
+        <div class="bar-prod ${prodCls}">
+          <div class="bar-top">
+            <span class="bar-wo mono">${esc(w.wo)}</span>
+            ${pillHtml}
+          </div>
+          <div class="bar-pn">${esc(p.part_number || 'PT')} · ${Number(w.qty).toLocaleString()} ${esc(ptUom)}</div>
+          <div class="bar-bottom">
+            <span>${esc(mo.mold_code || '')} (${w.cav}c)</span>
+            <span class="mono">${w.prod_hrs}h</span>
+          </div>
         </div>
       </div>`;
     }).join('');
 
+    const capColor = mCapPct >= 95 ? '#f59e0b' : (mCapPct >= 75 ? '#38bdf8' : '#10b981');
     return `<div class="gantt-row">
-      <div class="gantt-mach"><strong>${esc(m.machine_code || m.machine_name)}</strong><small style="color:var(--muted);font-size:11px">${m.tonnage || '?'}T · ${totalHrs.toFixed(1)}h</small></div>
-      <div class="gantt-lane" style="background-image:repeating-linear-gradient(to right,transparent,transparent calc(100%/${horizonDays} - 1px),var(--border) calc(100%/${horizonDays} - 1px),var(--border) calc(100%/${horizonDays}))">${bars}</div>
+      <div class="gantt-mach">
+        <div class="mach-title">
+          <span>${esc(m.machine_code || m.machine_name)} <span style="color:var(--text-secondary);font-weight:600;">(${m.tonnage || '?'}T)</span></span>
+          <span class="mono" style="font-size:10.5px;color:${capColor};">${mCapPct}%</span>
+        </div>
+        <div class="mach-meta">Molde: ${esc(firstMo.mold_code || 'Libre')} | Ciclo: ${cycTxt} · ${totalHrs.toFixed(1)}h</div>
+        <div class="mach-cap-track"><div class="mach-cap-fill" style="width:${mCapPct}%;background:${capColor};"></div></div>
+      </div>
+      <div class="gantt-lane">
+        <div class="gantt-drop-grid" style="grid-template-columns:repeat(${totalShifts},1fr)">${dropCells}</div>
+        ${bars}
+      </div>
     </div>`;
-  }).join('') : '<div style="padding:20px;text-align:center;color:var(--muted)">Sin máquinas activas registradas.</div>';
+  }).join('') : '<div style="padding:26px;text-align:center;color:var(--text-muted);">No hay prensas que coincidan con el filtro actual.</div>';
 
   document.getElementById('ganttGrid').innerHTML =
-    `<div class="gantt-head"><div style="padding:9px 12px">Máquina</div><div class="gantt-days" style="grid-template-columns:repeat(${horizonDays},1fr)">${daysHtml}</div></div>${rowsHtml}`;
+    `<div class="gantt-head"><div class="gantt-head-mach">Máquina / Prensa</div><div class="gantt-days-wrap" style="grid-template-columns:repeat(${horizonDays},1fr)">${daysHtml}</div></div>${rowsHtml}`;
 }
 
-function renderTable(){
-  const shortCount = wos.filter(w => (w.shortage || evaluateMaterialShortage(w)).isShortage).length;
-  document.getElementById('kWos').textContent = wos.length;
-  document.getElementById('kSmed').textContent = wos.filter(w => w.effective_setup_min > 0).length;
-  document.getElementById('kShortage').textContent = shortCount;
-  document.getElementById('kSplit').textContent = wos.filter(w => w.isSplit).length;
-  document.getElementById('kHrs').textContent = wos.reduce((s, w) => s + Number(w.total_hrs || 0), 0).toFixed(1) + ' h';
-
+function renderTable() {
   const body = document.getElementById('woBody');
-  if (!wos.length) {
-    body.innerHTML = '<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:24px">Sin órdenes programadas ni Pedidos Firmes abiertos pendientes en BD.</td></tr>';
+  const filtered = wos.filter(w => matchesSearch(w));
+  if (!filtered.length) {
+    body.innerHTML = '<tr><td colspan="11" style="text-align:center;color:var(--text-muted);padding:22px;">Sin órdenes programadas ni pedidos que coincidan.</td></tr>';
     return;
   }
 
-  body.innerHTML = wos.map((w, idx) => {
+  body.innerHTML = filtered.map(w => {
+    const idx = wos.indexOf(w);
     const p = allParts.find(x => Number(x.id) === Number(w.part_id)) || {};
     const m = machines.find(x => sameId(x.id, w.machine_id)) || {};
     const mo = molds.find(x => sameId(x.id, w.mold_id)) || {};
@@ -823,74 +1601,160 @@ function renderTable(){
       ? '<span class="badge">Sin BOM</span>'
       : (kitStatus === 'SURTIDO'
         ? '<span class="badge b-ok"><i class="fas fa-check"></i> SURTIDO</span>'
-        : `<button class="btn btn-sm btn-success" onclick="abrirModalKitting(${idx})"><i class="fas fa-dolly"></i> Surtir Kit</button>`);
+        : `<button class="btn btn-sm btn-pub" onclick="abrirModalKitting(${idx})"><i class="fas fa-dolly"></i> Surtir Kit</button>`);
 
     const matStatusHtml = shortInfo.alreadyKitted
       ? '<span class="badge b-ok">Surtido WMS OK</span>'
       : (shortInfo.isShortage
-        ? `<div style="color:var(--danger);font-weight:700;font-size:11px"><i class="fas fa-triangle-exclamation"></i> CORTO MATERIAL</div>
-           <div style="font-size:10.5px;color:var(--muted);margin-bottom:4px">${esc(shortInfo.summary)}</div>
+        ? `<div style="color:var(--status-alert-text);font-weight:800;font-size:11px"><i class="fas fa-triangle-exclamation"></i> CORTO MATERIAL</div>
+           <div style="font-size:10px;color:var(--text-secondary);margin-bottom:4px">${esc(shortInfo.summary)}</div>
            <div style="display:flex;gap:4px;flex-wrap:wrap">
-             <button class="btn btn-sm btn-warn" onclick="moverAFechaViable(${idx})"><i class="fas fa-calendar-plus"></i> +${shortInfo.maxLeadTime}d</button>
-             <a href="compras_ordenes.html?import_mrp=1" class="btn btn-sm btn-primary"><i class="fas fa-cart-plus"></i> Emitir OC MRP</a>
+             <button class="btn btn-sm btn-warn-act" onclick="moverAFechaViable(${idx})"><i class="fas fa-calendar-plus"></i> +${shortInfo.maxLeadTime}d</button>
+             <a href="compras_ordenes.html?import_mrp=1" class="btn btn-sm btn-primary-act"><i class="fas fa-cart-plus"></i> OC MRP</a>
            </div>`
         : '<span class="badge b-ok"><i class="fas fa-check"></i> Stock Disponible</span>');
 
     const ptUom = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
+    const stBadge = w.inBacklog
+      ? '<span class="badge b-warn">En Backlog</span>'
+      : `<span class="badge ${w.persisted ? 'b-ok' : 'b-info'}">${w.persisted ? 'Publicada MES' : 'En Tablero APS'}</span>`;
     return `<tr>
       <td>
         <div class="mono"><strong>${esc(w.wo)}</strong></div>
-        <span class="badge ${w.persisted ? 'b-ok' : 'b-warn'}">${w.persisted ? 'Publicada MES' : 'Borrador APS'}</span>
+        ${stBadge}
         ${w.pinned ? ' <span class="badge b-pin">Fija</span>' : ''}
       </td>
       <td>${esc(m.machine_code || m.machine_name || '-')}</td>
       <td>${esc(mo.mold_code || mo.mold_name || '-')}</td>
-      <td><strong>${esc(p.part_number || 'PT')}</strong><div style="font-size:10.5px;color:var(--muted)">Entrega: ${esc(w.demand_date || '-')} ${w.folio_demanda ? '· ' + esc(w.folio_demanda) : ''}</div></td>
-      <td class="num"><strong>${Number(w.qty).toLocaleString()}</strong> ${esc(ptUom)}</td>
-      <td>${w.effective_setup_min > 0 ? `<span class="badge b-warn">${fmtDT(w.start_ms)} (${w.effective_setup_min}m)</span>` : '<span class="badge b-ok">0m</span>'}</td>
-      <td><span class="badge b-info">${fmtDT(w.setup_end_ms)} → ${fmtDT(w.end_ms)}</span><div style="font-size:10.5px;color:var(--muted)">${w.prod_hrs} h</div></td>
-      <td><span class="badge ${w.isSplit ? 'b-warn' : 'b-ok'}">Ola ${w.ola_num || 1}</span><div style="font-size:10.5px;color:var(--muted)">${esc(w.pack_note || '')}</div></td>
-      <td>${kitBadge} ${w.persisted ? `<a href="wms_operaciones.html?modo=SALIDA&wo=${encodeURIComponent(w.wo)}" style="font-size:10.5px;color:var(--primary);display:block;margin-top:3px">WMS Manual →</a>` : ''}</td>
+      <td><strong>${esc(p.part_number || 'PT')}</strong><div style="font-size:10.5px;color:var(--text-secondary)">Entrega: ${esc(w.demand_date || '-')} ${w.folio_demanda ? '· ' + esc(w.folio_demanda) : ''}</div></td>
+      <td class="num mono"><strong>${Number(w.qty).toLocaleString()}</strong> ${esc(ptUom)}</td>
+      <td>${w.effective_setup_min > 0 ? `<span class="badge b-warn">${w.inBacklog ? 'Pendiente' : fmtDT(w.start_ms)} (${w.effective_setup_min}m)</span>` : '<span class="badge b-ok">0m</span>'}</td>
+      <td>${w.inBacklog ? '<span class="badge">Sin turno</span>' : `<span class="badge b-info">${fmtDT(w.setup_end_ms)} → ${fmtDT(w.end_ms)}</span><div style="font-size:10px;color:var(--text-secondary)">${w.prod_hrs} h</div>`}</td>
+      <td><span class="badge ${w.isSplit ? 'b-warn' : 'b-ok'}">Ola ${w.ola_num || 1}</span><div style="font-size:10px;color:var(--text-secondary)">${esc(w.pack_note || '')}</div></td>
+      <td>${kitBadge} ${w.persisted ? `<a href="wms_operaciones.html?modo=SALIDA&wo=${encodeURIComponent(w.wo)}" style="font-size:10px;color:var(--border-focus);display:block;margin-top:3px">WMS Manual →</a>` : ''}</td>
       <td>${matStatusHtml}</td>
       <td style="white-space:nowrap">
-        <button class="btn btn-sm btn-primary" onclick="abrirModal(${idx})"><i class="fas fa-sliders"></i></button>
-        <a href="planeacion_montaje_moldes.html?wo=${encodeURIComponent(w.wo)}" class="btn btn-sm btn-success" title="SMED"><i class="fas fa-wrench"></i></a>
-        <button class="btn btn-sm btn-danger" onclick="cancelarDirecto(${idx})" title="Cancelar"><i class="fas fa-ban"></i></button>
+        <button class="btn btn-sm btn-primary-act" onclick="abrirModal(${idx})" title="Ajustar máquina/turno"><i class="fas fa-sliders"></i></button>
+        <button class="btn btn-sm" onclick="imprimirHojasViajerasPdf(${idx})" title="Imprimir Hoja Viajera PDF"><i class="fas fa-print"></i></button>
+        <a href="planeacion_montaje_moldes.html?wo=${encodeURIComponent(w.wo)}" class="btn btn-sm" title="SMED"><i class="fas fa-wrench" style="color:var(--status-smed-text)"></i></a>
+        <button class="btn btn-sm btn-danger-act" onclick="cancelarDirecto(${idx})" title="Cancelar"><i class="fas fa-ban"></i></button>
       </td>
     </tr>`;
   }).join('');
 }
 
-function abrirModal(idx){
+function abrirModal(idx) {
   const w = wos[idx];
   if (!w) return;
   editIdx = idx;
   const p = allParts.find(x => Number(x.id) === Number(w.part_id)) || {};
   const ptUom = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
   const shortInfo = w.shortage || evaluateMaterialShortage(w);
-  document.getElementById('mTitle').textContent = `Ajuste de Excepción: ${w.wo}`;
-  document.getElementById('mSub').textContent = `${p.part_number || 'PT'} — ${Number(w.qty).toLocaleString()} ${ptUom} · ${fmtDT(w.start_ms)} → ${fmtDT(w.end_ms)}`;
+  document.getElementById('mTitle').textContent = `Ajustar Orden: ${w.wo}`;
+  document.getElementById('mSub').textContent = `${p.part_number || 'PT'} — ${Number(w.qty).toLocaleString()} ${ptUom}${w.inBacklog ? ' (En Backlog)' : ` · ${fmtDT(w.start_ms)} → ${fmtDT(w.end_ms)}`}`;
   document.getElementById('mShortageNotice').innerHTML = shortInfo.isShortage
-    ? `<div style="background:rgba(220,38,38,0.1);border:1px solid var(--danger);border-radius:8px;padding:10px;margin-bottom:10px;font-size:12px"><strong>Shortage:</strong> ${esc(shortInfo.summary)}</div>`
-    : `<div style="background:rgba(22,163,74,0.1);border:1px solid var(--success);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12px;color:var(--success)">Material disponible / Kitting OK.</div>`;
+    ? `<div style="background:var(--status-alert-bg);border:1px solid var(--status-alert-border);border-radius:8px;padding:10px;margin-bottom:10px;font-size:12px;color:var(--status-alert-text);"><strong>Shortage:</strong> ${esc(shortInfo.summary)}</div>`
+    : `<div style="background:var(--status-running-bg);border:1px solid var(--status-running-border);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12px;color:var(--status-running-text);">Material disponible / Kitting OK.</div>`;
   document.getElementById('eMach').value = w.machine_id || '';
-  document.getElementById('eDate').value = new Date(w.start_ms).toISOString().slice(0,10);
-  const dt = new Date(w.start_ms);
-  document.getElementById('eHour').value = (dt.getHours() + dt.getMinutes()/60).toFixed(1);
+  const startRef = w.start_ms || w.min_start_ms || (baseDayMs + 6 * 3600000);
+  document.getElementById('eDate').value = localDateIso(startRef);
+  const dt = new Date(startRef);
+  document.getElementById('eHour').value = (dt.getHours() + dt.getMinutes() / 60).toFixed(1);
   document.getElementById('ePinned').value = w.pinned ? 'true' : 'false';
   document.getElementById('editModal').style.display = 'flex';
 }
 
-function cerrarModal(){ document.getElementById('editModal').style.display = 'none'; editIdx = -1; }
+function cerrarModal() { document.getElementById('editModal').style.display = 'none'; editIdx = -1; }
 
-function guardarAjusteModal(){
+function guardarAjusteModal() {
   const w = wos[editIdx];
   if (!w) return;
+  w.inBacklog = false;
   w.machine_id = document.getElementById('eMach').value;
-  const hr = Number(document.getElementById('eHour').value || 7);
+  const hr = Number(document.getElementById('eHour').value || 6);
   w.min_start_ms = dayStartMs(document.getElementById('eDate').value) + hr * 3600000;
   w.pinned = document.getElementById('ePinned').value === 'true';
   cerrarModal();
+  reprogramarCascada();
+}
+
+function enviarModalABacklog() {
+  const w = wos[editIdx];
+  if (!w) return;
+  if (w.persisted && w.status === 'EN_PROCESO') {
+    return alert('No puedes enviar a Backlog una orden que ya está EN PROCESO en piso.');
+  }
+  w.inBacklog = true;
+  w.pinned = false;
+  cerrarModal();
+  reprogramarCascada();
+}
+
+function abrirModalNuevoPedido() {
+  const sel = document.getElementById('npPartSel');
+  const pool = pts.length ? pts : allParts;
+  sel.innerHTML = pool.map(p => `<option value="${p.id}">${esc(p.part_number)} — ${esc(p.part_name || '')}</option>`).join('');
+  document.getElementById('npDueDateInp').value = todayStr(2);
+  document.getElementById('npQtyInp').value = '1000';
+  document.getElementById('npRefInp').value = '';
+  document.getElementById('npDestMode').value = 'BACKLOG';
+  onChangeNewOrderPart();
+  document.getElementById('addOrderModal').style.display = 'flex';
+}
+
+function cerrarModalNuevoPedido() { document.getElementById('addOrderModal').style.display = 'none'; }
+
+function onChangeNewOrderPart() {
+  const pid = Number(document.getElementById('npPartSel')?.value || 0);
+  const p = allParts.find(x => Number(x.id) === pid);
+  const hint = document.getElementById('npPartHint');
+  if (!p || !hint) return;
+  const meta = chooseMoldAndMachine(p, 0);
+  hint.textContent = `Prensa sugerida: ${meta.mach ? (meta.mach.machine_code || meta.mach.machine_name) : 'Sin prensa'} · Molde: ${meta.mold ? meta.mold.mold_code : 'N/A'} (${meta.cav}-Cav · ${meta.cyc}s) · Stock PT: ${stockMap[p.id] || 0}`;
+}
+
+function guardarNuevoPedidoManual() {
+  const pid = Number(document.getElementById('npPartSel').value || 0);
+  const qty = Math.max(1, Math.round(Number(document.getElementById('npQtyInp').value || 0)));
+  const due = document.getElementById('npDueDateInp').value || todayStr(2);
+  const ref = document.getElementById('npRefInp').value.trim();
+  const destMode = document.getElementById('npDestMode').value;
+  const part = allParts.find(x => Number(x.id) === pid);
+  if (!part) return alert('Selecciona un Número de Parte.');
+
+  const packInfo = getPartPackagingLimit(part);
+  const { mold, mach, cav, cyc, setupMin, rMeta } = chooseMoldAndMachine(part, wos.length);
+  const woCode = ref || ('PED-' + String(manualDraftSeq++).padStart(4, '0'));
+  wos.push({
+    uid: 'man_' + Date.now() + '_' + manualDraftSeq,
+    po_id: null,
+    persisted: false,
+    isManualDraft: true,
+    inBacklog: destMode === 'BACKLOG',
+    wo: woCode,
+    requerimiento_id: null,
+    folio_demanda: ref || woCode,
+    ola_num: 1,
+    part_id: Number(part.id),
+    mold_id: mold?.id || null,
+    machine_id: mach?.id || null,
+    qty,
+    cav,
+    cyc,
+    demand_date: due,
+    min_start_ms: baseDayMs + 6 * 3600000,
+    pinned: false,
+    isSplit: false,
+    pack_note: packInfo.limited ? `Limitado: máx ${packInfo.maxCont} ${packInfo.codigo}` : `Ilimitado (${packInfo.codigo})`,
+    setup_min: setupMin,
+    status: 'BORRADOR_APS',
+    setup_status: 'PENDIENTE',
+    kitting_status: 'PENDIENTE',
+    traveler_printed: false,
+    route_chain: rMeta.routeChain || '',
+    operators_req: rMeta.operatorsReq || 1
+  });
+  cerrarModalNuevoPedido();
   reprogramarCascada();
 }
 
@@ -914,23 +1778,148 @@ async function cancelarWO(idx) {
   reprogramarCascada();
 }
 
-async function cancelarOrdenModal(){
+async function cancelarOrdenModal() {
   if (editIdx < 0) return;
   const idx = editIdx;
   cerrarModal();
   await cancelarWO(idx);
 }
 
-async function cancelarDirecto(idx){
+async function cancelarDirecto(idx) {
   if (!wos[idx]) return;
   if (!confirm(`¿Cancelar ${wos[idx].wo} y recorrer las siguientes órdenes?`)) return;
   await cancelarWO(idx);
 }
 
+/* ==================== HOJAS VIAJERAS PDF ==================== */
+function imprimirHojasViajerasPdf(singleIdx) {
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    return alert('Librería jsPDF no cargada; recarga la página.');
+  }
+  const targets = (typeof singleIdx === 'number' && singleIdx >= 0 && wos[singleIdx])
+    ? [wos[singleIdx]]
+    : wos.filter(w => !w.inBacklog);
+
+  if (!targets.length) {
+    return alert('No hay órdenes programadas en el tablero para generar Hoja Viajera.');
+  }
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'letter' });
+  const plantName = (window.KraemPlant && window.KraemPlant.getActivePlant().nombre) || 'Planta KRAEM';
+
+  targets.forEach((w, pageIdx) => {
+    if (pageIdx > 0) doc.addPage();
+    const p = allParts.find(x => Number(x.id) === Number(w.part_id)) || {};
+    const m = machines.find(x => sameId(x.id, w.machine_id)) || {};
+    const mo = molds.find(x => sameId(x.id, w.mold_id)) || {};
+    const ptUom = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
+    const kitItems = buildKittingPlan(w);
+
+    // Header
+    doc.setFillColor(15, 23, 42);
+    doc.rect(0, 0, 216, 26, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(14);
+    doc.setFont(undefined, 'bold');
+    doc.text('KRAEM BY GO·ON — HOJA VIAJERA DE PRODUCCIÓN (TRAVELER)', 14, 11);
+    doc.setFontSize(9.5);
+    doc.setFont(undefined, 'normal');
+    doc.text(`${plantName}  |  Orden: ${w.wo}  |  Estatus: ${w.persisted ? w.status : 'BORRADOR APS'}  |  Generado: ${new Date().toLocaleString('es-MX')}`, 14, 19);
+
+    // Datos clave
+    doc.setTextColor(15, 23, 42);
+    let y = 34;
+    doc.setFillColor(241, 245, 249);
+    doc.rect(14, y, 188, 30, 'F');
+    doc.setDrawColor(203, 213, 225);
+    doc.rect(14, y, 188, 30);
+
+    doc.setFontSize(10); doc.setFont(undefined, 'bold');
+    doc.text(`N° Parte: ${p.part_number || 'PT'}`, 18, y + 7);
+    doc.text(`Meta Lote: ${Number(w.qty).toLocaleString()} ${ptUom}`, 120, y + 7);
+    doc.setFont(undefined, 'normal'); doc.setFontSize(9);
+    doc.text(`Descripción: ${String(p.part_name || '-').slice(0, 52)}`, 18, y + 13);
+    doc.text(`Entrega Req.: ${w.demand_date || '-'}`, 120, y + 13);
+    doc.text(`Prensa / Máquina: ${m.machine_code || m.machine_name || 'Sin asignar'} (${m.tonnage || '?'} Ton)`, 18, y + 19);
+    doc.text(`Molde: ${mo.mold_code || 'N/A'} (${w.cav} Cav · Ciclo ${w.cyc}s)`, 120, y + 19);
+    doc.text(`Ventana: ${w.inBacklog ? 'Pendiente' : `${fmtDT(w.setup_end_ms)} → ${fmtDT(w.end_ms)} (${w.prod_hrs}h)`}`, 18, y + 25);
+    doc.text(`Setup SMED: ${w.effective_setup_min || 0} min · Operadores Req.: ${w.operators_req || 1}`, 120, y + 25);
+
+    y += 38;
+    doc.setFont(undefined, 'bold'); doc.setFontSize(10);
+    doc.text('1. Materiales / Kitting FIFO Requerido (BOM)', 14, y);
+    y += 5;
+    doc.setFontSize(8.5);
+    doc.setFillColor(226, 232, 240);
+    doc.rect(14, y, 188, 6, 'F');
+    doc.text('Componente / Material', 16, y + 4.3);
+    doc.text('Requerido', 110, y + 4.3);
+    doc.text('Stock WMS', 138, y + 4.3);
+    doc.text('Lote FIFO Sugerido', 165, y + 4.3);
+    y += 6;
+
+    doc.setFont(undefined, 'normal');
+    if (kitItems.length) {
+      kitItems.slice(0, 8).forEach(it => {
+        doc.rect(14, y, 188, 6.5);
+        doc.text(`${it.child.part_number} (${String(it.child.part_name || '').slice(0, 28)})`, 16, y + 4.5);
+        doc.text(`${it.qtyNeeded} ${it.uom}`, 110, y + 4.5);
+        doc.text(`${it.totalAvail} ${it.uom}`, 138, y + 4.5);
+        const lotTxt = it.picks[0] ? `${it.picks[0].bucket.lot_number || 'S/L'} (${it.picks[0].bucket.location || ''})` : 'Sin stock';
+        doc.text(lotTxt.slice(0, 22), 165, y + 4.5);
+        y += 6.5;
+      });
+    } else {
+      doc.rect(14, y, 188, 6.5);
+      doc.text('Sin componentes activos en BOM.', 16, y + 4.5);
+      y += 6.5;
+    }
+
+    y += 8;
+    doc.setFont(undefined, 'bold'); doc.setFontSize(10);
+    doc.text('2. Registro de Corrida por Turno y Control de Piso', 14, y);
+    y += 5;
+    doc.setFontSize(8.5);
+    doc.setFillColor(226, 232, 240);
+    doc.rect(14, y, 188, 6, 'F');
+    doc.text('Turno', 16, y + 4.3);
+    doc.text('Fecha', 42, y + 4.3);
+    doc.text('Piezas OK', 72, y + 4.3);
+    doc.text('Scrap', 102, y + 4.3);
+    doc.text('Folio / Lote / Carro', 128, y + 4.3);
+    doc.text('Firma Operador', 172, y + 4.3);
+    y += 6;
+    doc.setFont(undefined, 'normal');
+    ['T1 (06-14h)', 'T2 (14-22h)', 'T3 (22-06h)', 'T1 (Día +1)', 'T2 (Día +1)'].forEach(tLbl => {
+      doc.rect(14, y, 188, 9);
+      doc.text(tLbl, 16, y + 6);
+      y += 9;
+    });
+
+    y += 10;
+    doc.setFontSize(8.5);
+    doc.text('__________________________', 16, y);
+    doc.text('__________________________', 82, y);
+    doc.text('__________________________', 148, y);
+    doc.text('Liberó Setup SMED / Mtto', 18, y + 4.5);
+    doc.text('Liberó Calidad (1ra Pieza)', 84, y + 4.5);
+    doc.text('Recibió Almacén / WMS', 150, y + 4.5);
+
+    markTravelerPrinted(w.wo);
+    w.traveler_printed = true;
+  });
+
+  const fname = targets.length === 1 ? `Hoja_Viajera_${targets[0].wo}.pdf` : `Hojas_Viajeras_Plan_APS_${todayStr(0)}.pdf`;
+  doc.save(fname);
+  renderAll();
+}
+
 /* ==================== PUBLICACIÓN IDEMPOTENTE SIN DUPLICADOS ==================== */
 async function publicarOrdenesAPiso(silent = false) {
   if (!canEditPlan) { if (!silent) alert('Sin permisos para publicar órdenes.'); return; }
-  if (!wos.length) { if (!silent) alert('No hay órdenes programadas en el tablero APS.'); return; }
+  const scheduledWos = wos.filter(w => !w.inBacklog);
+  if (!scheduledWos.length) { if (!silent) alert('No hay órdenes programadas en el tablero APS (arrastra pedidos desde el Backlog o pulsa Autoplanificar).'); return; }
 
   const btn = document.getElementById('btnPublicarMes');
   if (btn && !silent) btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Publicando a MES...';
@@ -958,7 +1947,7 @@ async function publicarOrdenesAPiso(silent = false) {
     const reqIdsToPlan = new Set();
     const nowIso = new Date().toISOString();
 
-    for (const w of wos) {
+    for (const w of scheduledWos) {
       const reqId = w.requerimiento_id ? Number(w.requerimiento_id) : null;
       const olaNum = Number(w.ola_num || 1);
       const isFormalFolio = w.wo && String(w.wo).startsWith('WO-');
@@ -1038,7 +2027,7 @@ async function publicarOrdenesAPiso(silent = false) {
     if (!silent) alert('Error al publicar órdenes a MES: ' + (err.message || err));
     else throw err;
   } finally {
-    if (btn && !silent) btn.innerHTML = `<i class="fas fa-paper-plane"></i> <span id="lblBtnPub">${esc(APS_I18N[document.documentElement.lang]?.pub || 'Publicar a Piso MES')}</span>`;
+    if (btn && !silent) btn.innerHTML = `<i class="fas fa-paper-plane"></i> <span id="lblBtnPub">${esc(APS_I18N[document.documentElement.lang]?.pub || 'Publicar a Piso (Hojas Viajeras)')}</span>`;
   }
 }
 
@@ -1096,7 +2085,7 @@ function abrirModalKitting(idx) {
   document.getElementById('kTitle').textContent = `Surtido Kitting FIFO: ${w.wo}`;
   document.getElementById('kSub').textContent = `${p.part_number || 'PT'} · Meta Lote: ${Number(w.qty).toLocaleString()} ${ptUom}`;
   document.getElementById('kDraftNotice').innerHTML = !w.po_id
-    ? '<div style="background:rgba(217,119,6,0.1);border:1px solid var(--warning);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12px">Esta orden aún es borrador APS: al confirmar el Kitting se publicará automáticamente en <code>production_orders</code> antes de rebajar inventario FIFO.</div>'
+    ? '<div style="background:var(--status-smed-bg);border:1px solid var(--status-smed-border);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12px;color:var(--status-smed-text);">Esta orden aún es borrador APS: al confirmar el Kitting se publicará automáticamente en <code>production_orders</code> antes de rebajar inventario FIFO.</div>'
     : '';
 
   const allOk = plan.length > 0 && plan.every(it => it.missing <= 0);
@@ -1106,16 +2095,16 @@ function abrirModalKitting(idx) {
     const fmtK = v => window.KraemUom ? KraemUom.formatQty(v, it.uom) : Number(v || 0).toLocaleString();
     const picksTxt = it.picks.map(pk => `${esc(pk.bucket.lot_number || 'S/L')} (${esc(pk.bucket.location || 'WMS')}): ${fmtK(pk.qty)} ${esc(it.uom)}`).join('<br>');
     const convHint = it.convertedFromBom
-      ? `<div style="font-size:10px;color:#059669;font-weight:700;">BOM: ${it.usage} ${esc(it.bomUom)}/pza → ${esc(it.uom)}</div>`
+      ? `<div style="font-size:10px;color:var(--status-running-text);font-weight:700;">BOM: ${it.usage} ${esc(it.bomUom)}/pza → ${esc(it.uom)}</div>`
       : '';
     return `<tr>
-      <td><strong>${esc(it.child.part_number)}</strong><div style="font-size:10.5px;color:var(--muted)">${esc(it.child.part_name || '')}</div>${convHint}</td>
-      <td class="num"><strong>${fmtK(it.qtyNeeded)} ${esc(it.uom)}</strong></td>
-      <td class="num">${fmtK(it.totalAvail)} ${esc(it.uom)}</td>
-      <td style="font-size:11px">${picksTxt || '<span style="color:var(--danger)">Sin existencias FIFO</span>'}</td>
+      <td><strong>${esc(it.child.part_number)}</strong><div style="font-size:10.5px;color:var(--text-secondary)">${esc(it.child.part_name || '')}</div>${convHint}</td>
+      <td class="num mono"><strong>${fmtK(it.qtyNeeded)} ${esc(it.uom)}</strong></td>
+      <td class="num mono">${fmtK(it.totalAvail)} ${esc(it.uom)}</td>
+      <td style="font-size:11px">${picksTxt || '<span style="color:var(--status-alert-text)">Sin existencias FIFO</span>'}</td>
       <td>${it.missing <= 0 ? '<span class="badge b-ok">Listo FIFO</span>' : `<span class="badge b-bad">Faltan ${fmtK(it.missing)} ${esc(it.uom)}</span>`}</td>
     </tr>`;
-  }).join('') : '<tr><td colspan="5" style="text-align:center;padding:16px;color:var(--muted)">Sin componentes activos en BOM.</td></tr>';
+  }).join('') : '<tr><td colspan="5" style="text-align:center;padding:16px;color:var(--text-muted)">Sin componentes activos en BOM.</td></tr>';
 
   document.getElementById('kittingModal').style.display = 'flex';
 }
@@ -1126,6 +2115,7 @@ async function confirmarKittingWms() {
   if (!canKitWms) return alert('Sin permisos para surtir Kitting WMS.');
   if (kitIdx < 0 || !wos[kitIdx]) return;
   let w = wos[kitIdx];
+  w.inBacklog = false;
 
   if (!w.po_id) {
     await publicarOrdenesAPiso(true);
@@ -1199,7 +2189,6 @@ async function confirmarKittingWms() {
     .eq('id', w.po_id);
   if (uErr) return alert('Salida WMS guardada, pero error actualizando kitting_status: ' + uErr.message);
 
-  // Reflejar descuento FIFO en pools locales y marcar WO como SURTIDO
   plan.forEach(it => {
     it.picks.forEach(pk => {
       pk.bucket.quantity = Math.max(0, Number(pk.bucket.quantity) - pk.qty);
