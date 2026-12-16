@@ -9,6 +9,7 @@
 <script src="kraem_plantas.js"></script>
 <script src="kraem_nav.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <style>
 :root {
@@ -389,6 +390,51 @@ input, select {
 input:focus, select:focus { outline: none; border-color: var(--border-focus); }
 .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 @media (max-width: 600px) { .row-2 { grid-template-columns: 1fr; } }
+
+/* FILTROS AVANZADOS, OCULTAR BACKLOG, TURNOS OFF-DAY Y VISTA IMPRIMIBLE */
+.aps-workspace.backlog-hidden { grid-template-columns: 1fr; }
+.aps-workspace.backlog-hidden .backlog-panel { display: none; }
+.aps-filter-bar {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+  padding: 7px 9px; border-radius: var(--radius-sm);
+  background: var(--bg-canvas); border: 1px solid var(--border-subtle);
+}
+.aps-filter-bar select {
+  width: auto; min-width: 135px; padding: 4px 8px; font-size: 11.5px; font-weight: 700;
+  background: var(--bg-surface); border-color: var(--border-card);
+}
+.view-seg {
+  display: inline-flex; border: 1px solid var(--border-card); border-radius: var(--radius-sm);
+  overflow: hidden; background: var(--bg-surface);
+}
+.view-seg-btn {
+  border: none; background: transparent; color: var(--text-secondary); font-size: 11px; font-weight: 800;
+  padding: 5px 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+}
+.view-seg-btn.active { background: var(--status-planned-border); color: #fff; }
+.gantt-shift-lbl.off-day, .gantt-drop-cell.off-day {
+  background: repeating-linear-gradient(135deg, rgba(100,116,139,0.06), rgba(100,116,139,0.06) 5px, transparent 5px, transparent 10px);
+  color: var(--text-muted); opacity: 0.72;
+}
+.print-header-meta {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap;
+  padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg-canvas);
+  border: 1px solid var(--border-card); margin-bottom: 10px; font-size: 11.5px;
+}
+@media print {
+  @page { size: landscape; margin: 10mm; }
+  body { background: #fff !important; color: #0f172a !important; }
+  .aps-topbar, .aps-subbar, .pack-bar, .kpi-strip-5, .backlog-panel, .gantt-panel-head, .aps-filter-bar, #ganttViewWrap, .gantt-footer, #bottomDetailCard, .no-print, .modal { display: none !important; }
+  .aps-shell { max-width: none !important; padding: 0 !important; }
+  .aps-workspace { display: block !important; margin: 0 !important; }
+  .gantt-panel { border: none !important; box-shadow: none !important; background: #fff !important; padding: 0 !important; }
+  #tableViewWrap { display: block !important; }
+  .print-header-meta { background: #f8fafc !important; color: #0f172a !important; border: 1px solid #cbd5e1 !important; }
+  .table-wrap { max-height: none !important; overflow: visible !important; border: 1px solid #cbd5e1 !important; }
+  thead th { background: #e2e8f0 !important; color: #0f172a !important; border-bottom: 2px solid #94a3b8 !important; }
+  tbody td { color: #0f172a !important; border-bottom: 1px solid #cbd5e1 !important; font-size: 10.5px !important; padding: 5px 6px !important; }
+  .badge { border-color: #94a3b8 !important; color: #0f172a !important; background: #f1f5f9 !important; }
+}
 </style>
 </head>
 <body>
@@ -438,10 +484,12 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
       <button class="btn" id="btnGenAps" onclick="generarPropuestaAutomatica()"><i class="fas fa-wand-magic-sparkles" style="color:var(--border-focus)"></i> <span id="lblBtnGen">Generar Plan APS</span></button>
       <a href="planeacion_montaje_moldes.html" class="btn"><i class="fas fa-arrows-rotate" style="color:var(--status-smed-text)"></i> Sincronizar SMED</a>
       <button class="btn btn-pub" id="btnPublicarMes" onclick="publicarOrdenesAPiso(false)"><i class="fas fa-paper-plane"></i> <span id="lblBtnPub">Publicar a Piso (Hojas Viajeras)</span></button>
+      <button type="button" class="btn" id="btnHoyQuick" onclick="setHorizonQuick(1)" title="Ver programación de hoy"><i class="fas fa-calendar-day" style="color:var(--border-focus)"></i> Hoy</button>
       <select id="cfgHorizonDays" onchange="cambiarHorizonte(this.value)" style="width:auto;padding:6px 10px;font-size:12px;font-weight:700;background:var(--bg-surface);">
+        <option value="1">Hoy (1 Día)</option>
         <option value="3">Vista 3 Días (Turnos)</option>
-        <option value="5" selected>Vista Semanal por Turnos (5d)</option>
-        <option value="7">Vista 7 Días por Turnos</option>
+        <option value="5" selected>Vista Semanal (5d)</option>
+        <option value="7">Vista 7 Días (Turnos)</option>
         <option value="14">Vista Quincenal (14d)</option>
       </select>
     </div>
@@ -476,7 +524,7 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
       <div class="kpi-main">
         <div>
           <div class="kpi-val mono" id="kCapPct">0%</div>
-          <div class="kpi-sub" id="kCapSub">Cargada (T1–T3)</div>
+          <div class="kpi-sub" id="kCapSub">Cargada (Turnos)</div>
         </div>
         <svg width="74" height="42" viewBox="0 0 80 46" aria-hidden="true">
           <path d="M 8 40 A 32 32 0 0 1 72 40" fill="none" stroke="var(--border-card)" stroke-width="7" stroke-linecap="round"/>
@@ -530,12 +578,15 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
     </div>
   </section>
 
-  <!-- SPLIT WORKSPACE: BACKLOG SIDEBAR + SHIFT GANTT -->
-  <section class="aps-workspace">
+  <!-- SPLIT WORKSPACE: BACKLOG SIDEBAR + SHIFT GANTT / TABLE -->
+  <section class="aps-workspace" id="apsWorkspace">
     <aside class="backlog-panel" id="backlogPanel" ondragover="onDragOverBacklog(event)" ondragleave="onDragLeaveBacklog(event)" ondrop="onDropToBacklog(event)">
-      <div>
-        <h3 class="backlog-title">Cola de Pedidos por Programar (Backlog)</h3>
-        <div class="backlog-sub">Arrastra tarjetas hacia una prensa y turno en el tablero, o suelta aquí para regresar.</div>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+        <div>
+          <h3 class="backlog-title">Cola de Pedidos por Programar (Backlog)</h3>
+          <div class="backlog-sub">Arrastra tarjetas hacia una prensa y turno en el tablero, o suelta aquí para regresar.</div>
+        </div>
+        <button type="button" class="btn btn-sm" onclick="toggleBacklogPanel()" title="Ocultar cola de pedidos"><i class="fas fa-angles-left"></i></button>
       </div>
       <div class="backlog-list" id="backlogList"></div>
       <div style="display:flex;flex-direction:column;gap:6px;padding-top:6px;border-top:1px solid var(--border-subtle);">
@@ -546,20 +597,61 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
 
     <div class="gantt-panel">
       <div class="gantt-panel-head">
-        <div>
-          <strong style="font-size:13.5px;color:var(--text-primary);">Tablero de Secuenciación por Prensa - Vista por Turnos (T1 / T2 / T3)</strong>
-          <div style="font-size:11px;color:var(--text-muted);" id="lblSub">Programación por prensa, empaque retornable, SMED y surtido Kitting FIFO.</div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" id="btnToggleBacklog" onclick="toggleBacklogPanel()" title="Mostrar u ocultar cola de pedidos por programar"><i class="fas fa-angles-left"></i> Ocultar Backlog</button>
+          <div>
+            <strong style="font-size:13.5px;color:var(--text-primary);" id="ganttPanelTitle">Tablero de Secuenciación por Prensa — Turnos Reales</strong>
+            <div style="font-size:11px;color:var(--text-muted);" id="lblSub">Programación por prensa, empaque retornable, SMED y surtido Kitting FIFO.</div>
+          </div>
         </div>
+        <div class="view-seg" role="group" aria-label="Vista principal">
+          <button type="button" class="view-seg-btn active" id="btnViewGantt" onclick="setMainView('GANTT')"><i class="fas fa-bars-staggered"></i> Gantt</button>
+          <button type="button" class="view-seg-btn" id="btnViewTable" onclick="setMainView('TABLE')"><i class="fas fa-table"></i> Tabla Imprimible</button>
+        </div>
+      </div>
+
+      <div class="aps-filter-bar">
+        <span style="font-size:10.5px;font-weight:800;color:var(--text-secondary);text-transform:uppercase;"><i class="fas fa-filter"></i> Filtros:</span>
+        <select id="apsAreaFilter" onchange="onFilterChange()" title="Filtrar por Área">
+          <option value="ALL">Todas las Áreas</option>
+        </select>
+        <select id="apsShiftFilter" onchange="onFilterChange()" title="Filtrar por Turno">
+          <option value="ALL">Todos los Turnos</option>
+        </select>
         <div class="gantt-filter-pills" id="ganttFilterPills">
           <button type="button" class="g-pill active" data-gf="ALL" onclick="setGanttFilter('ALL')">Todas</button>
           <button type="button" class="g-pill" data-gf="LOADED" onclick="setGanttFilter('LOADED')">Con Carga</button>
           <button type="button" class="g-pill" data-gf="RUNNING" onclick="setGanttFilter('RUNNING')">En Proceso</button>
           <button type="button" class="g-pill" data-gf="SHORTAGE" onclick="setGanttFilter('SHORTAGE')">Corto Mat</button>
         </div>
+        <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" onclick="exportarPlanExcel()" style="border-color:var(--status-running-border);color:var(--status-running-text);"><i class="fas fa-file-excel"></i> Exportar Excel</button>
+          <button type="button" class="btn btn-sm" onclick="imprimirTablaPlan()"><i class="fas fa-print"></i> Imprimir Tabla</button>
+        </div>
       </div>
 
-      <div class="gantt-wrap">
-        <div class="gantt-grid" id="ganttGrid"></div>
+      <div id="ganttViewWrap">
+        <div class="gantt-wrap">
+          <div class="gantt-grid" id="ganttGrid"></div>
+        </div>
+      </div>
+
+      <div id="tableViewWrap" style="display:none;">
+        <div id="printableTableSection">
+          <div class="print-header-meta" id="printHeaderMeta"></div>
+          <div class="table-wrap" style="max-height:560px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Área</th><th>Prensa</th><th>WO / Estatus</th><th>Molde</th><th>N° Parte</th>
+                  <th class="num">Meta Lote</th><th>Turno &amp; Horario</th><th>SMED</th><th>Ventana Producción</th>
+                  <th>Kitting WMS</th><th>Material MRP</th><th class="no-print">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="planTableBody"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
       <div class="gantt-footer">
@@ -580,7 +672,7 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
   </section>
 
   <!-- DETAILED TABLE -->
-  <section class="table-card">
+  <section class="table-card" id="bottomDetailCard">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
       <h3 style="margin:0;font-size:13.5px;"><i class="fas fa-list-check" style="color:var(--border-focus)"></i> Programa Detallado de Montaje, Corrida y Kitting WMS</h3>
       <span style="font-size:11px;color:var(--text-secondary);">Horas Totales Cargadas: <b id="kHrs" class="mono" style="color:var(--text-primary)">0 h</b> · Olas Empaque: <b id="kSplit" class="mono" style="color:var(--text-primary)">0</b> · Cortos: <b id="kShortage" class="mono" style="color:var(--status-alert-text)">0</b></span>
@@ -707,8 +799,9 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
 <script>
 const LS_APS_CACHE = 'kraem_aps_board_cache_v3';
 const LS_PRINTED_TRAVELERS = 'kraem_aps_printed_viajeras_v1';
+const LS_HIDE_BACKLOG = 'kraem_aps_hide_backlog';
 
-let allParts = [], pts = [], machines = [], molds = [], partMolds = [], moldMachines = [], boms = [], packs = [], partRoutings = [], procesos = [];
+let allParts = [], pts = [], machines = [], areasGenerales = [], dbShifts = [], molds = [], partMolds = [], moldMachines = [], boms = [], packs = [], partRoutings = [], procesos = [];
 let stockMap = {}, fifoBucketsByPart = {}, firmDemands = [], dbPos = [];
 let wos = [];
 let baseDayMs = 0;
@@ -718,18 +811,159 @@ let currentHorizonDays = 5;
 let canEditPlan = true, canKitWms = true;
 let apsSearchQuery = '';
 let apsGanttFilter = 'ALL';
+let apsAreaFilter = 'ALL';
+let apsShiftFilter = 'ALL';
+let apsMainView = 'GANTT';
+let backlogHidden = localStorage.getItem(LS_HIDE_BACKLOG) === '1';
 let draggedWoUid = null;
 let manualDraftSeq = 1;
+
+const DAY_KEYS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+const DEFAULT_SHIFTS_FALLBACK = [
+  { id: 't1', nombre: 'Turno 1', entrada_lunes: '07:30:00', salida_lunes: '18:30:00', h_lunes: 11, entrada_martes: '07:30:00', salida_martes: '18:30:00', h_martes: 11, entrada_miercoles: '07:30:00', salida_miercoles: '18:30:00', h_miercoles: 11, entrada_jueves: '07:30:00', salida_jueves: '18:30:00', h_jueves: 11, entrada_viernes: '07:30:00', salida_viernes: '18:30:00', h_viernes: 11, h_sabado: 0, h_domingo: 0 },
+  { id: 't2', nombre: 'Turno 2', entrada_lunes: '20:30:00', salida_lunes: '04:30:00', h_lunes: 8, entrada_martes: '20:30:00', salida_martes: '04:30:00', h_martes: 8, entrada_miercoles: '20:30:00', salida_miercoles: '04:30:00', h_miercoles: 8, entrada_jueves: '20:30:00', salida_jueves: '04:30:00', h_jueves: 8, entrada_viernes: '20:30:00', salida_viernes: '07:30:00', h_viernes: 11, h_sabado: 0, h_domingo: 0 }
+];
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => Number(n || 0).toLocaleString('es-MX', { maximumFractionDigits: 1 });
 const sameId = (a, b) => String(a ?? '') === String(b ?? '');
 
 const APS_I18N = {
-  es: { back:'Cockpit', title:'Tablero de Prensa & Hoja Viajera', sub:'Programación por prensa, empaque retornable, SMED y surtido Kitting FIFO.', gen:'Generar Plan APS', pub:'Publicar a Piso (Hojas Viajeras)', kWos:'Órdenes Programadas (WO)', kSmed:'Cambios de Molde (SMED)' },
-  ko: { back:'조종실', title:'프레스 스케줄 보드 & 작업전표', sub:'설비별 교대(T1/T2/T3) 스케줄링, 회수용 포장 및 FIFO 키팅 불출.', gen:'APS 생성 / 동기화', pub:'MES 발행 (작업전표)', kWos:'계획 작업지시 (WO)', kSmed:'금형 교체 (SMED)' },
-  en: { back:'Cockpit', title:'Press Sequence Board & Traveler', sub:'Shift scheduling (T1/T2/T3), returnable packaging waves & WMS FIFO Kitting.', gen:'Generate APS Plan', pub:'Publish to Floor (Travelers)', kWos:'Scheduled Orders (WO)', kSmed:'Mold Changeovers (SMED)' }
+  es: { back:'Cockpit', title:'Tablero de Prensa & Hoja Viajera', sub:'Programación por prensa con turnos reales, empaque retornable, SMED y Kitting FIFO.', gen:'Generar Plan APS', pub:'Publicar a Piso (Hojas Viajeras)', kWos:'Órdenes Programadas (WO)', kSmed:'Cambios de Molde (SMED)' },
+  ko: { back:'조종실', title:'프레스 스케줄 보드 & 작업전표', sub:'실제 교대시간 기반 스케줄링, 회수용 포장 및 FIFO 키팅 불출.', gen:'APS 생성 / 동기화', pub:'MES 발행 (작업전표)', kWos:'계획 작업지시 (WO)', kSmed:'금형 교체 (SMED)' },
+  en: { back:'Cockpit', title:'Press Sequence Board & Traveler', sub:'Shift scheduling from DB schedules, returnable packaging & WMS FIFO Kitting.', gen:'Generate APS Plan', pub:'Publish to Floor (Travelers)', kWos:'Scheduled Orders (WO)', kSmed:'Mold Changeovers (SMED)' }
 };
+
+function parseTimeToHours(tStr, fallback = 7.5) {
+  const m = String(tStr || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return fallback;
+  return Number(m[1]) + Number(m[2]) / 60;
+}
+
+function fmtHHMM(tStr, fallback = '--:--') {
+  const m = String(tStr || '').match(/^(\d{1,2}:\d{2})/);
+  return m ? m[1] : fallback;
+}
+
+function getDayShifts(dateMs) {
+  const list = (dbShifts && dbShifts.length) ? dbShifts : DEFAULT_SHIFTS_FALLBACK;
+  const dow = new Date(dateMs || baseDayMs).getDay();
+  const key = DAY_KEYS[dow] || 'lunes';
+  return list.map((s, idx) => {
+    const hours = Number(s['h_' + key] || 0);
+    const ent = s['entrada_' + key] || s.entrada_lunes || (idx === 0 ? '07:30:00' : '20:30:00');
+    const sal = s['salida_' + key] || s.salida_lunes || (idx === 0 ? '18:30:00' : '04:30:00');
+    const startHr = parseTimeToHours(ent, idx === 0 ? 7.5 : 20.5);
+    const endHr = parseTimeToHours(sal, idx === 0 ? 18.5 : 4.5);
+    const nombre = String(s.nombre || `Turno ${idx + 1}`).trim();
+    const shortName = nombre.replace(/^Turno\s+/i, 'T');
+    return {
+      id: String(s.id || ('shift_' + idx)),
+      idx,
+      nombre,
+      shortName,
+      startStr: fmtHHMM(ent),
+      endStr: fmtHHMM(sal),
+      startHr,
+      endHr,
+      hours,
+      active: hours > 0
+    };
+  });
+}
+
+function getDefaultDayStartHr(dateMs) {
+  const ds = getDayShifts(dateMs);
+  const act = ds.find(s => s.active);
+  return act ? act.startHr : (ds[0] ? ds[0].startHr : 7.5);
+}
+
+function getAvailableCapHours(horizonDays) {
+  let sum = 0;
+  for (let d = 0; d < horizonDays; d++) {
+    const ds = getDayShifts(baseDayMs + d * 86400000);
+    sum += ds.reduce((acc, s) => acc + (s.active ? s.hours : 0), 0);
+  }
+  return Math.max(8, sum);
+}
+
+function getShiftDisplayForWo(w) {
+  const refMs = w.start_ms || w.min_start_ms || (baseDayMs + getDefaultDayStartHr(baseDayMs) * 3600000);
+  const ds = getDayShifts(refMs);
+  if (!ds.length) return { shiftId: '0', nombre: 'Turno 1', horario: '07:30-18:30' };
+  const d = new Date(refMs);
+  const hr = d.getHours() + d.getMinutes() / 60;
+  let picked = null;
+  for (const s of ds) {
+    if (s.endHr > s.startHr) {
+      if (hr >= s.startHr && hr < s.endHr) { picked = s; break; }
+    } else {
+      if (hr >= s.startHr || hr < s.endHr) { picked = s; break; }
+    }
+  }
+  if (!picked) {
+    let bestDiff = Infinity;
+    for (const s of ds) {
+      const diff = Math.min(Math.abs(hr - s.startHr), 24 - Math.abs(hr - s.startHr));
+      if (diff < bestDiff) { bestDiff = diff; picked = s; }
+    }
+  }
+  picked = picked || ds[0];
+  return {
+    shiftId: picked.id,
+    nombre: picked.nombre,
+    horario: picked.active ? `${picked.startStr}-${picked.endStr}` : `${picked.startStr}-${picked.endStr} (Fin sem.)`
+  };
+}
+
+function getMachineAreaName(mach) {
+  if (!mach) return 'Sin Área';
+  const a = areasGenerales.find(x => Number(x.id) === Number(mach.area_general_id));
+  return a ? a.nombre : 'General';
+}
+
+function populateFilterDropdowns() {
+  const areaSel = document.getElementById('apsAreaFilter');
+  if (areaSel) {
+    const prev = apsAreaFilter;
+    const areaCounts = new Map();
+    machines.forEach(m => {
+      const aId = m.area_general_id != null ? String(m.area_general_id) : 'NONE';
+      areaCounts.set(aId, (areaCounts.get(aId) || 0) + 1);
+    });
+    let opts = `<option value="ALL">Todas las Áreas (${machines.length} Prensas)</option>`;
+    areasGenerales.forEach(a => {
+      const cnt = areaCounts.get(String(a.id)) || 0;
+      if (cnt > 0) opts += `<option value="${esc(a.id)}">${esc(a.nombre)} (${cnt})</option>`;
+    });
+    if (areaCounts.has('NONE')) {
+      opts += `<option value="NONE">Sin Área (${areaCounts.get('NONE')})</option>`;
+    }
+    areaSel.innerHTML = opts;
+    areaSel.value = [...areaSel.options].some(o => o.value === prev) ? prev : 'ALL';
+    apsAreaFilter = areaSel.value;
+  }
+
+  const shSel = document.getElementById('apsShiftFilter');
+  const titleEl = document.getElementById('ganttPanelTitle');
+  const dsSample = getDayShifts(baseDayMs + 86400000); // toma un día hábil de referencia si hoy fuera fin de semana
+  const wkDayMs = [0,1,2,3,4,5,6].map(off => baseDayMs + off * 86400000).find(ms => getDayShifts(ms).some(s => s.active)) || baseDayMs;
+  const dsRef = getDayShifts(wkDayMs);
+
+  if (shSel) {
+    const prevSh = apsShiftFilter;
+    let sOpts = `<option value="ALL">Todos los Turnos (${dsRef.length})</option>`;
+    dsRef.forEach(s => {
+      sOpts += `<option value="${esc(s.id)}">${esc(s.nombre)} (${s.startStr}–${s.endStr})</option>`;
+    });
+    shSel.innerHTML = sOpts;
+    shSel.value = [...shSel.options].some(o => o.value === prevSh) ? prevSh : 'ALL';
+    apsShiftFilter = shSel.value;
+  }
+  if (titleEl) {
+    titleEl.textContent = `Tablero de Secuenciación por Prensa — ${dsRef.map(s => `${s.nombre} (${s.startStr}-${s.endStr})`).join(' · ')}`;
+  }
+}
 
 function getPrintedMap() {
   try { return JSON.parse(localStorage.getItem(LS_PRINTED_TRAVELERS) || '{}'); } catch (_) { return {}; }
@@ -868,10 +1102,11 @@ async function init() {
     if (window.KraemPlant && typeof window.KraemPlant.loadFromSupabase === 'function') {
       await window.KraemPlant.loadFromSupabase();
     }
-    const [partsData, rMesMach, rAreasGen, rMachFb, moldsData, pmData, rMm, bomData, packsData, rRout, rProc, , rFirmReq, rDbPo] = await Promise.all([
+    const [partsData, rMesMach, rAreasGen, rTurnos, rMachFb, moldsData, pmData, rMm, bomData, packsData, rRout, rProc, , rFirmReq, rDbPo] = await Promise.all([
       cargarPartesCanonicas(),
       client.from('mes_machines').select('*').eq('active', true).order('machine_code'),
-      client.from('areas_generales').select('id, planta_id, active').eq('active', true),
+      client.from('areas_generales').select('id, nombre, planta_id, active').eq('active', true).order('nombre'),
+      client.from('rh_turnos').select('*').order('nombre'),
       client.from('machines').select('*').neq('active', false).order('machine_code').then(r => r, () => ({ data: [] })),
       window.fetchAllRows ? window.fetchAllRows('molds', { orderBy: 'mold_code' }) : client.from('molds').select('*').order('mold_code').then(r => r.data || []),
       window.fetchAllRows ? window.fetchAllRows('part_molds', { filter: q => q.eq('active', true), orderBy: 'id' }) : client.from('part_molds').select('*').eq('active', true).then(r => r.data || []),
@@ -890,6 +1125,8 @@ async function init() {
     const activeAreaIds = new Set(areasFiltradas.map(a => Number(a.id)));
     const allMach = (rMesMach.data && rMesMach.data.length) ? rMesMach.data : (rMachFb.data || []);
 
+    areasGenerales = areasFiltradas;
+    dbShifts = (!rTurnos.error && Array.isArray(rTurnos.data) && rTurnos.data.length) ? rTurnos.data : DEFAULT_SHIFTS_FALLBACK;
     allParts = partsData || [];
     pts = allParts.filter(p => p.product_type === 'PT' || p.product_type === 'SUB-ENSAMBLE');
     machines = allMach.filter(m => {
@@ -907,10 +1144,11 @@ async function init() {
     dbPos = rDbPo.data || [];
 
     const badge = document.getElementById('sourceBadge');
-    badge.textContent = `${dbPos.length} WOs · ${firmDemands.length} Pedidos · ${machines.length} Prensas`;
+    badge.textContent = `${dbPos.length} WOs · ${firmDemands.length} Pedidos · ${machines.length} Prensas · ${dbShifts.length} Turnos`;
     badge.className = 'badge b-ok';
   } catch (e) {
     console.warn('APS init error:', e);
+    if (!dbShifts.length) dbShifts = DEFAULT_SHIFTS_FALLBACK;
     const badge = document.getElementById('sourceBadge');
     badge.textContent = 'Error de conexión';
     badge.className = 'badge b-bad';
@@ -920,6 +1158,8 @@ async function init() {
     `<option value="${m.id}">${esc(m.machine_code || m.machine_name)} (${m.tonnage || '?'} Ton)</option>`
   ).join('');
 
+  populateFilterDropdowns();
+  applyBacklogVisibility();
   construirTableroDesdeBD(false);
 }
 
@@ -1133,9 +1373,10 @@ function getWoTimingPreview(w, sameMold) {
 }
 
 function reprogramarCascada() {
+  const defStartHr = getDefaultDayStartHr(baseDayMs);
   const machFreeAt = {};
   const lastMoldByMach = {};
-  machines.forEach(m => { machFreeAt[m.id] = baseDayMs + 6 * 3600000; });
+  machines.forEach(m => { machFreeAt[m.id] = baseDayMs + defStartHr * 3600000; });
 
   const scheduled = wos.filter(w => !w.inBacklog).sort((a, b) => (a.min_start_ms || 0) - (b.min_start_ms || 0) || (a.ola_num || 1) - (b.ola_num || 1));
   const backlog = wos.filter(w => w.inBacklog).sort((a, b) => String(a.demand_date || '').localeCompare(String(b.demand_date || '')));
@@ -1150,7 +1391,7 @@ function reprogramarCascada() {
 
       let startMs = w.pinned
         ? Math.max(w.min_start_ms || machFreeAt[mach.id], baseDayMs)
-        : Math.max(machFreeAt[mach.id] || (baseDayMs + 6 * 3600000), w.min_start_ms || 0);
+        : Math.max(machFreeAt[mach.id] || (baseDayMs + defStartHr * 3600000), w.min_start_ms || 0);
       if (!w.pinned && startMs < machFreeAt[mach.id]) startMs = machFreeAt[mach.id];
 
       const setupEndMs = startMs + tMeta.effectiveSetupMin * 60000;
@@ -1258,17 +1499,62 @@ function onGlobalSearchInput() {
   renderAll();
 }
 
+function onFilterChange() {
+  apsAreaFilter = document.getElementById('apsAreaFilter')?.value || 'ALL';
+  apsShiftFilter = document.getElementById('apsShiftFilter')?.value || 'ALL';
+  renderAll();
+}
+
 function setGanttFilter(gf) {
   apsGanttFilter = gf || 'ALL';
   document.querySelectorAll('#ganttFilterPills .g-pill').forEach(b => {
     b.classList.toggle('active', b.dataset.gf === apsGanttFilter);
   });
-  renderGantt();
+  renderAll();
 }
 
 function cambiarHorizonte(days) {
   currentHorizonDays = Number(days) || 5;
+  const hoyBtn = document.getElementById('btnHoyQuick');
+  if (hoyBtn) hoyBtn.classList.toggle('btn-primary-act', currentHorizonDays === 1);
   renderAll();
+}
+
+function setHorizonQuick(days) {
+  const sel = document.getElementById('cfgHorizonDays');
+  if (sel) sel.value = String(days);
+  cambiarHorizonte(days);
+}
+
+function applyBacklogVisibility() {
+  const ws = document.getElementById('apsWorkspace');
+  const btn = document.getElementById('btnToggleBacklog');
+  if (ws) ws.classList.toggle('backlog-hidden', backlogHidden);
+  const backCount = wos.filter(w => w.inBacklog).length;
+  if (btn) {
+    btn.innerHTML = backlogHidden
+      ? `<i class="fas fa-angles-right"></i> Mostrar Backlog (${backCount})`
+      : `<i class="fas fa-angles-left"></i> Ocultar Backlog`;
+  }
+}
+
+function toggleBacklogPanel() {
+  backlogHidden = !backlogHidden;
+  localStorage.setItem(LS_HIDE_BACKLOG, backlogHidden ? '1' : '0');
+  applyBacklogVisibility();
+}
+
+function setMainView(view) {
+  apsMainView = view === 'TABLE' ? 'TABLE' : 'GANTT';
+  document.getElementById('btnViewGantt')?.classList.toggle('active', apsMainView === 'GANTT');
+  document.getElementById('btnViewTable')?.classList.toggle('active', apsMainView === 'TABLE');
+  const gw = document.getElementById('ganttViewWrap');
+  const tw = document.getElementById('tableViewWrap');
+  const bCard = document.getElementById('bottomDetailCard');
+  if (gw) gw.style.display = apsMainView === 'GANTT' ? 'block' : 'none';
+  if (tw) tw.style.display = apsMainView === 'TABLE' ? 'block' : 'none';
+  if (bCard) bCard.style.display = apsMainView === 'GANTT' ? 'block' : 'none';
+  if (apsMainView === 'TABLE') renderPrintableTable();
 }
 
 function moverAFechaViable(idx) {
@@ -1276,14 +1562,15 @@ function moverAFechaViable(idx) {
   if (!w) return;
   const shortInfo = w.shortage || evaluateMaterialShortage(w);
   const lt = shortInfo.maxLeadTime || 3;
+  const targetMs = dayStartMs(todayStr(lt));
   w.inBacklog = false;
-  w.min_start_ms = dayStartMs(todayStr(lt)) + 6 * 3600000;
+  w.min_start_ms = targetMs + getDefaultDayStartHr(targetMs) * 3600000;
   w.pinned = true;
   if (editIdx >= 0) cerrarModal();
   reprogramarCascada();
 }
 
-/* ==================== DRAG & DROP ENTRE BACKLOG Y TURNOS (T1/T2/T3) ==================== */
+/* ==================== DRAG & DROP ENTRE BACKLOG Y TURNOS REALES ==================== */
 function onDragStartWo(ev, uid) {
   draggedWoUid = uid;
   if (ev.dataTransfer) {
@@ -1310,11 +1597,13 @@ function onDropShiftCell(ev, machId, dayIdx, shiftIdx) {
   if (!uid) return;
   const w = wos.find(x => x.uid === uid);
   if (!w) return;
-  const shiftStartHrs = [6, 14, 22];
-  const hr = shiftStartHrs[Number(shiftIdx) || 0] ?? 6;
+  const dayMs = baseDayMs + Number(dayIdx) * 86400000;
+  const ds = getDayShifts(dayMs);
+  const targetShift = ds[Number(shiftIdx) || 0] || ds[0];
+  const hr = targetShift ? targetShift.startHr : getDefaultDayStartHr(dayMs);
   w.inBacklog = false;
   w.machine_id = machId;
-  w.min_start_ms = baseDayMs + Number(dayIdx) * 86400000 + hr * 3600000;
+  w.min_start_ms = dayMs + hr * 3600000;
   w.pinned = true;
   reprogramarCascada();
 }
@@ -1353,26 +1642,74 @@ function autoPlanificarBacklog() {
   reprogramarCascada();
 }
 
+function machineMatchesArea(m) {
+  if (apsAreaFilter === 'ALL') return true;
+  if (apsAreaFilter === 'NONE') return m && m.area_general_id == null;
+  return m && String(m.area_general_id) === String(apsAreaFilter);
+}
+
+function woMatchesActiveFilters(w, includeHorizon) {
+  if (!w) return false;
+  const m = machines.find(x => sameId(x.id, w.machine_id));
+  if (!w.inBacklog && !machineMatchesArea(m)) return false;
+  if (!w.inBacklog && apsShiftFilter !== 'ALL') {
+    const sh = getShiftDisplayForWo(w);
+    if (String(sh.shiftId) !== String(apsShiftFilter)) return false;
+  }
+  if (includeHorizon && !w.inBacklog) {
+    const hDays = currentHorizonDays || 5;
+    const winStart = baseDayMs;
+    const winEnd = baseDayMs + hDays * 86400000;
+    const s = Number(w.start_ms || 0);
+    const e = Number(w.end_ms || s);
+    if (hDays === 1 && (e <= winStart || s >= winEnd)) return false;
+  }
+  return matchesSearch(w, m ? getMachineAreaName(m) : '');
+}
+
+function getVisibleMachines() {
+  return machines.filter(m => {
+    if (!machineMatchesArea(m)) return false;
+    const mWos = wos.filter(w => !w.inBacklog && sameId(w.machine_id, m.id) && woMatchesActiveFilters(w, currentHorizonDays === 1));
+    if (apsGanttFilter === 'LOADED' && !mWos.length) return false;
+    if (apsGanttFilter === 'RUNNING' && !mWos.some(w => w.status === 'EN_PROCESO')) return false;
+    if (apsGanttFilter === 'SHORTAGE' && !mWos.some(w => w.shortage && w.shortage.isShortage)) return false;
+    if (apsShiftFilter !== 'ALL' && !mWos.length) return false;
+    if (apsSearchQuery) {
+      const mMatch = `${m.machine_code || ''} ${m.machine_name || ''} ${getMachineAreaName(m)}`.toLowerCase().includes(apsSearchQuery);
+      if (!mMatch && !mWos.length) return false;
+    }
+    return true;
+  });
+}
+
+function getVisibleScheduledWos() {
+  return wos.filter(w => !w.inBacklog && woMatchesActiveFilters(w, true));
+}
+
 function renderAll() {
+  applyBacklogVisibility();
   renderKpisAndFooter();
   renderBacklog();
   renderGantt();
+  renderPrintableTable();
   renderTable();
 }
 
 function renderKpisAndFooter() {
-  const sched = wos.filter(w => !w.inBacklog);
+  const visMachs = machines.filter(machineMatchesArea);
+  const sched = wos.filter(w => !w.inBacklog && woMatchesActiveFilters(w, currentHorizonDays === 1));
   const back = wos.filter(w => w.inBacklog);
   const horizonDays = currentHorizonDays || 5;
 
-  // Capacidad sobre turnos base T1+T2 (16h/día por prensa activa)
-  const totalCapHrs = Math.max(1, machines.length * horizonDays * 16);
+  const shiftCapPerMach = getAvailableCapHours(horizonDays);
+  const totalCapHrs = Math.max(1, Math.max(1, visMachs.length) * shiftCapPerMach);
   const totalLoadedHrs = sched.reduce((s, w) => s + Number(w.total_hrs || 0), 0);
   const capPct = Math.min(100, Math.round((totalLoadedHrs / totalCapHrs) * 100));
 
-  document.getElementById('kMachCount').textContent = machines.length;
+  document.getElementById('kMachCount').textContent = visMachs.length;
   document.getElementById('kCapPct').textContent = `${capPct}%`;
-  document.getElementById('kCapSub').textContent = `${totalLoadedHrs.toFixed(0)}h / ${totalCapHrs}h (${horizonDays}d)`;
+  document.getElementById('kCapSub').textContent = `${totalLoadedHrs.toFixed(0)}h / ${totalCapHrs}h (${horizonDays === 1 ? 'Hoy' : horizonDays + 'd'})`;
   const arc = document.getElementById('capGaugeArc');
   if (arc) {
     const len = 100.5;
@@ -1387,7 +1724,7 @@ function renderKpisAndFooter() {
   const pubCnt = sched.filter(w => w.persisted).length;
   const kitCnt = sched.filter(w => String(w.kitting_status || '').toUpperCase() === 'SURTIDO').length;
   const printedCnt = sched.filter(w => w.traveler_printed).length;
-  const shortCount = wos.filter(w => (w.shortage || evaluateMaterialShortage(w)).isShortage).length;
+  const shortCount = [...sched, ...back].filter(w => (w.shortage || evaluateMaterialShortage(w)).isShortage).length;
 
   document.getElementById('kWos').textContent = sched.length;
   document.getElementById('kWosSub').textContent = `${runningCnt} en Curso · ${Math.max(0, sched.length - runningCnt)} Programadas`;
@@ -1401,7 +1738,7 @@ function renderKpisAndFooter() {
   document.getElementById('kViajerasSub').textContent = `${pubCnt} Publicadas · ${kitCnt} Surtidas WMS`;
 
   document.getElementById('kHrs').textContent = totalLoadedHrs.toFixed(1) + ' h';
-  document.getElementById('kSplit').textContent = wos.filter(w => w.isSplit).length;
+  document.getElementById('kSplit').textContent = sched.filter(w => w.isSplit).length;
   document.getElementById('kShortage').textContent = shortCount;
 
   renderShiftBalance(sched);
@@ -1410,25 +1747,24 @@ function renderKpisAndFooter() {
 function renderShiftBalance(sched) {
   const el = document.getElementById('shiftBalanceChart');
   if (!el) return;
-  let t1 = 0, t2 = 0, t3 = 0;
+  const ds = getDayShifts(baseDayMs);
+  const colors = ['#10b981', '#3b82f6', '#f59e0b', '#a78bfa'];
+  const counts = {};
+  ds.forEach(s => { counts[s.id] = 0; });
   sched.forEach(w => {
     const ops = Math.max(1, Number(w.operators_req || 1));
-    const h = new Date(w.start_ms || (baseDayMs + 6 * 3600000)).getHours();
-    if (h >= 6 && h < 14) t1 += ops;
-    else if (h >= 14 && h < 22) t2 += ops;
-    else t3 += ops;
+    const sh = getShiftDisplayForWo(w);
+    if (counts[sh.shiftId] != null) counts[sh.shiftId] += ops;
+    else if (ds[0]) counts[ds[0].id] += ops;
   });
-  const maxV = Math.max(1, t1, t2, t3);
-  const cols = [
-    { lbl: 'T1', v: t1, color: '#10b981' },
-    { lbl: 'T2', v: t2, color: '#3b82f6' },
-    { lbl: 'T3', v: t3, color: '#f59e0b' }
-  ];
-  el.innerHTML = cols.map(c => {
-    const px = Math.max(6, Math.round((c.v / maxV) * 26));
-    return `<div class="shift-bar-col" title="${c.lbl}: ${c.v} operador(es) req.">
-      <div class="shift-bar-fill" style="height:${px}px;background:${c.color};"></div>
-      <span>${c.lbl}:${c.v}</span>
+  const maxV = Math.max(1, ...Object.values(counts));
+  el.innerHTML = ds.map((s, idx) => {
+    const v = counts[s.id] || 0;
+    const px = Math.max(6, Math.round((v / maxV) * 26));
+    const col = colors[idx % colors.length];
+    return `<div class="shift-bar-col" title="${esc(s.nombre)} (${s.startStr}-${s.endStr}): ${v} operador(es) req.">
+      <div class="shift-bar-fill" style="height:${px}px;background:${col};"></div>
+      <span>${esc(s.shortName)}:${v}</span>
     </div>`;
   }).join('');
 }
@@ -1473,49 +1809,48 @@ function renderBacklog() {
 
 function renderGantt() {
   const horizonDays = currentHorizonDays || 5;
-  const ganttStartMs = baseDayMs + 6 * 3600000; // Alineado exactamente al inicio del Turno 1 (06:00)
+  const ganttGrid = document.getElementById('ganttGrid');
+  if (!ganttGrid) return;
+  ganttGrid.style.minWidth = horizonDays <= 1 ? '760px' : (horizonDays <= 3 ? '920px' : '1160px');
+
+  const ganttStartMs = baseDayMs + getDefaultDayStartHr(baseDayMs) * 3600000;
   const horizonHrs = horizonDays * 24;
   const horizonEndMs = ganttStartMs + horizonHrs * 3600000;
 
   let daysHtml = '';
+  let totalShiftCols = 0;
   for (let d = 0; d < horizonDays; d++) {
-    const dt = new Date(baseDayMs + d * 86400000);
-    const dayTxt = dt.toLocaleDateString('es-MX', { weekday: 'long', day: '2-digit', month: 'short' }).toUpperCase();
+    const dMs = baseDayMs + d * 86400000;
+    const dt = new Date(dMs);
+    const ds = getDayShifts(dMs);
+    totalShiftCols += ds.length;
+    const dayTxt = (horizonDays === 1 ? 'HOY · ' : '') + dt.toLocaleDateString('es-MX', { weekday: 'long', day: '2-digit', month: 'short' }).toUpperCase();
+    const shHdr = ds.map(s =>
+      `<div class="gantt-shift-lbl ${s.active ? '' : 'off-day'}">${esc(s.nombre)}<small>${s.active ? `${s.startStr}-${s.endStr} (${s.hours}h)` : 'Descanso (0h)'}</small></div>`
+    ).join('');
     daysHtml += `<div class="gantt-day-col">
       <div class="gantt-day-title">${esc(dayTxt)}</div>
-      <div class="gantt-shifts-hdr">
-        <div class="gantt-shift-lbl">T1<small>06:00-14:00</small></div>
-        <div class="gantt-shift-lbl">T2<small>14:00-22:00</small></div>
-        <div class="gantt-shift-lbl">T3<small>22:00-06:00</small></div>
-      </div>
+      <div class="gantt-shifts-hdr" style="grid-template-columns:repeat(${ds.length},1fr)">${shHdr}</div>
     </div>`;
   }
 
-  const totalShifts = horizonDays * 3;
-  const visibleMachines = machines.filter(m => {
-    const mWos = wos.filter(w => !w.inBacklog && sameId(w.machine_id, m.id));
-    if (apsGanttFilter === 'LOADED' && !mWos.length) return false;
-    if (apsGanttFilter === 'RUNNING' && !mWos.some(w => w.status === 'EN_PROCESO')) return false;
-    if (apsGanttFilter === 'SHORTAGE' && !mWos.some(w => w.shortage && w.shortage.isShortage)) return false;
-    if (apsSearchQuery) {
-      const mMatch = `${m.machine_code || ''} ${m.machine_name || ''}`.toLowerCase().includes(apsSearchQuery);
-      if (!mMatch && !mWos.some(w => matchesSearch(w))) return false;
-    }
-    return true;
-  });
+  const visibleMachines = getVisibleMachines();
 
   const rowsHtml = visibleMachines.length ? visibleMachines.map(m => {
-    const mWos = wos.filter(w => !w.inBacklog && sameId(w.machine_id, m.id) && matchesSearch(w));
+    const mWos = wos.filter(w => !w.inBacklog && sameId(w.machine_id, m.id) && woMatchesActiveFilters(w, currentHorizonDays === 1));
     const totalHrs = mWos.reduce((s, w) => s + Number(w.total_hrs || 0), 0);
-    const mCapPct = Math.min(100, Math.round((totalHrs / (horizonDays * 16)) * 100));
+    const capDenom = getAvailableCapHours(horizonDays);
+    const mCapPct = Math.min(100, Math.round((totalHrs / capDenom) * 100));
     const firstMo = mWos.length ? (molds.find(x => sameId(x.id, mWos[0].mold_id)) || {}) : {};
     const cycTxt = mWos.length ? `${mWos[0].cyc}s` : '-';
+    const areaNom = getMachineAreaName(m);
 
     let dropCells = '';
     for (let d = 0; d < horizonDays; d++) {
-      for (let sh = 0; sh < 3; sh++) {
-        dropCells += `<div class="gantt-drop-cell ${sh === 0 ? 'shift-t1' : ''}" ondragover="onDragOverShift(event)" ondragleave="onDragLeaveShift(event)" ondrop="onDropShiftCell(event, '${esc(m.id)}', ${d}, ${sh})"></div>`;
-      }
+      const ds = getDayShifts(baseDayMs + d * 86400000);
+      ds.forEach((s, shIdx) => {
+        dropCells += `<div class="gantt-drop-cell ${shIdx === 0 ? 'shift-t1' : ''} ${s.active ? '' : 'off-day'}" title="${esc(m.machine_code || m.machine_name)} · ${esc(s.nombre)} (${s.startStr})" ondragover="onDragOverShift(event)" ondragleave="onDragLeaveShift(event)" ondrop="onDropShiftCell(event, '${esc(m.id)}', ${d}, ${shIdx})"></div>`;
+      });
     }
 
     const bars = mWos.map(w => {
@@ -1525,11 +1860,12 @@ function renderGantt() {
       const shortInfo = w.shortage || evaluateMaterialShortage(w);
       const isShort = shortInfo.isShortage;
       const isRunning = w.status === 'EN_PROCESO';
+      const shInfo = getShiftDisplayForWo(w);
 
       const clampStart = Math.max(ganttStartMs, Math.min(horizonEndMs - 1800000, w.start_ms));
       const clampEnd = Math.max(clampStart + 1800000, Math.min(horizonEndMs, w.end_ms));
       const leftPct = ((clampStart - ganttStartMs) / (horizonHrs * 3600000)) * 100;
-      const widthPct = Math.max(6.2, ((clampEnd - clampStart) / (horizonHrs * 3600000)) * 100);
+      const widthPct = Math.max(horizonDays <= 1 ? 14 : 6.2, ((clampEnd - clampStart) / (horizonHrs * 3600000)) * 100);
       const smedRatio = w.total_hrs > 0 ? ((w.effective_setup_min / 60) / w.total_hrs) * 100 : 0;
       const ptUom = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
 
@@ -1544,7 +1880,7 @@ function renderGantt() {
       else if (w.effective_setup_min > 0 && w.setup_status === 'PENDIENTE') pillHtml = '<span class="st-chip smed">SMED / Kitting</span>';
       else pillHtml = '<span class="st-chip ok">Material OK</span>';
 
-      return `<div class="gantt-bar ${barCls}" draggable="true" ondragstart="onDragStartWo(event, '${esc(w.uid)}')" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%" onclick="abrirModal(${idx})" title="${esc(w.wo)} · ${esc(p.part_number || '')} · ${fmtDT(w.start_ms)} → ${fmtDT(w.end_ms)}">
+      return `<div class="gantt-bar ${barCls}" draggable="true" ondragstart="onDragStartWo(event, '${esc(w.uid)}')" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%" onclick="abrirModal(${idx})" title="${esc(w.wo)} · ${esc(p.part_number || '')} · ${esc(shInfo.nombre)} (${shInfo.horario}) · ${fmtDT(w.start_ms)} → ${fmtDT(w.end_ms)}">
         ${smedRatio > 0 ? `<div class="bar-smed" style="width:${Math.max(15, Math.min(26, smedRatio)).toFixed(0)}%"><span>SMED</span><span>${w.effective_setup_min}m</span></div>` : ''}
         <div class="bar-prod ${prodCls}">
           <div class="bar-top">
@@ -1553,7 +1889,7 @@ function renderGantt() {
           </div>
           <div class="bar-pn">${esc(p.part_number || 'PT')} · ${Number(w.qty).toLocaleString()} ${esc(ptUom)}</div>
           <div class="bar-bottom">
-            <span>${esc(mo.mold_code || '')} (${w.cav}c)</span>
+            <span>${esc(mo.mold_code || '')} · ${esc(shInfo.nombre)}</span>
             <span class="mono">${w.prod_hrs}h</span>
           </div>
         </div>
@@ -1567,23 +1903,161 @@ function renderGantt() {
           <span>${esc(m.machine_code || m.machine_name)} <span style="color:var(--text-secondary);font-weight:600;">(${m.tonnage || '?'}T)</span></span>
           <span class="mono" style="font-size:10.5px;color:${capColor};">${mCapPct}%</span>
         </div>
-        <div class="mach-meta">Molde: ${esc(firstMo.mold_code || 'Libre')} | Ciclo: ${cycTxt} · ${totalHrs.toFixed(1)}h</div>
+        <div class="mach-meta"><span style="color:var(--border-focus);font-weight:700;">${esc(areaNom)}</span> · Molde: ${esc(firstMo.mold_code || 'Libre')} | ${cycTxt} · ${totalHrs.toFixed(1)}h</div>
         <div class="mach-cap-track"><div class="mach-cap-fill" style="width:${mCapPct}%;background:${capColor};"></div></div>
       </div>
       <div class="gantt-lane">
-        <div class="gantt-drop-grid" style="grid-template-columns:repeat(${totalShifts},1fr)">${dropCells}</div>
+        <div class="gantt-drop-grid" style="grid-template-columns:repeat(${totalShiftCols},1fr)">${dropCells}</div>
         ${bars}
       </div>
     </div>`;
-  }).join('') : '<div style="padding:26px;text-align:center;color:var(--text-muted);">No hay prensas que coincidan con el filtro actual.</div>';
+  }).join('') : '<div style="padding:26px;text-align:center;color:var(--text-muted);">No hay prensas u órdenes que coincidan con el filtro seleccionado.</div>';
 
-  document.getElementById('ganttGrid').innerHTML =
+  ganttGrid.innerHTML =
     `<div class="gantt-head"><div class="gantt-head-mach">Máquina / Prensa</div><div class="gantt-days-wrap" style="grid-template-columns:repeat(${horizonDays},1fr)">${daysHtml}</div></div>${rowsHtml}`;
+}
+
+function buildPrintableMetaInfo() {
+  const plantName = (window.KraemPlant && window.KraemPlant.getActivePlant().nombre) || 'Planta KRAEM';
+  const areaTxt = document.getElementById('apsAreaFilter')?.selectedOptions?.[0]?.text || 'Todas las Áreas';
+  const shiftTxt = document.getElementById('apsShiftFilter')?.selectedOptions?.[0]?.text || 'Todos los Turnos';
+  const horTxt = currentHorizonDays === 1 ? `HOY (${todayStr(0)})` : `${todayStr(0)} → ${todayStr((currentHorizonDays || 5) - 1)} (${currentHorizonDays} días)`;
+  const dsRef = getDayShifts([0,1,2,3,4,5,6].map(off => baseDayMs + off * 86400000).find(ms => getDayShifts(ms).some(s => s.active)) || baseDayMs);
+  const turnosTxt = dsRef.map(s => `${s.nombre} (${s.startStr}-${s.endStr})`).join(' | ');
+  return { plantName, areaTxt, shiftTxt, horTxt, turnosTxt };
+}
+
+function renderPrintableTable() {
+  const tbody = document.getElementById('planTableBody');
+  const metaEl = document.getElementById('printHeaderMeta');
+  if (!tbody) return;
+
+  const info = buildPrintableMetaInfo();
+  const rows = getVisibleScheduledWos().slice().sort((a, b) => {
+    const ma = machines.find(x => sameId(x.id, a.machine_id));
+    const mb = machines.find(x => sameId(x.id, b.machine_id));
+    const aa = getMachineAreaName(ma), ab = getMachineAreaName(mb);
+    if (aa !== ab) return aa.localeCompare(ab);
+    const mca = ma?.machine_code || '', mcb = mb?.machine_code || '';
+    if (mca !== mcb) return mca.localeCompare(mcb);
+    return (a.start_ms || 0) - (b.start_ms || 0);
+  });
+
+  if (metaEl) {
+    metaEl.innerHTML = `
+      <div>
+        <strong style="font-size:13px;">PROGRAMA DE PRODUCCIÓN POR PRENSA — ${esc(info.plantName)}</strong>
+        <div style="color:var(--text-secondary);margin-top:2px;">Área: <b>${esc(info.areaTxt)}</b> · Turno: <b>${esc(info.shiftTxt)}</b> · Horizonte: <b>${esc(info.horTxt)}</b></div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-weight:700;">Turnos Planta: ${esc(info.turnosTxt)}</div>
+        <div style="color:var(--text-muted);font-size:10.5px;">${rows.length} orden(es) · Emitido: ${new Date().toLocaleString('es-MX')}</div>
+      </div>
+    `;
+  }
+
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;padding:24px;color:var(--text-muted);">Sin órdenes programadas con los filtros actuales.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = rows.map(w => {
+    const idx = wos.indexOf(w);
+    const p = allParts.find(x => Number(x.id) === Number(w.part_id)) || {};
+    const m = machines.find(x => sameId(x.id, w.machine_id)) || {};
+    const mo = molds.find(x => sameId(x.id, w.mold_id)) || {};
+    const areaNom = getMachineAreaName(m);
+    const sh = getShiftDisplayForWo(w);
+    const shortInfo = w.shortage || evaluateMaterialShortage(w);
+    const ptUom = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
+    const kitStatus = String(w.kitting_status || 'PENDIENTE').toUpperCase();
+    return `<tr>
+      <td><b>${esc(areaNom)}</b></td>
+      <td class="mono"><strong>${esc(m.machine_code || m.machine_name || '-')}</strong></td>
+      <td><span class="mono"><strong>${esc(w.wo)}</strong></span> <span class="badge ${w.status === 'EN_PROCESO' ? 'b-ok' : (w.persisted ? 'b-info' : 'b-warn')}">${esc(w.status)}</span></td>
+      <td>${esc(mo.mold_code || '-')}</td>
+      <td><strong>${esc(p.part_number || 'PT')}</strong><div style="font-size:10px;color:var(--text-secondary)">${esc(String(p.part_name || '').slice(0, 28))}</div></td>
+      <td class="num mono"><strong>${Number(w.qty).toLocaleString()}</strong> ${esc(ptUom)}</td>
+      <td><b>${esc(sh.nombre)}</b><div class="mono" style="font-size:10px;color:var(--text-secondary)">${esc(sh.horario)}</div></td>
+      <td class="mono">${w.effective_setup_min > 0 ? `${w.effective_setup_min}m` : '0m'}</td>
+      <td class="mono">${fmtDT(w.setup_end_ms)} → ${fmtDT(w.end_ms)} (${w.prod_hrs}h)</td>
+      <td><span class="badge ${kitStatus === 'SURTIDO' ? 'b-ok' : 'b-warn'}">${esc(kitStatus)}</span></td>
+      <td>${shortInfo.isShortage ? `<span class="badge b-bad">CORTO: ${esc(shortInfo.summary)}</span>` : '<span class="badge b-ok">OK</span>'}</td>
+      <td class="no-print" style="white-space:nowrap;">
+        <button class="btn btn-sm btn-primary-act" onclick="abrirModal(${idx})" title="Ajustar"><i class="fas fa-sliders"></i></button>
+        <button class="btn btn-sm" onclick="imprimirHojasViajerasPdf(${idx})" title="Hoja Viajera"><i class="fas fa-file-pdf"></i></button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+function exportarPlanExcel() {
+  if (typeof XLSX === 'undefined') {
+    return alert('Librería Excel (SheetJS) no cargada; recarga la página.');
+  }
+  const rowsData = getVisibleScheduledWos().slice().sort((a, b) => (a.start_ms || 0) - (b.start_ms || 0));
+  if (!rowsData.length) {
+    return alert('No hay órdenes programadas visibles para exportar a Excel.');
+  }
+  const info = buildPrintableMetaInfo();
+  const aoa = [
+    ['KRAEM S.A. DE C.V. — PROGRAMA MAESTRO DE PRODUCCIÓN APS (KR-SYS-APS-0001)'],
+    ['PLANTA:', info.plantName, 'ÁREA:', info.areaTxt, 'TURNO:', info.shiftTxt, 'HORIZONTE:', info.horTxt],
+    ['TURNOS SISTEMA:', info.turnosTxt, 'FECHA EMISIÓN:', new Date().toLocaleString('es-MX')],
+    [],
+    ['Área', 'Prensa', 'WO', 'Estatus', 'Molde', 'Cavidades', 'Ciclo (s)', 'N° Parte', 'Descripción', 'Meta Lote', 'UoM', 'Turno', 'Horario Turno', 'Setup SMED (min)', 'Inicio Prod.', 'Fin Prod.', 'Horas Prod.', 'Entrega Req.', 'Kitting WMS', 'Material MRP']
+  ];
+
+  rowsData.forEach(w => {
+    const p = allParts.find(x => Number(x.id) === Number(w.part_id)) || {};
+    const m = machines.find(x => sameId(x.id, w.machine_id)) || {};
+    const mo = molds.find(x => sameId(x.id, w.mold_id)) || {};
+    const sh = getShiftDisplayForWo(w);
+    const shortInfo = w.shortage || evaluateMaterialShortage(w);
+    const ptUom = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
+    aoa.push([
+      getMachineAreaName(m),
+      m.machine_code || m.machine_name || '-',
+      w.wo,
+      w.persisted ? w.status : 'BORRADOR_APS',
+      mo.mold_code || '-',
+      w.cav || 0,
+      w.cyc || 0,
+      p.part_number || 'PT',
+      p.part_name || '',
+      Number(w.qty || 0),
+      ptUom,
+      sh.nombre,
+      sh.horario,
+      Number(w.effective_setup_min || 0),
+      fmtDT(w.setup_end_ms),
+      fmtDT(w.end_ms),
+      Number(w.prod_hrs || 0),
+      w.demand_date || '-',
+      String(w.kitting_status || 'PENDIENTE').toUpperCase(),
+      shortInfo.isShortage ? shortInfo.summary : 'OK'
+    ]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Plan_APS');
+  XLSX.writeFile(wb, `KR-SYS-APS-0001_Plan_Prensas_${todayStr(0)}.xlsx`);
+}
+
+function imprimirTablaPlan() {
+  const prevView = apsMainView;
+  renderPrintableTable();
+  if (prevView !== 'TABLE') setMainView('TABLE');
+  setTimeout(() => {
+    window.print();
+    if (prevView !== 'TABLE') setMainView(prevView);
+  }, 120);
 }
 
 function renderTable() {
   const body = document.getElementById('woBody');
-  const filtered = wos.filter(w => matchesSearch(w));
+  const filtered = wos.filter(w => woMatchesActiveFilters(w, currentHorizonDays === 1));
   if (!filtered.length) {
     body.innerHTML = '<tr><td colspan="11" style="text-align:center;color:var(--text-muted);padding:22px;">Sin órdenes programadas ni pedidos que coincidan.</td></tr>';
     return;
@@ -1594,6 +2068,7 @@ function renderTable() {
     const p = allParts.find(x => Number(x.id) === Number(w.part_id)) || {};
     const m = machines.find(x => sameId(x.id, w.machine_id)) || {};
     const mo = molds.find(x => sameId(x.id, w.mold_id)) || {};
+    const sh = getShiftDisplayForWo(w);
     const shortInfo = w.shortage || evaluateMaterialShortage(w);
     const rels = boms.filter(b => Number(b.parent_id) === Number(w.part_id) && b.is_active !== false && Number(b.parent_id) !== Number(b.child_id));
     const kitStatus = String(w.kitting_status || 'PENDIENTE').toUpperCase();
@@ -1624,12 +2099,12 @@ function renderTable() {
         ${stBadge}
         ${w.pinned ? ' <span class="badge b-pin">Fija</span>' : ''}
       </td>
-      <td>${esc(m.machine_code || m.machine_name || '-')}</td>
+      <td><b>${esc(m.machine_code || m.machine_name || '-')}</b><div style="font-size:10px;color:var(--text-secondary)">${esc(getMachineAreaName(m))}</div></td>
       <td>${esc(mo.mold_code || mo.mold_name || '-')}</td>
       <td><strong>${esc(p.part_number || 'PT')}</strong><div style="font-size:10.5px;color:var(--text-secondary)">Entrega: ${esc(w.demand_date || '-')} ${w.folio_demanda ? '· ' + esc(w.folio_demanda) : ''}</div></td>
       <td class="num mono"><strong>${Number(w.qty).toLocaleString()}</strong> ${esc(ptUom)}</td>
       <td>${w.effective_setup_min > 0 ? `<span class="badge b-warn">${w.inBacklog ? 'Pendiente' : fmtDT(w.start_ms)} (${w.effective_setup_min}m)</span>` : '<span class="badge b-ok">0m</span>'}</td>
-      <td>${w.inBacklog ? '<span class="badge">Sin turno</span>' : `<span class="badge b-info">${fmtDT(w.setup_end_ms)} → ${fmtDT(w.end_ms)}</span><div style="font-size:10px;color:var(--text-secondary)">${w.prod_hrs} h</div>`}</td>
+      <td>${w.inBacklog ? '<span class="badge">Sin turno</span>' : `<span class="badge b-info">${fmtDT(w.setup_end_ms)} → ${fmtDT(w.end_ms)}</span><div style="font-size:10px;color:var(--text-secondary)">${esc(sh.nombre)} (${esc(sh.horario)}) · ${w.prod_hrs} h</div>`}</td>
       <td><span class="badge ${w.isSplit ? 'b-warn' : 'b-ok'}">Ola ${w.ola_num || 1}</span><div style="font-size:10px;color:var(--text-secondary)">${esc(w.pack_note || '')}</div></td>
       <td>${kitBadge} ${w.persisted ? `<a href="wms_operaciones.html?modo=SALIDA&wo=${encodeURIComponent(w.wo)}" style="font-size:10px;color:var(--border-focus);display:block;margin-top:3px">WMS Manual →</a>` : ''}</td>
       <td>${matStatusHtml}</td>
@@ -1884,16 +2359,26 @@ function imprimirHojasViajerasPdf(singleIdx) {
     doc.setFillColor(226, 232, 240);
     doc.rect(14, y, 188, 6, 'F');
     doc.text('Turno', 16, y + 4.3);
-    doc.text('Fecha', 42, y + 4.3);
-    doc.text('Piezas OK', 72, y + 4.3);
-    doc.text('Scrap', 102, y + 4.3);
-    doc.text('Folio / Lote / Carro', 128, y + 4.3);
+    doc.text('Fecha', 54, y + 4.3);
+    doc.text('Piezas OK', 80, y + 4.3);
+    doc.text('Scrap', 108, y + 4.3);
+    doc.text('Folio / Lote / Carro', 132, y + 4.3);
     doc.text('Firma Operador', 172, y + 4.3);
     y += 6;
     doc.setFont(undefined, 'normal');
-    ['T1 (06-14h)', 'T2 (14-22h)', 'T3 (22-06h)', 'T1 (Día +1)', 'T2 (Día +1)'].forEach(tLbl => {
+    const startRefMs = w.start_ms || baseDayMs;
+    const d1Shifts = getDayShifts(startRefMs).filter(s => s.active);
+    const d2Shifts = getDayShifts(startRefMs + 86400000).filter(s => s.active);
+    const pdfShiftRows = [
+      ...d1Shifts.map(s => `${s.nombre} (${s.startStr}-${s.endStr})`),
+      ...d2Shifts.map(s => `${s.nombre} (${s.startStr}-${s.endStr}) D+1`)
+    ];
+    if (!pdfShiftRows.length) {
+      getDayShifts(startRefMs).forEach(s => pdfShiftRows.push(`${s.nombre} (Extra / Fin Sem)`));
+    }
+    pdfShiftRows.slice(0, 5).forEach(tLbl => {
       doc.rect(14, y, 188, 9);
-      doc.text(tLbl, 16, y + 6);
+      doc.text(tLbl.slice(0, 28), 16, y + 6);
       y += 9;
     });
 
