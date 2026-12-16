@@ -515,9 +515,13 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
         <span style="font-size:11px;color:var(--text-secondary);">Montadores SMED:</span>
         <input type="number" id="cfgMaxSmedCrew" value="1" min="1" max="10" style="width:56px;padding:4px 7px;" onchange="onChangeSmedParams()" title="Máximo de cambios de molde simultáneos dentro del turno">
       </div>
-      <label style="display:inline-flex;align-items:center;gap:5px;margin:0;text-transform:none;font-size:11px;color:var(--text-primary);cursor:pointer;" title="Los cambios para arrancar a las 07:30 y 20:30 los realiza Mtto en tiempo extra previo">
-        <input type="checkbox" id="cfgPreShiftSmed" checked style="width:auto;" onchange="onChangeSmedParams()"> Arranques en T.Extra Mtto (07:30/20:30)
+      <label style="display:inline-flex;align-items:center;gap:5px;margin:0;text-transform:none;font-size:11px;color:var(--text-primary);cursor:pointer;" title="Los cambios para arrancar a las 07:30 y 20:30 se programan antes del inicio del turno">
+        <input type="checkbox" id="cfgPreShiftSmed" checked style="width:auto;" onchange="onChangeSmedParams()"> Montaje previo p/ arrancar 07:30 / 20:30
       </label>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <span style="font-size:11px;color:var(--text-secondary);">Cupo T.Extra (prensas/día):</span>
+        <input type="number" id="cfgMaxOtPresses" value="4" min="1" max="30" style="width:56px;padding:4px 7px;" onchange="onChangeSmedParams()" title="Límite referencial de prensas con tiempo extra por día">
+      </div>
       <button class="btn btn-sm btn-primary-act" onclick="generarPropuestaAutomatica()"><i class="fas fa-sync"></i> Recalcular</button>
     </div>
   </div>
@@ -633,6 +637,7 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
           <button type="button" class="g-pill" data-gf="SHORTAGE" onclick="setGanttFilter('SHORTAGE')">Corto Mat</button>
         </div>
         <div style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" id="btnTiempoExtraMgr" onclick="abrirModalTiempoExtra()" style="border-color:#a855f7;color:#d8b4fe;"><i class="fas fa-bolt"></i> Tiempo Extra <span id="otBtnCount">(0)</span></button>
           <button type="button" class="btn btn-sm" onclick="abrirModalPlanPdf()" style="border-color:var(--status-smed-border);color:var(--status-smed-text);"><i class="fas fa-file-pdf"></i> PDF Plan Diario</button>
           <button type="button" class="btn btn-sm" onclick="exportarPlanExcel()" style="border-color:var(--status-running-border);color:var(--status-running-text);"><i class="fas fa-file-excel"></i> Exportar Excel</button>
           <button type="button" class="btn btn-sm" onclick="imprimirTablaPlan()"><i class="fas fa-print"></i> Imprimir Tabla</button>
@@ -726,6 +731,19 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
       <option value="true">Fijar en esta fecha/hora y reprogramar cascada</option>
       <option value="false">Automático (siguiente hueco libre)</option>
     </select>
+    <div style="margin-top:10px;padding:10px;border:1px solid var(--border-card);border-radius:8px;background:var(--bg-canvas);">
+      <div id="eOtRecNotice" style="font-size:11.5px;margin-bottom:6px;"></div>
+      <div class="row-2" style="align-items:center;">
+        <label style="display:flex;align-items:center;gap:7px;margin:0;text-transform:none;font-size:12px;color:var(--text-primary);cursor:pointer;">
+          <input type="checkbox" id="eOtApproved" style="width:auto;"> Aprobar Tiempo Extra en esta orden
+        </label>
+        <div>
+          <label style="margin:0 0 3px;">Horas T.Extra</label>
+          <input type="number" id="eOtHrs" min="0.5" max="4" step="0.5" value="2">
+        </div>
+      </div>
+      <input type="text" id="eOtNote" placeholder="Motivo T.Extra (opcional: Urgencia cliente, Stock, Completar lote...)" style="margin-top:6px;">
+    </div>
     <div style="display:flex;gap:8px;justify-content:space-between;margin-top:16px;flex-wrap:wrap;">
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button class="btn btn-danger-act btn-sm" onclick="cancelarOrdenModal()"><i class="fas fa-ban"></i> Cancelar</button>
@@ -841,12 +859,73 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
   </div>
 </div>
 
+<!-- MODAL GESTION DE TIEMPO EXTRA (RECOMENDACIONES & APROBACION) -->
+<div class="modal" id="otModal" onclick="if(event.target===this)cerrarModalTiempoExtra()">
+  <div class="modal-card" style="max-width:780px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h3 style="margin:0;"><i class="fas fa-bolt" style="color:#d8b4fe"></i> Gestión de Tiempo Extra (Recomendaciones &amp; Aprobación)</h3>
+      <button class="btn btn-sm" onclick="cerrarModalTiempoExtra()"><i class="fas fa-times"></i></button>
+    </div>
+    <p style="font-size:11.5px;color:var(--text-secondary);margin:6px 0 10px;">El sistema recomienda tiempo extra únicamente cuando ayuda a completar lote o fecha de entrega, pero solo se aplica con autorización del planeador. También puedes asignarlo manualmente a cualquier prensa.</p>
+    <div id="otQuotaBanner" style="margin-bottom:12px;"></div>
+
+    <div style="margin-bottom:14px;">
+      <div style="font-size:11.5px;font-weight:800;text-transform:uppercase;color:var(--status-smed-text);margin-bottom:6px;"><i class="fas fa-lightbulb"></i> Recomendaciones del Sistema (Pendientes de Aprobación)</div>
+      <div id="otRecList"></div>
+    </div>
+
+    <div style="margin-bottom:14px;">
+      <div style="font-size:11.5px;font-weight:800;text-transform:uppercase;color:#d8b4fe;margin-bottom:6px;"><i class="fas fa-check-circle"></i> Prensas / Órdenes con Tiempo Extra Aprobado</div>
+      <div id="otApprovedList"></div>
+    </div>
+
+    <div style="padding:12px;border:1px solid var(--border-card);border-radius:8px;background:var(--bg-canvas);">
+      <div style="font-size:11.5px;font-weight:800;text-transform:uppercase;color:var(--border-focus);margin-bottom:8px;"><i class="fas fa-plus-circle"></i> Asignar Tiempo Extra Manualmente (aunque el sistema no lo proponga)</div>
+      <div style="display:grid;grid-template-columns:2fr 95px 1.5fr auto;gap:8px;align-items:end;">
+        <div>
+          <label style="margin:0 0 3px;">Prensa / Orden Programada</label>
+          <select id="otManualWoSel"></select>
+        </div>
+        <div>
+          <label style="margin:0 0 3px;">Horas</label>
+          <input type="number" id="otManualHrs" value="2" min="0.5" max="4" step="0.5">
+        </div>
+        <div>
+          <label style="margin:0 0 3px;">Motivo</label>
+          <input type="text" id="otManualNote" placeholder="Ej: Stock seguridad, Urgencia">
+        </div>
+        <button type="button" class="btn btn-primary-act btn-sm" onclick="agregarTiempoExtraManual()"><i class="fas fa-bolt"></i> Activar T.Extra Manual</button>
+      </div>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;margin-top:14px;">
+      <button class="btn btn-sm" onclick="cerrarModalTiempoExtra()">Cerrar</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const LS_APS_CACHE = 'kraem_aps_board_cache_v3';
 const LS_PRINTED_TRAVELERS = 'kraem_aps_printed_viajeras_v1';
 const LS_HIDE_BACKLOG = 'kraem_aps_hide_backlog';
 const LS_SMED_CREW = 'kraem_aps_smed_crew';
 const LS_PRESHIFT_SMED = 'kraem_aps_preshift_smed';
+const LS_OT_MAX_PRESSES = 'kraem_aps_ot_max_presses';
+const LS_OT_APPROVALS = 'kraem_aps_ot_approvals_v1';
+
+function getOtApprovalsMap() {
+  try { return JSON.parse(localStorage.getItem(LS_OT_APPROVALS) || '{}') || {}; } catch (_) { return {}; }
+}
+function saveOtApproval(woKey, dataOrNull) {
+  if (!woKey) return;
+  const map = getOtApprovalsMap();
+  if (dataOrNull === null) delete map[String(woKey)];
+  else map[String(woKey)] = dataOrNull;
+  try { localStorage.setItem(LS_OT_APPROVALS, JSON.stringify(map)); } catch (_) {}
+}
+function isPreShiftSmedMode(w) {
+  return w?.smed_mode === 'PRE_TURNO' || w?.smed_mode === 'TIEMPO_EXTRA';
+}
 
 let sgcDocRevs = {
   'KR-SYS-APS-0001': { rev: 'REV 01', estatus: 'VIGENTE', fecha: '2026-12-16' },
@@ -943,7 +1022,7 @@ function getAvailableCapHours(horizonDays) {
 }
 
 function getShiftDisplayForWo(w) {
-  const refMs = (w.smed_mode === 'TIEMPO_EXTRA' && w.setup_end_ms)
+  const refMs = (isPreShiftSmedMode(w) && w.setup_end_ms)
     ? w.setup_end_ms
     : (w.start_ms || w.min_start_ms || (baseDayMs + getDefaultDayStartHr(baseDayMs) * 3600000));
   const ds = getDayShifts(refMs);
@@ -1238,6 +1317,10 @@ async function init() {
   if (savedPre !== null && document.getElementById('cfgPreShiftSmed')) {
     document.getElementById('cfgPreShiftSmed').checked = savedPre !== '0';
   }
+  const savedOtMax = localStorage.getItem(LS_OT_MAX_PRESSES);
+  if (savedOtMax && document.getElementById('cfgMaxOtPresses')) {
+    document.getElementById('cfgMaxOtPresses').value = Math.max(1, Number(savedOtMax) || 4);
+  }
 
   populateFilterDropdowns();
   applyBacklogVisibility();
@@ -1247,6 +1330,7 @@ async function init() {
 function onChangeSmedParams() {
   const crewEl = document.getElementById('cfgMaxSmedCrew');
   const preEl = document.getElementById('cfgPreShiftSmed');
+  const otMaxEl = document.getElementById('cfgMaxOtPresses');
   if (crewEl) {
     const val = Math.max(1, Math.min(10, Number(crewEl.value || 1)));
     crewEl.value = val;
@@ -1254,6 +1338,11 @@ function onChangeSmedParams() {
   }
   if (preEl) {
     localStorage.setItem(LS_PRESHIFT_SMED, preEl.checked ? '1' : '0');
+  }
+  if (otMaxEl) {
+    const val = Math.max(1, Math.min(30, Number(otMaxEl.value || 4)));
+    otMaxEl.value = val;
+    localStorage.setItem(LS_OT_MAX_PRESSES, String(val));
   }
   reprogramarCascada();
 }
@@ -1533,11 +1622,30 @@ function findEarliestSmedSlot(desiredStartMs, durationMs, maxConcurrent, interva
   return t;
 }
 
+function evaluateOvertimeRecommendation(w) {
+  const refMs = Number(w.setup_end_ms || w.start_ms || 0);
+  const shiftWin = findShiftContaining(refMs);
+  const spillHrs = shiftWin ? Math.max(0, (Number(w.end_ms || 0) - shiftWin.endMs) / 3600000) : 0;
+  const dueRisk = Boolean(w.demand_date && Number(w.end_ms || 0) > (dayStartMs(w.demand_date) + 18.5 * 3600000));
+  const nextWin = shiftWin ? findNextShiftWithin(shiftWin.endMs + 60000, 4) : null;
+  const maxGap = nextWin ? Math.min(3, Math.max(1, (nextWin.startMs - shiftWin.endMs) / 3600000)) : 2;
+
+  if ((spillHrs > 0.25 && spillHrs <= 3.5) || dueRisk) {
+    const recHrs = Math.min(maxGap, Math.max(1, Math.ceil(Math.max(1, spillHrs) * 2) / 2));
+    const reason = dueRisk
+      ? `Riesgo entrega ${w.demand_date} (sugerido +${recHrs}h)`
+      : `Faltan ${spillHrs.toFixed(1)}h para completar lote en turno`;
+    return { recommended: true, recHrs, reason };
+  }
+  return { recommended: false, recHrs: 0, reason: '' };
+}
+
 function reprogramarCascada() {
   const defStartHr = getDefaultDayStartHr(baseDayMs);
   const maxConcurrentSmed = Math.max(1, Number(document.getElementById('cfgMaxSmedCrew')?.value || 1));
-  const preShiftOvertime = document.getElementById('cfgPreShiftSmed')?.checked !== false;
+  const preShiftSetupEnabled = document.getElementById('cfgPreShiftSmed')?.checked !== false;
   const midShiftSmedIntervals = [];
+  const otMap = getOtApprovalsMap();
 
   const machFreeAt = {};
   const lastMoldByMach = {};
@@ -1572,26 +1680,26 @@ function reprogramarCascada() {
 
       if (tMeta.effectiveSetupMin > 0) {
         const setupDurMs = tMeta.effectiveSetupMin * 60000;
-        if (preShiftOvertime && isNearShiftStart(candidateMs)) {
+        if (preShiftSetupEnabled && isNearShiftStart(candidateMs)) {
           const snapMs = getClosestShiftStartMs(candidateMs);
           setupEndMs = snapMs || candidateMs;
           startMs = setupEndMs - setupDurMs;
-          smedMode = 'TIEMPO_EXTRA';
+          smedMode = 'PRE_TURNO';
         } else {
           const origStart = candidateMs;
           let slotStart = w.pinned
             ? candidateMs
             : findEarliestSmedSlot(candidateMs, setupDurMs, maxConcurrentSmed, midShiftSmedIntervals);
 
-          if (!w.pinned && preShiftOvertime && !findShiftContaining(slotStart)) {
+          if (!w.pinned && preShiftSetupEnabled && !findShiftContaining(slotStart)) {
             const nxt = findNextShiftWithin(slotStart, 4);
             if (nxt) {
               setupEndMs = nxt.startMs;
               startMs = setupEndMs - setupDurMs;
-              smedMode = 'TIEMPO_EXTRA';
+              smedMode = 'PRE_TURNO';
             }
           }
-          if (smedMode !== 'TIEMPO_EXTRA') {
+          if (smedMode !== 'PRE_TURNO') {
             startMs = slotStart;
             setupEndMs = startMs + setupDurMs;
             smedMode = 'EN_TURNO';
@@ -1629,6 +1737,19 @@ function reprogramarCascada() {
       w.date = localDateIso(w.start_ms);
     }
 
+    const otKey = String(w.wo || w.uid);
+    const savedOt = otMap[otKey] || null;
+    w.ot_approved = Boolean(savedOt?.approved);
+    w.ot_hrs = savedOt?.approved ? Number(savedOt.hrs || 2) : 0;
+    w.ot_origin = savedOt?.origin || (w.ot_approved ? 'MANUAL' : '');
+    w.ot_note = savedOt?.note || '';
+    w.ot_dismissed = Boolean(savedOt?.dismissed);
+
+    const otRec = evaluateOvertimeRecommendation(w);
+    w.ot_recommended = otRec.recommended;
+    w.ot_rec_hrs = otRec.recHrs;
+    w.ot_rec_reason = otRec.reason;
+
     w.shortage = evaluateMaterialShortage(w, runningMatStock);
     if (w.shortage.isShortage) w.suggested_date = todayStr(w.shortage.maxLeadTime);
   });
@@ -1639,6 +1760,11 @@ function reprogramarCascada() {
     w.smed_mode = 'NINGUNO';
     w.smed_wait_min = 0;
     w.smed_staggered = false;
+    w.ot_recommended = false;
+    w.ot_rec_hrs = 0;
+    w.ot_rec_reason = '';
+    w.ot_approved = false;
+    w.ot_hrs = 0;
     w.prod_hrs = Number(tMeta.prodHrs.toFixed(2));
     w.total_hrs = Number(tMeta.totalHrs.toFixed(2));
     w.shortage = evaluateMaterialShortage(w, runningMatStock);
@@ -1944,11 +2070,11 @@ function renderKpisAndFooter() {
   document.getElementById('kWos').textContent = sched.length;
   document.getElementById('kWosSub').textContent = `${runningCnt} en Curso · ${Math.max(0, sched.length - runningCnt)} Programadas`;
   document.getElementById('kSmed').textContent = smedList.length;
-  const preShiftCnt = smedList.filter(w => w.smed_mode === 'TIEMPO_EXTRA').length;
+  const preShiftCnt = smedList.filter(w => isPreShiftSmedMode(w)).length;
   const inShiftCnt = smedList.filter(w => w.smed_mode === 'EN_TURNO').length;
   const stagCnt = smedList.filter(w => w.smed_staggered).length;
   document.getElementById('kSmedSub').textContent = smedList.length
-    ? `${inShiftCnt} en Turno · ${preShiftCnt} T.Extra${stagCnt ? ` · ${stagCnt} escalonados` : ' · Sin empalmes'} (Prom ${avgSmed}m)`
+    ? `${inShiftCnt} en Turno · ${preShiftCnt} Arranque${stagCnt ? ` · ${stagCnt} escalonados` : ' · Sin empalmes'} (Prom ${avgSmed}m)`
     : 'Sin cambios SMED';
   document.getElementById('kBacklog').textContent = back.length;
   document.getElementById('kBacklogSub').textContent = `${back.length} Pendientes · ${backShort} Corto Mat`;
@@ -1961,6 +2087,7 @@ function renderKpisAndFooter() {
   document.getElementById('kSplit').textContent = sched.filter(w => w.isSplit).length;
   document.getElementById('kShortage').textContent = shortCount;
 
+  updateOtButtonBadge();
   renderShiftBalance(sched);
 }
 
@@ -2100,22 +2227,27 @@ function renderGantt() {
       else if (w.effective_setup_min > 0 && w.setup_status === 'PENDIENTE') pillHtml = '<span class="st-chip smed">SMED / Kitting</span>';
       else pillHtml = '<span class="st-chip ok">Material OK</span>';
 
-      const isPreSmed = w.smed_mode === 'TIEMPO_EXTRA';
+      const isPreSmed = isPreShiftSmedMode(w);
       const smedTitleTip = smedRatio > 0
         ? (isPreSmed
-          ? ` · SMED T.Extra (Arr ${fmtTimeHHMM(w.setup_end_ms)})`
+          ? ` · Cambio molde ${fmtTimeHHMM(w.start_ms)}-${fmtTimeHHMM(w.setup_end_ms)} (Arr ${fmtTimeHHMM(w.setup_end_ms)})`
           : ` · SMED ${fmtTimeHHMM(w.start_ms)}-${fmtTimeHHMM(w.setup_end_ms)}${w.smed_staggered ? ' [Escalonado +' + w.smed_wait_min + 'm]' : ''}`)
         : '';
       const smedBarHtml = smedRatio > 0
-        ? `<div class="bar-smed" style="width:${Math.max(15, Math.min(26, smedRatio)).toFixed(0)}%${isPreSmed ? ';background:rgba(56,189,248,0.18);color:#38bdf8;border-right-color:rgba(56,189,248,0.35)' : ''}"><span>${isPreSmed ? 'T.EXT' : 'SMED'}</span><span>${w.effective_setup_min}m</span></div>`
+        ? `<div class="bar-smed" style="width:${Math.max(15, Math.min(26, smedRatio)).toFixed(0)}%${isPreSmed ? ';background:rgba(56,189,248,0.18);color:#38bdf8;border-right-color:rgba(56,189,248,0.35)' : ''}"><span>${isPreSmed ? 'CAMBIO' : 'SMED'}</span><span>${w.effective_setup_min}m</span></div>`
         : '';
+      const otChipHtml = w.ot_approved
+        ? `<span class="st-chip" style="background:rgba(168,85,247,0.22);color:#e9d5ff;border:1px solid rgba(168,85,247,0.5);">⚡ T.EXT +${w.ot_hrs}h</span>`
+        : (w.ot_recommended && !w.ot_dismissed
+          ? `<span class="st-chip" style="background:rgba(245,158,11,0.18);color:#fde68a;border:1px dashed rgba(245,158,11,0.55);">💡 Rec. T.E +${w.ot_rec_hrs}h</span>`
+          : '');
 
-      return `<div class="gantt-bar ${barCls}" draggable="true" ondragstart="onDragStartWo(event, '${esc(w.uid)}')" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%" onclick="abrirModal(${idx})" title="${esc(w.wo)} · ${esc(p.part_number || '')} · ${esc(shInfo.nombre)} (${shInfo.horario})${esc(smedTitleTip)} · ${fmtDT(w.start_ms)} → ${fmtDT(w.end_ms)}">
+      return `<div class="gantt-bar ${barCls}" draggable="true" ondragstart="onDragStartWo(event, '${esc(w.uid)}')" style="left:${leftPct.toFixed(2)}%;width:${widthPct.toFixed(2)}%" onclick="abrirModal(${idx})" title="${esc(w.wo)} · ${esc(p.part_number || '')} · ${esc(shInfo.nombre)} (${shInfo.horario})${esc(smedTitleTip)}${w.ot_approved ? ' · T.Extra +' + w.ot_hrs + 'h' : ''} · ${fmtDT(w.start_ms)} → ${fmtDT(w.end_ms)}">
         ${smedBarHtml}
         <div class="bar-prod ${prodCls}">
           <div class="bar-top">
             <span class="bar-wo mono">${esc(w.wo)}</span>
-            ${pillHtml}
+            <span style="display:inline-flex;gap:3px;align-items:center;flex-wrap:wrap;">${pillHtml}${otChipHtml}</span>
           </div>
           <div class="bar-pn">${esc(p.part_number || 'PT')} · ${Number(w.qty).toLocaleString()} ${esc(ptUom)}</div>
           <div class="bar-bottom">
@@ -2208,8 +2340,8 @@ function renderPrintableTable() {
       <td>${esc(mo.mold_code || '-')}</td>
       <td><strong>${esc(p.part_number || 'PT')}</strong><div style="font-size:10px;color:var(--text-secondary)">${esc(String(p.part_name || '').slice(0, 28))}</div></td>
       <td class="num mono"><strong>${Number(w.qty).toLocaleString()}</strong> ${esc(ptUom)}</td>
-      <td><b>${esc(sh.nombre)}</b><div class="mono" style="font-size:10px;color:var(--text-secondary)">${esc(sh.horario)}</div></td>
-      <td class="mono">${w.effective_setup_min > 0 ? (w.smed_mode === 'TIEMPO_EXTRA' ? `${w.effective_setup_min}m <div style="font-size:9.5px;color:var(--border-focus)">T.Extra (Arr ${fmtTimeHHMM(w.setup_end_ms)})</div>` : `${w.effective_setup_min}m <div style="font-size:9.5px;color:var(--status-smed-text)">${fmtTimeHHMM(w.start_ms)}-${fmtTimeHHMM(w.setup_end_ms)}${w.smed_staggered ? ' · Esc' : ''}</div>`) : '0m'}</td>
+      <td><b>${esc(sh.nombre)}</b><div class="mono" style="font-size:10px;color:var(--text-secondary)">${esc(sh.horario)}</div>${w.ot_approved ? `<span class="badge" style="margin-top:3px;background:rgba(168,85,247,0.18);color:#c084fc;border-color:#a855f7;">⚡ T.Extra +${w.ot_hrs}h</span>` : (w.ot_recommended && !w.ot_dismissed ? `<div style="font-size:9.5px;color:var(--status-smed-text);margin-top:2px;">Rec. T.E +${w.ot_rec_hrs}h</div>` : '')}</td>
+      <td class="mono">${w.effective_setup_min > 0 ? (isPreShiftSmedMode(w) ? `${w.effective_setup_min}m <div style="font-size:9.5px;color:var(--border-focus)">Cambio ${fmtTimeHHMM(w.start_ms)}-${fmtTimeHHMM(w.setup_end_ms)} (Arr ${fmtTimeHHMM(w.setup_end_ms)})</div>` : `${w.effective_setup_min}m <div style="font-size:9.5px;color:var(--status-smed-text)">${fmtTimeHHMM(w.start_ms)}-${fmtTimeHHMM(w.setup_end_ms)}${w.smed_staggered ? ' · Esc' : ''}</div>`) : '0m'}</td>
       <td class="mono">${fmtDT(w.setup_end_ms)} → ${fmtDT(w.end_ms)} (${w.prod_hrs}h)</td>
       <td><span class="badge ${kitStatus === 'SURTIDO' ? 'b-ok' : 'b-warn'}">${esc(kitStatus)}</span></td>
       <td>${shortInfo.isShortage ? `<span class="badge b-bad">CORTO: ${esc(shortInfo.summary)}</span>` : '<span class="badge b-ok">OK</span>'}</td>
@@ -2366,6 +2498,15 @@ function abrirModal(idx) {
   const dt = new Date(startRef);
   document.getElementById('eHour').value = (dt.getHours() + dt.getMinutes() / 60).toFixed(1);
   document.getElementById('ePinned').value = w.pinned ? 'true' : 'false';
+  const recBox = document.getElementById('eOtRecNotice');
+  if (recBox) {
+    recBox.innerHTML = w.ot_recommended
+      ? `<div style="padding:6px 8px;border-radius:6px;background:var(--status-smed-bg);color:var(--status-smed-text);"><strong>💡 Recomendación APS:</strong> ${esc(w.ot_rec_reason)}</div>`
+      : `<div style="color:var(--text-secondary);">Sin recomendación automática de Tiempo Extra (puedes activarlo manualmente abajo si lo requieres).</div>`;
+  }
+  if (document.getElementById('eOtApproved')) document.getElementById('eOtApproved').checked = Boolean(w.ot_approved);
+  if (document.getElementById('eOtHrs')) document.getElementById('eOtHrs').value = w.ot_approved ? Number(w.ot_hrs || 2) : (w.ot_rec_hrs || 2);
+  if (document.getElementById('eOtNote')) document.getElementById('eOtNote').value = w.ot_note || '';
   document.getElementById('editModal').style.display = 'flex';
 }
 
@@ -2379,8 +2520,151 @@ function guardarAjusteModal() {
   const hr = Number(document.getElementById('eHour').value || 6);
   w.min_start_ms = dayStartMs(document.getElementById('eDate').value) + hr * 3600000;
   w.pinned = document.getElementById('ePinned').value === 'true';
+
+  const otKey = String(w.wo || w.uid);
+  const otApproved = Boolean(document.getElementById('eOtApproved')?.checked);
+  if (otApproved) {
+    const hrs = Math.max(0.5, Math.min(4, Number(document.getElementById('eOtHrs')?.value || 2)));
+    const note = String(document.getElementById('eOtNote')?.value || '').trim();
+    saveOtApproval(otKey, {
+      approved: true,
+      hrs,
+      origin: w.ot_recommended ? 'RECOMENDADO' : 'MANUAL',
+      note,
+      dismissed: false
+    });
+  } else {
+    saveOtApproval(otKey, null);
+  }
+
   cerrarModal();
   reprogramarCascada();
+}
+
+function updateOtButtonBadge() {
+  const span = document.getElementById('otBtnCount');
+  if (!span) return;
+  const sched = wos.filter(w => !w.inBacklog);
+  const appr = sched.filter(w => w.ot_approved).length;
+  const recs = sched.filter(w => w.ot_recommended && !w.ot_approved && !w.ot_dismissed).length;
+  span.textContent = recs > 0 ? `(${appr} aprob · ${recs} rec)` : `(${appr})`;
+}
+
+function abrirModalTiempoExtra() {
+  renderModalTiempoExtra();
+  document.getElementById('otModal').style.display = 'flex';
+}
+
+function cerrarModalTiempoExtra() {
+  document.getElementById('otModal').style.display = 'none';
+}
+
+function renderModalTiempoExtra() {
+  const maxPresses = Math.max(1, Number(document.getElementById('cfgMaxOtPresses')?.value || 4));
+  const sched = wos.filter(w => !w.inBacklog);
+  const recWos = sched.filter(w => w.ot_recommended && !w.ot_approved && !w.ot_dismissed);
+  const approvedWos = sched.filter(w => w.ot_approved);
+  const approvedMachCnt = new Set(approvedWos.map(w => String(w.machine_id))).size;
+  const overQuota = approvedMachCnt > maxPresses;
+
+  const qBanner = document.getElementById('otQuotaBanner');
+  if (qBanner) {
+    qBanner.innerHTML = `<div style="padding:8px 10px;border-radius:8px;border:1px solid ${overQuota ? 'var(--status-smed-border)' : 'rgba(168,85,247,0.45)'};background:${overQuota ? 'var(--status-smed-bg)' : 'rgba(168,85,247,0.12)'};color:${overQuota ? 'var(--status-smed-text)' : '#e9d5ff'};font-size:12px;">
+      <strong>Cupo de Tiempo Extra en Planta:</strong> ${approvedMachCnt} / ${maxPresses} prensas aprobadas hoy (${approvedWos.length} orden/es).
+      ${overQuota ? ' · <strong>Atención:</strong> supera el cupo diario configurado.' : ''}
+    </div>`;
+  }
+
+  const recEl = document.getElementById('otRecList');
+  if (recEl) {
+    recEl.innerHTML = recWos.length ? recWos.map(w => {
+      const idx = wos.indexOf(w);
+      const m = machines.find(x => sameId(x.id, w.machine_id)) || {};
+      const p = allParts.find(x => Number(x.id) === Number(w.part_id)) || {};
+      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--border-card);border-radius:8px;background:var(--bg-surface-elevated);margin-bottom:6px;font-size:12px;">
+        <div>
+          <strong>${esc(m.machine_code || m.machine_name || 'Prensa')}</strong> <span style="color:var(--text-secondary);">(${esc(getMachineAreaName(m))})</span> · <span class="mono"><b>${esc(w.wo)}</b></span> (${esc(p.part_number || '')})
+          <div style="font-size:11px;color:var(--status-smed-text);margin-top:2px;">💡 ${esc(w.ot_rec_reason)}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <input type="number" id="otRecHrs_${idx}" value="${w.ot_rec_hrs || 2}" min="0.5" max="4" step="0.5" style="width:62px;padding:4px 6px;">
+          <span style="font-size:11px;color:var(--text-secondary);">h</span>
+          <button type="button" class="btn btn-pub btn-sm" onclick="aprobarTiempoExtraWo(${idx}, Number(document.getElementById('otRecHrs_${idx}').value || ${w.ot_rec_hrs || 2}), 'RECOMENDADO', '')"><i class="fas fa-check"></i> Aprobar</button>
+          <button type="button" class="btn btn-sm" onclick="descartarRecomendacionOt(${idx})" title="Ocultar recomendación"><i class="fas fa-times"></i> Descartar</button>
+        </div>
+      </div>`;
+    }).join('') : '<div style="padding:10px;border:1px dashed var(--border-card);border-radius:8px;font-size:11.5px;color:var(--text-muted);">No hay recomendaciones pendientes de Tiempo Extra.</div>';
+  }
+
+  const appEl = document.getElementById('otApprovedList');
+  if (appEl) {
+    appEl.innerHTML = approvedWos.length ? approvedWos.map(w => {
+      const idx = wos.indexOf(w);
+      const m = machines.find(x => sameId(x.id, w.machine_id)) || {};
+      const p = allParts.find(x => Number(x.id) === Number(w.part_id)) || {};
+      const isMan = w.ot_origin === 'MANUAL';
+      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid rgba(168,85,247,0.45);border-radius:8px;background:rgba(168,85,247,0.08);margin-bottom:6px;font-size:12px;">
+        <div>
+          <strong>${esc(m.machine_code || m.machine_name || 'Prensa')}</strong> · <span class="mono"><b>${esc(w.wo)}</b></span> (${esc(p.part_number || '')})
+          <span class="badge" style="margin-left:6px;background:${isMan ? 'var(--status-planned-bg)' : 'var(--status-running-bg)'};color:${isMan ? 'var(--status-planned-text)' : 'var(--status-running-text)'};">${isMan ? 'Manual' : 'Aprobado de Rec.'}</span>
+          <span class="badge" style="margin-left:4px;background:rgba(168,85,247,0.22);color:#e9d5ff;border-color:#a855f7;">⚡ +${w.ot_hrs}h</span>
+          ${w.ot_note ? `<div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">Motivo: ${esc(w.ot_note)}</div>` : ''}
+        </div>
+        <button type="button" class="btn btn-danger-act btn-sm" onclick="quitarTiempoExtraWo(${idx})"><i class="fas fa-trash"></i> Quitar</button>
+      </div>`;
+    }).join('') : '<div style="padding:10px;border:1px dashed var(--border-card);border-radius:8px;font-size:11.5px;color:var(--text-muted);">Ninguna prensa tiene Tiempo Extra aprobado todavía.</div>';
+  }
+
+  const sel = document.getElementById('otManualWoSel');
+  if (sel) {
+    const avail = sched.filter(w => !w.ot_approved);
+    sel.innerHTML = avail.length ? avail.map(w => {
+      const idx = wos.indexOf(w);
+      const m = machines.find(x => sameId(x.id, w.machine_id)) || {};
+      const p = allParts.find(x => Number(x.id) === Number(w.part_id)) || {};
+      return `<option value="${idx}">${esc(m.machine_code || m.machine_name || 'Prensa')} · ${esc(w.wo)} · ${esc(p.part_number || '')}</option>`;
+    }).join('') : '<option value="">Todas las órdenes programadas ya tienen T.Extra</option>';
+  }
+}
+
+function aprobarTiempoExtraWo(idx, hrs, origin, note) {
+  const w = wos[idx];
+  if (!w) return;
+  saveOtApproval(String(w.wo || w.uid), {
+    approved: true,
+    hrs: Math.max(0.5, Math.min(4, Number(hrs || 2))),
+    origin: origin || 'MANUAL',
+    note: String(note || '').trim(),
+    dismissed: false
+  });
+  reprogramarCascada();
+  renderModalTiempoExtra();
+}
+
+function descartarRecomendacionOt(idx) {
+  const w = wos[idx];
+  if (!w) return;
+  saveOtApproval(String(w.wo || w.uid), { approved: false, hrs: 0, origin: '', note: '', dismissed: true });
+  reprogramarCascada();
+  renderModalTiempoExtra();
+}
+
+function quitarTiempoExtraWo(idx) {
+  const w = wos[idx];
+  if (!w) return;
+  saveOtApproval(String(w.wo || w.uid), null);
+  reprogramarCascada();
+  renderModalTiempoExtra();
+}
+
+function agregarTiempoExtraManual() {
+  const sel = document.getElementById('otManualWoSel');
+  const idx = Number(sel?.value ?? -1);
+  if (!wos[idx] || sel?.value === '') return alert('Selecciona una prensa / orden programada.');
+  const hrs = Math.max(0.5, Math.min(4, Number(document.getElementById('otManualHrs')?.value || 2)));
+  const note = String(document.getElementById('otManualNote')?.value || '').trim();
+  aprobarTiempoExtraWo(idx, hrs, 'MANUAL', note);
+  if (document.getElementById('otManualNote')) document.getElementById('otManualNote').value = '';
 }
 
 function enviarModalABacklog() {
@@ -2774,12 +3058,16 @@ function calcShiftWoProduction(w, mach, sched) {
   const setupEndMs = Number(w.setup_end_ms || w.start_ms || 0);
   const prodEndMs = Number(w.end_ms || 0);
   const smedMin = Math.round(Number(w.effective_setup_min || 0));
-  const isPreShiftSmed = smedMin > 0 && w.smed_mode === 'TIEMPO_EXTRA' && Math.abs(setupEndMs - sched.startMs) <= 15 * 60000;
+  const isPreShiftSmed = smedMin > 0 && isPreShiftSmedMode(w) && Math.abs(setupEndMs - sched.startMs) <= 15 * 60000;
   const hasMidShiftSmed = smedMin > 0 && !isPreShiftSmed && setupEndMs > sched.startMs && setupStartMs < sched.endMs;
   const hasSmedInShift = hasMidShiftSmed;
 
+  const otApproved = Boolean(w.ot_approved && Number(w.ot_hrs || 0) > 0);
+  const otHrs = otApproved ? Number(w.ot_hrs) : 0;
+  const effShiftEndMs = sched.endMs + otHrs * 3600000;
+
   const prodWinStart = Math.max(setupEndMs, sched.startMs);
-  const prodWinEnd = Math.min(prodEndMs, sched.endMs);
+  const prodWinEnd = Math.min(prodEndMs, effShiftEndMs);
   const runHrsInShift = Math.max(0, (prodWinEnd - prodWinStart) / 3600000);
   const priorProdHrs = Math.max(0, (Math.min(prodEndMs, sched.startMs) - setupEndMs) / 3600000);
 
@@ -2798,6 +3086,9 @@ function calcShiftWoProduction(w, mach, sched) {
     hasSmedInShift,
     isPreShiftSmed,
     hasMidShiftSmed,
+    otApproved,
+    otHrs,
+    otWindowStr: otApproved ? `${fmtTimeHHMM(sched.endMs)}-${fmtTimeHHMM(effShiftEndMs)}` : '',
     smedStaggered: Boolean(w.smed_staggered),
     smedWaitMin: Number(w.smed_wait_min || 0),
     smedMin,
@@ -3024,16 +3315,16 @@ function renderPlanShiftPages(doc, isFirstDocPage, dateMs, shiftObj, targetMachi
 
       // Compute WO slots per machine in this block
       const blockGridData = blockMachs.map(m => {
-        const rows = Array.from({ length: 6 }, () => ({ left: [], right: [], boldRight: false, boldLeft: false, isSmed: false, isPreShift: false }));
+        const rows = Array.from({ length: 6 }, () => ({ left: [], right: [], boldRight: false, boldLeft: false, isSmed: false, isPreShift: false, isOt: false }));
         if (!m) return rows;
         const mWos = wos
-          .filter(w => !w.inBacklog && sameId(w.machine_id, m.id) && w.end_ms > sched.startMs && (w.smed_mode === 'TIEMPO_EXTRA' ? w.setup_end_ms < sched.endMs : w.start_ms < sched.endMs))
+          .filter(w => !w.inBacklog && sameId(w.machine_id, m.id) && w.end_ms > sched.startMs && (isPreShiftSmedMode(w) ? w.setup_end_ms < sched.endMs : w.start_ms < sched.endMs))
           .sort((a, b) => a.start_ms - b.start_ms);
 
         const occupiedStart = new Set();
         const placements = [];
         mWos.forEach(w => {
-          const refStartMs = (w.smed_mode === 'TIEMPO_EXTRA' && w.setup_end_ms) ? w.setup_end_ms : w.start_ms;
+          const refStartMs = (isPreShiftSmedMode(w) && w.setup_end_ms) ? w.setup_end_ms : w.start_ms;
           let rIdx = 0;
           if (refStartMs > sched.startMs) {
             for (let i = 0; i < sched.slots.length; i++) {
@@ -3062,62 +3353,71 @@ function renderPlanShiftPages(doc, isFirstDocPage, dateMs, shiftObj, targetMachi
             ? [`${prodInfo.shotsInShift} TIRO`, `${prodInfo.pcsInShift} pza`]
             : ['SOLO SMED'];
 
+          let rowsUsed = 1;
           if (prodInfo.isPreShiftSmed) {
             rows[rIdx] = {
               isPreShift: true,
               isSmed: false,
+              isOt: false,
               boldLeft: true,
               boldRight: true,
-              left: [proj || 'ARR', 'T.EXT'],
-              right: [partName, `T.EXT ${prodInfo.smedStartStr}-${prodInfo.smedEndStr} ARR ${prodInfo.smedEndStr}`]
+              left: [proj || 'ARR', 'CAMBIO'],
+              right: [partName, `CAMBIO ${prodInfo.smedStartStr}-${prodInfo.smedEndStr} ARR ${prodInfo.smedEndStr}`]
             };
             if (availRows >= 2) {
-              rows[rIdx + 1] = { left: shotsLeft, right: [resinTxt, pnTxt].filter(Boolean), boldRight: false, boldLeft: false, isSmed: false, isPreShift: false };
+              rows[rIdx + 1] = { left: shotsLeft, right: [resinTxt, pnTxt].filter(Boolean), boldRight: false, boldLeft: false, isSmed: false, isPreShift: false, isOt: false };
+              rowsUsed = 2;
             }
           } else if (prodInfo.hasMidShiftSmed && availRows >= 3) {
             rows[rIdx] = {
               isSmed: true,
               isPreShift: false,
+              isOt: false,
               boldLeft: true,
               boldRight: true,
               left: ['SMED', `${prodInfo.smedMin}m`],
               right: [`CAMBIO ${prodInfo.smedStartStr}-${prodInfo.smedEndStr}`, `ARRANQUE: ${prodInfo.smedEndStr}`]
             };
-            rows[rIdx + 1] = { left: [proj].filter(Boolean), right: [partName], boldRight: true, boldLeft: false, isSmed: false, isPreShift: false };
-            rows[rIdx + 2] = { left: shotsLeft, right: [resinTxt, pnTxt].filter(Boolean), boldRight: false, boldLeft: false, isSmed: false, isPreShift: false };
+            rows[rIdx + 1] = { left: [proj].filter(Boolean), right: [partName], boldRight: true, boldLeft: false, isSmed: false, isPreShift: false, isOt: false };
+            rows[rIdx + 2] = { left: shotsLeft, right: [resinTxt, pnTxt].filter(Boolean), boldRight: false, boldLeft: false, isSmed: false, isPreShift: false, isOt: false };
+            rowsUsed = 3;
           } else if (prodInfo.hasMidShiftSmed && availRows === 2) {
             if (prodInfo.shotsInShift === 0) {
               rows[rIdx] = {
                 isSmed: true,
                 isPreShift: false,
+                isOt: false,
                 boldLeft: true,
                 boldRight: true,
                 left: ['SMED', `${prodInfo.smedMin}m`],
                 right: [`CAMBIO ${prodInfo.smedStartStr}-${prodInfo.smedEndStr}`, `ARRANQUE: ${prodInfo.smedEndStr}`]
               };
-              rows[rIdx + 1] = { left: [proj].filter(Boolean), right: [partName, pnTxt].filter(Boolean), boldRight: true, boldLeft: false, isSmed: false, isPreShift: false };
+              rows[rIdx + 1] = { left: [proj].filter(Boolean), right: [partName, pnTxt].filter(Boolean), boldRight: true, boldLeft: false, isSmed: false, isPreShift: false, isOt: false };
             } else {
               rows[rIdx] = {
                 isSmed: true,
                 isPreShift: false,
+                isOt: false,
                 boldLeft: true,
                 boldRight: true,
                 left: [proj || 'SMED', `SMED ${prodInfo.smedMin}m`],
                 right: [partName, `SMED ${prodInfo.smedStartStr}-${prodInfo.smedEndStr} ARR ${prodInfo.smedEndStr}`]
               };
-              rows[rIdx + 1] = { left: shotsLeft, right: [resinTxt, pnTxt].filter(Boolean), boldRight: false, boldLeft: false, isSmed: false, isPreShift: false };
+              rows[rIdx + 1] = { left: shotsLeft, right: [resinTxt, pnTxt].filter(Boolean), boldRight: false, boldLeft: false, isSmed: false, isPreShift: false, isOt: false };
             }
+            rowsUsed = 2;
           } else if (prodInfo.hasMidShiftSmed && availRows === 1) {
             rows[rIdx] = {
               isSmed: true,
               isPreShift: false,
+              isOt: false,
               boldLeft: true,
               boldRight: true,
               left: ['SMED', `${prodInfo.smedMin}m`],
               right: [partName, `${prodInfo.smedStartStr}-${prodInfo.smedEndStr} ARR ${prodInfo.smedEndStr}`]
             };
           } else {
-            rows[rIdx] = { left: [proj].filter(Boolean), right: [partName], boldRight: true, boldLeft: false, isSmed: false, isPreShift: false };
+            rows[rIdx] = { left: [proj].filter(Boolean), right: [partName], boldRight: true, boldLeft: false, isSmed: false, isPreShift: false, isOt: false };
             if (availRows >= 2) {
               rows[rIdx + 1] = {
                 left: prodInfo.shotsInShift > 0 ? [`${prodInfo.shotsInShift} TIRO`, `${prodInfo.pcsInShift} pza`] : ['EN CURSO'],
@@ -3125,8 +3425,30 @@ function renderPlanShiftPages(doc, isFirstDocPage, dateMs, shiftObj, targetMachi
                 boldRight: false,
                 boldLeft: false,
                 isSmed: false,
-                isPreShift: false
+                isPreShift: false,
+                isOt: false
               };
+              rowsUsed = 2;
+            }
+          }
+
+          if (prodInfo.otApproved) {
+            const otRowIdx = rIdx + rowsUsed;
+            if (otRowIdx < nextLimit && otRowIdx <= 5) {
+              rows[otRowIdx] = {
+                isSmed: false,
+                isPreShift: false,
+                isOt: true,
+                boldLeft: true,
+                boldRight: true,
+                left: ['T.EXTRA', `+${prodInfo.otHrs}h`],
+                right: ['TIEMPO EXTRA APROBADO', prodInfo.otWindowStr]
+              };
+            } else {
+              const lastIdx = rIdx + rowsUsed - 1;
+              if (rows[lastIdx]) {
+                rows[lastIdx].right.push(`T.EXTRA +${prodInfo.otHrs}h (${prodInfo.otWindowStr})`);
+              }
             }
           }
         });
@@ -3157,7 +3479,10 @@ function renderPlanShiftPages(doc, isFirstDocPage, dateMs, shiftObj, targetMachi
             doc.setFillColor(254, 243, 199);
             doc.rect(cx, ry, machW, rowH, 'F');
           } else if (cell.isPreShift) {
-            doc.setFillColor(224, 242, 254);
+            doc.setFillColor(226, 232, 240);
+            doc.rect(cx, ry, machW, rowH, 'F');
+          } else if (cell.isOt) {
+            doc.setFillColor(237, 233, 254);
             doc.rect(cx, ry, machW, rowH, 'F');
           }
           doc.setDrawColor(100, 116, 139);
