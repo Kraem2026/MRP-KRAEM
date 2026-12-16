@@ -805,7 +805,7 @@ input:focus, select:focus { outline: none; border-color: var(--border-focus); }
       <h3 style="margin:0;"><i class="fas fa-file-pdf" style="color:var(--status-smed-text)"></i> PDF Plan de Producción Diario (Formato Planta)</h3>
       <button class="btn btn-sm" onclick="cerrarModalPlanPdf()"><i class="fas fa-times"></i></button>
     </div>
-    <p style="font-size:11.5px;color:var(--text-secondary);margin:6px 0 10px;">Genera el formato clásico de piso con bloques de 5 prensas por fila, horarios reales de <code>rh_turnos</code> para Turno 1 (<code>DIA</code>) y Turno 2 (<code>NOCHE</code>) y pie de página 5'S Actividad.</p>
+    <p style="font-size:11.5px;color:var(--text-secondary);margin:6px 0 10px;">Genera el formato clásico de piso (5 prensas por bloque) con horarios reales de <code>rh_turnos</code> (<code>DIA</code> / <code>NOCHE</code>), ventana SMED (cambio de molde y hora de arranque), tiros inteligentes calculados por ciclo/turno y pie 5'S (Seleccionar, Organizar, Limpiar, Estandarizar, Seguimiento).</p>
     <div class="row-2">
       <div>
         <label>Fecha del Plan *</label>
@@ -2545,6 +2545,52 @@ function getWoResinForPlan(w, p) {
   return pdfSafeText(mpChild ? (mpChild.part_name || mpChild.part_number || '') : '');
 }
 
+function fmtTimeHHMM(ms) {
+  const d = new Date(Number(ms || 0));
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function calcShiftWoProduction(w, mach, sched) {
+  const cyc = Math.max(1, Number(w?.cyc || 30));
+  const cav = Math.max(1, Number(w?.cav || 1));
+  const defOee = window.KraemSettings ? Number(KraemSettings.get('planeacion', 'aps_oee_default_pct', 85)) : 85;
+  const oee = Math.max(10, Number(mach?.oee_target_pct || defOee)) / 100;
+  const shotsPerHr = (3600 / cyc) * oee;
+
+  const setupStartMs = Number(w.start_ms || 0);
+  const setupEndMs = Number(w.setup_end_ms || w.start_ms || 0);
+  const prodEndMs = Number(w.end_ms || 0);
+  const smedMin = Math.round(Number(w.effective_setup_min || 0));
+  const hasSmedInShift = smedMin > 0 && setupEndMs > sched.startMs && setupStartMs < sched.endMs;
+
+  const prodWinStart = Math.max(setupEndMs, sched.startMs);
+  const prodWinEnd = Math.min(prodEndMs, sched.endMs);
+  const runHrsInShift = Math.max(0, (prodWinEnd - prodWinStart) / 3600000);
+  const priorProdHrs = Math.max(0, (Math.min(prodEndMs, sched.startMs) - setupEndMs) / 3600000);
+
+  const totalWoShots = Math.ceil(Number(w.qty || 0) / cav);
+  const priorShots = Math.floor(priorProdHrs * shotsPerHr);
+  const remainingShots = Math.max(0, totalWoShots - priorShots);
+  const capShotsInShift = Math.floor(runHrsInShift * shotsPerHr);
+  const shotsInShift = runHrsInShift > 0
+    ? Math.min(remainingShots, Math.max(remainingShots > 0 ? 1 : 0, capShotsInShift))
+    : 0;
+
+  const remainingPcs = Math.max(0, Number(w.qty || 0) - priorShots * cav);
+  const pcsInShift = Math.min(remainingPcs, shotsInShift * cav);
+
+  return {
+    hasSmedInShift,
+    smedMin,
+    smedStartStr: fmtTimeHHMM(setupStartMs),
+    smedEndStr: fmtTimeHHMM(setupEndMs),
+    runHrsInShift,
+    shotsInShift,
+    pcsInShift,
+    totalWoShots
+  };
+}
+
 function drawPdfStar(doc, cx, cy, outerR, innerR) {
   doc.setFillColor(15, 23, 42);
   let px = cx;
@@ -2753,7 +2799,7 @@ function renderPlanShiftPages(doc, isFirstDocPage, dateMs, shiftObj, targetMachi
 
       // Compute WO slots per machine in this block
       const blockGridData = blockMachs.map(m => {
-        const rows = Array.from({ length: 6 }, () => ({ left: '', right: [], boldRight: false }));
+        const rows = Array.from({ length: 6 }, () => ({ left: [], right: [], boldRight: false, boldLeft: false, isSmed: false }));
         if (!m) return rows;
         const mWos = wos
           .filter(w => !w.inBacklog && sameId(w.machine_id, m.id) && w.end_ms > sched.startMs && w.start_ms < sched.endMs)
@@ -2775,24 +2821,70 @@ function renderPlanShiftPages(doc, isFirstDocPage, dateMs, shiftObj, targetMachi
           }
         });
 
-        placements.forEach(({ w, rIdx }) => {
+        placements.forEach(({ w, rIdx }, idx) => {
           const p = allParts.find(x => Number(x.id) === Number(w.part_id)) || {};
           const mo = molds.find(x => sameId(x.id, w.mold_id)) || {};
           const proj = pdfSafeText(p.project || mo.project || '').slice(0, 12);
           const partName = pdfSafeText(p.part_name || p.part_number || w.wo);
-          rows[rIdx] = { left: proj, right: [partName], boldRight: true };
+          const resinTxt = getWoResinForPlan(w, p);
+          const pnTxt = pdfSafeText(p.part_number || '');
 
-          if (rIdx + 1 < 6 && !occupiedStart.has(rIdx + 1)) {
-            const qtyLabel = Number(w.cav || 0) > 0
-              ? `${Math.ceil(Number(w.qty || 0) / Number(w.cav))} TIRO`
-              : `${w.qty} PZA`;
-            const resinTxt = getWoResinForPlan(w, p);
-            const pnTxt = pdfSafeText(p.part_number || '');
-            rows[rIdx + 1] = {
-              left: pdfSafeText(qtyLabel).slice(0, 12),
-              right: [resinTxt, pnTxt].filter(Boolean),
-              boldRight: false
+          const nextLimit = (idx + 1 < placements.length) ? placements[idx + 1].rIdx : 6;
+          const availRows = nextLimit - rIdx;
+          const prodInfo = calcShiftWoProduction(w, m, sched);
+          const shotsLeft = prodInfo.shotsInShift > 0
+            ? [`${prodInfo.shotsInShift} TIRO`, `${prodInfo.pcsInShift} pza`]
+            : ['SOLO SMED'];
+
+          if (prodInfo.hasSmedInShift && availRows >= 3) {
+            rows[rIdx] = {
+              isSmed: true,
+              boldLeft: true,
+              boldRight: true,
+              left: ['SMED', `${prodInfo.smedMin}m`],
+              right: [`CAMBIO ${prodInfo.smedStartStr}-${prodInfo.smedEndStr}`, `ARRANQUE: ${prodInfo.smedEndStr}`]
             };
+            rows[rIdx + 1] = { left: [proj].filter(Boolean), right: [partName], boldRight: true, boldLeft: false, isSmed: false };
+            rows[rIdx + 2] = { left: shotsLeft, right: [resinTxt, pnTxt].filter(Boolean), boldRight: false, boldLeft: false, isSmed: false };
+          } else if (prodInfo.hasSmedInShift && availRows === 2) {
+            if (prodInfo.shotsInShift === 0) {
+              rows[rIdx] = {
+                isSmed: true,
+                boldLeft: true,
+                boldRight: true,
+                left: ['SMED', `${prodInfo.smedMin}m`],
+                right: [`CAMBIO ${prodInfo.smedStartStr}-${prodInfo.smedEndStr}`, `ARRANQUE: ${prodInfo.smedEndStr}`]
+              };
+              rows[rIdx + 1] = { left: [proj].filter(Boolean), right: [partName, pnTxt].filter(Boolean), boldRight: true, boldLeft: false, isSmed: false };
+            } else {
+              rows[rIdx] = {
+                isSmed: true,
+                boldLeft: true,
+                boldRight: true,
+                left: [proj || 'SMED', `SMED ${prodInfo.smedMin}m`],
+                right: [partName, `SMED ${prodInfo.smedStartStr}-${prodInfo.smedEndStr} ARR ${prodInfo.smedEndStr}`]
+              };
+              rows[rIdx + 1] = { left: shotsLeft, right: [resinTxt, pnTxt].filter(Boolean), boldRight: false, boldLeft: false, isSmed: false };
+            }
+          } else if (prodInfo.hasSmedInShift && availRows === 1) {
+            rows[rIdx] = {
+              isSmed: true,
+              boldLeft: true,
+              boldRight: true,
+              left: ['SMED', `${prodInfo.smedMin}m`],
+              right: [partName, `${prodInfo.smedStartStr}-${prodInfo.smedEndStr} ARR ${prodInfo.smedEndStr}`]
+            };
+          } else {
+            rows[rIdx] = { left: [proj].filter(Boolean), right: [partName], boldRight: true, boldLeft: false, isSmed: false };
+            if (availRows >= 2) {
+              rows[rIdx + 1] = {
+                left: prodInfo.shotsInShift > 0 ? [`${prodInfo.shotsInShift} TIRO`, `${prodInfo.pcsInShift} pza`] : ['EN CURSO'],
+                right: [resinTxt, pnTxt].filter(Boolean),
+                boldRight: false,
+                boldLeft: false,
+                isSmed: false
+              };
+            }
           }
         });
         return rows;
@@ -2817,19 +2909,29 @@ function renderPlanShiftPages(doc, isFirstDocPage, dateMs, shiftObj, targetMachi
         // Machine sub-cells
         for (let c = 0; c < 5; c++) {
           const cx = mx + colHoraW + c * machW;
+          const cell = blockGridData[c][r];
+          if (cell.isSmed) {
+            doc.setFillColor(254, 243, 199);
+            doc.rect(cx, ry, machW, rowH, 'F');
+          }
           doc.setDrawColor(100, 116, 139);
           doc.setLineWidth(0.16);
           doc.rect(cx, ry, machW, rowH);
           doc.line(cx + subLeftW, ry, cx + subLeftW, ry + rowH);
+          doc.setTextColor(15, 23, 42);
 
-          const cell = blockGridData[c][r];
-          if (cell.left) {
-            doc.setFont(undefined, 'normal');
-            doc.setFontSize(5.2);
-            const lLines = doc.splitTextToSize(cell.left, subLeftW - 1.0).slice(0, 2);
+          if (cell.left && cell.left.length) {
+            doc.setFont(undefined, cell.boldLeft ? 'bold' : 'normal');
+            let lLines = [];
+            cell.left.forEach(txt => {
+              const split = doc.splitTextToSize(String(txt), subLeftW - 1.0);
+              lLines.push(...split);
+            });
+            lLines = lLines.slice(0, 2);
             if (lLines.length === 1) {
+              doc.setFontSize(5.2);
               doc.text(lLines[0], cx + subLeftW / 2, ry + 3.8, { align: 'center' });
-            } else {
+            } else if (lLines.length >= 2) {
               doc.setFontSize(4.6);
               doc.text(lLines[0], cx + subLeftW / 2, ry + 2.4, { align: 'center' });
               doc.text(lLines[1], cx + subLeftW / 2, ry + 4.7, { align: 'center' });
@@ -2839,7 +2941,7 @@ function renderPlanShiftPages(doc, isFirstDocPage, dateMs, shiftObj, targetMachi
             doc.setFont(undefined, cell.boldRight ? 'bold' : 'normal');
             let rLines = [];
             cell.right.forEach(txt => {
-              const split = doc.splitTextToSize(txt, subRightW - 1.4);
+              const split = doc.splitTextToSize(String(txt), subRightW - 1.4);
               rLines.push(...split);
             });
             rLines = rLines.slice(0, 2);
@@ -2847,7 +2949,7 @@ function renderPlanShiftPages(doc, isFirstDocPage, dateMs, shiftObj, targetMachi
               doc.setFontSize(cell.boldRight ? 5.7 : 5.4);
               doc.text(rLines[0], cx + subLeftW + subRightW / 2, ry + 3.8, { align: 'center' });
             } else if (rLines.length >= 2) {
-              doc.setFontSize(5.0);
+              doc.setFontSize(4.9);
               doc.text(rLines[0], cx + subLeftW + subRightW / 2, ry + 2.5, { align: 'center' });
               doc.text(rLines[1], cx + subLeftW + subRightW / 2, ry + 4.8, { align: 'center' });
             }
@@ -2886,8 +2988,8 @@ function renderPlanShiftPages(doc, isFirstDocPage, dateMs, shiftObj, targetMachi
 
     doc.setFontSize(9.5);
     doc.setFont(undefined, 'bold');
-    doc.text('*SELECCIONAR *SIMPLIFICAR *LIMPIEZA', mx + 150, fy + 5.6, { align: 'center' });
-    doc.text('*ESTANDARIZAR *SEGUIMIENTO', mx + 150, fy + 10.6, { align: 'center' });
+    doc.text('*SELECCIONAR  *ORGANIZAR  *LIMPIAR', mx + 150, fy + 5.6, { align: 'center' });
+    doc.text('*ESTANDARIZAR  *SEGUIMIENTO', mx + 150, fy + 10.6, { align: 'center' });
   });
 }
 
