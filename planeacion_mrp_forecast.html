@@ -78,6 +78,26 @@ th{font-size:11px;text-transform:uppercase;color:var(--muted);background:var(--t
 .dropzone:hover{border-color:var(--primary)}
 .excel-preview{margin-top:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);font-size:12px}
 .filter-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+
+/* SAP MD04 / MD61 */
+.md04-toolbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px}
+.md04-meta-grid{display:grid;grid-template-columns:repeat(4,minmax(180px,1fr));gap:12px;align-items:start}
+@media(max-width:1000px){.md04-meta-grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){.md04-meta-grid{grid-template-columns:1fr}}
+.md04-field{margin-bottom:8px}
+.md04-field:last-child{margin-bottom:0}
+.md04-val{padding:8px 10px;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text);font-size:13px;font-weight:600;min-height:36px;display:flex;align-items:center}
+.md04-stat{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--text);padding:6px 2px}
+.md04-alert-pill{display:inline-flex;align-items:center;gap:6px;background:#fee2e2;color:#b91c1c;border:1px solid #fecaca;padding:5px 11px;border-radius:8px;font-size:12px;font-weight:800}
+.md04-alert-pill.ok{background:#dcfce7;color:#166534;border-color:#bbf7d0}
+.md04-neg{color:var(--danger);font-weight:700;font-variant-numeric:tabular-nums}
+.md04-pos{color:var(--success);font-weight:700;font-variant-numeric:tabular-nums}
+.md04-link{color:var(--primary);font-weight:700;text-decoration:none;cursor:pointer}
+.md04-link:hover{text-decoration:underline}
+.md04-row-ordpln td{background:rgba(37,99,235,0.04)}
+.md04-row-stock td{background:rgba(100,116,139,0.06);font-weight:700}
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(2,6,23,0.68);backdrop-filter:blur(2px);z-index:2000;justify-content:center;align-items:center;padding:14px}
+.modal-box{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px;width:100%;max-width:780px;max-height:90vh;overflow-y:auto;box-shadow:0 16px 40px rgba(0,0,0,0.28)}
 </style>
 </head>
 <body>
@@ -119,7 +139,8 @@ th{font-size:11px;text-transform:uppercase;color:var(--muted);background:var(--t
   </div>
 
   <div class="tabs">
-    <button class="tab active" id="btnTabDem" onclick="switchTab('dem')"><i class="fas fa-inbox"></i> 1. Demanda, Forecast & MPS (PT)</button>
+    <button class="tab active" id="btnTabMd04" onclick="switchTab('md04')"><i class="fas fa-table-list"></i> 0. MD04 / MD61 por Material</button>
+    <button class="tab" id="btnTabDem" onclick="switchTab('dem')"><i class="fas fa-inbox"></i> 1. Demanda, Forecast &amp; MPS (PT)</button>
     <button class="tab" id="btnTabSub" onclick="switchTab('sub')"><i class="fas fa-layer-group"></i> 2. Sub-ensambles Inyectados (<span id="cntSubTab">0</span>)</button>
     <button class="tab" id="btnTabMrp" onclick="switchTab('mrp')"><i class="fas fa-sitemap"></i> 3. Explosión MRP de Resinas y Componentes (<span id="cntMrpTab">0</span>)</button>
     <div style="margin-left:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12px">
@@ -136,8 +157,107 @@ th{font-size:11px;text-transform:uppercase;color:var(--muted);background:var(--t
     </div>
   </div>
 
+  <!-- TAB 0: SAP MD04 / MD61 POR MATERIAL -->
+  <div id="tab-md04">
+    <div class="card">
+      <div class="md04-toolbar">
+        <div>
+          <h2 style="margin:0;font-size:19px;font-weight:800;">Stock/Requirements List &amp; Forecast</h2>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;">Lista de Necesidades y Pronóstico — MD04 / MD61</div>
+        </div>
+        <div class="controls">
+          <button type="button" class="btn btn-sm" onclick="convertirOrdPlnDesdeMd04()"><i class="fas fa-industry" style="color:var(--success)"></i> Convertir a Orden de Producción</button>
+          <button type="button" class="btn btn-sm" onclick="abrirModalResinaMd04()"><i class="fas fa-flask" style="color:var(--warning)"></i> Verificar Disponibilidad de Resina</button>
+          <button type="button" class="btn btn-sm" onclick="abrirModalMd61()"><i class="fas fa-pen-to-square" style="color:var(--primary)"></i> Modificar Forecast (MD61)</button>
+          <button type="button" class="btn btn-sm" onclick="exportarMd04Excel()"><i class="fas fa-file-excel" style="color:var(--success)"></i> Exportar a Excel</button>
+          <button type="button" class="btn btn-sm btn-primary" onclick="ejecutarMrpMd04()"><i class="fas fa-play"></i> Ejecutar MRP</button>
+        </div>
+      </div>
+
+      <div class="md04-meta-grid">
+        <div>
+          <div class="md04-field picker-wrap" id="md04PickerWrap">
+            <label for="md04PartSearch">Material:</label>
+            <div class="picker-input-box">
+              <input type="text" id="md04PartSearch" placeholder="Buscar N° Parte o descripción..." autocomplete="off"
+                onfocus="openMd04Picker()" oninput="onMd04SearchInput()" onkeydown="onMd04SearchKey(event)">
+              <button type="button" class="picker-clear" title="Limpiar" onclick="clearMd04Picker()"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="picker-dropdown" id="md04PartDropdown"></div>
+          </div>
+          <div class="md04-field">
+            <label>Descripción:</label>
+            <div class="md04-val" id="md04Desc">-</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="md04-field">
+            <label>Centro / Planta:</label>
+            <div class="md04-val" id="md04Plant">Planta Monterrey</div>
+          </div>
+          <div class="md04-field">
+            <label>Área MRP:</label>
+            <div class="md04-val" id="md04Area">-</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="md04-field">
+            <label>Tipo de Material:</label>
+            <div class="md04-val" id="md04Type">-</div>
+          </div>
+          <div class="md04-field">
+            <label>Unidad:</label>
+            <div class="md04-val" id="md04Uom">PZA</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="md04-field">
+            <label>Stock Actual:</label>
+            <div class="md04-stat" id="md04StockVal">0 PZA</div>
+          </div>
+          <div class="md04-field">
+            <label>Stock Seguridad:</label>
+            <div class="md04-stat" id="md04SsVal">0 PZA</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="overflow-x:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+          <h3 style="margin:0;font-size:15px;">Lista de Necesidades y Pronóstico</h3>
+          <label style="margin:0;display:inline-flex;align-items:center;gap:6px;cursor:pointer;text-transform:none;font-size:12px;color:var(--text);">
+            <input type="checkbox" id="chkMd04Strat40" checked onchange="onToggleMd04Strat40()" style="width:auto;">
+            Consumo de Forecast por Pedido Firme (Estrategia SAP 40)
+          </label>
+        </div>
+        <div id="md04AlertPill" class="md04-alert-pill ok"><i class="fas fa-check-circle"></i> Sin alertas de Stock de Seguridad</div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th>Elemento MRP</th>
+            <th>Datos Elemento MRP (Detalle)</th>
+            <th class="num">Necesidad / Salida (-)</th>
+            <th class="num">Entrada / Recibo (+)</th>
+            <th class="num">Stock Disponible Proyectado</th>
+            <th>Orden Prev. Sugerida</th>
+            <th>Estatus</th>
+          </tr>
+        </thead>
+        <tbody id="md04Body"><tr><td colspan="8" style="text-align:center;color:var(--muted);padding:24px;">Selecciona un material para proyectar su lista MD04.</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
   <!-- TAB 1: DEMANDA Y NECESIDAD NETA PT -->
-  <div id="tab-dem">
+  <div id="tab-dem" class="hidden">
     <div class="grid-top" id="captureTopGrid">
       <div class="card" id="manualCaptureCard">
         <h3 style="margin:0 0 10px;font-size:15px"><i class="fas fa-magnifying-glass-plus" style="color:var(--primary)"></i> Captura Manual de Demanda</h3>
@@ -303,14 +423,85 @@ th{font-size:11px;text-transform:uppercase;color:var(--muted);background:var(--t
   </div>
 </div>
 
+<!-- MODAL MD61: EDITOR SEMANAL DE FORECAST -->
+<div class="modal-overlay" id="modalMd61" onclick="if(event.target===this)cerrarModalMd61()">
+  <div class="modal-box" style="max-width:680px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <h3 style="margin:0;"><i class="fas fa-pen-to-square" style="color:var(--primary)"></i> Modificar Forecast Semanal (MD61)</h3>
+      <button type="button" class="btn btn-sm" onclick="cerrarModalMd61()"><i class="fas fa-times"></i></button>
+    </div>
+    <div id="md61PartHdr" style="font-size:12.5px;color:var(--muted);margin-bottom:10px;"></div>
+    <div style="overflow-x:auto;border:1px solid var(--border);border-radius:10px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Semana</th>
+            <th>Fecha Lunes</th>
+            <th class="num">PedVta Firme</th>
+            <th class="num">Forecast Actual</th>
+            <th class="num" style="width:150px;">Nuevo Forecast</th>
+          </tr>
+        </thead>
+        <tbody id="md61Body"></tbody>
+      </table>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+      <button type="button" class="btn btn-sm" onclick="cerrarModalMd61()">Cancelar</button>
+      <button type="button" class="btn btn-primary btn-sm" onclick="guardarForecastMd61()"><i class="fas fa-save"></i> Guardar Forecast (MD61)</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL VERIFICAR DISPONIBILIDAD DE RESINA Y COMPONENTES -->
+<div class="modal-overlay" id="modalResinaMd04" onclick="if(event.target===this)cerrarModalResinaMd04()">
+  <div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <h3 style="margin:0;"><i class="fas fa-flask" style="color:var(--warning)"></i> Verificar Disponibilidad de Resina y Componentes (BOM)</h3>
+      <button type="button" class="btn btn-sm" onclick="cerrarModalResinaMd04()"><i class="fas fa-times"></i></button>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+      <div id="resinaPartHdr" style="font-size:12.5px;color:var(--muted);"></div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <label style="margin:0;">Cantidad a Evaluar:</label>
+        <input type="number" id="resinaSimQty" min="1" value="1000" onchange="renderModalResinaMd04()" style="width:110px;">
+        <span id="resinaSummaryBadge" class="badge b-info">-</span>
+      </div>
+    </div>
+    <div style="overflow-x:auto;border:1px solid var(--border);border-radius:10px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Material / Resina</th>
+            <th>Tipo</th>
+            <th class="num">Uso BOM</th>
+            <th class="num">Requerido</th>
+            <th class="num">Stock WMS</th>
+            <th class="num">OC Pendiente</th>
+            <th class="num">Balance</th>
+            <th class="num">LT (d)</th>
+            <th>Estatus</th>
+          </tr>
+        </thead>
+        <tbody id="resinaCheckBody"></tbody>
+      </table>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+      <a href="compras_ordenes.html?import_mrp=1" class="btn btn-primary btn-sm"><i class="fas fa-cart-plus"></i> Ir a Compras (OC)</a>
+      <button type="button" class="btn btn-sm" onclick="cerrarModalResinaMd04()">Cerrar</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const LS_APS_MPS = 'kraem_mps_firm_tasks_v1';
 const LS_MRP_SHORTAGE = 'kraem_mrp_shortage_export_v1';
+const LS_MD04_STRAT40 = 'kraem_md04_strat40';
 let allParts = [], ptParts = [], boms = [], stockMap = {}, openWoMap = {}, openWosList = [], openPoMap = {}, stdPackMap = {}, locsMap = {}, clientNames = [], projectNames = [];
 let demands = [], lastSubRows = [], lastMrpShortages = [], lastFirmMpsTasks = [];
 let pendingExcelRows = [], missingNps = [];
 let selectedReqIds = new Set();
 let canEditPlan = true;
+let md04PartId = null, md04LedgerRows = [], md04Proposals = [];
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => Number(n || 0).toLocaleString('es-MX', { maximumFractionDigits: 2 });
@@ -368,12 +559,15 @@ document.addEventListener('kraem:authready', () => {
 });
 
 function switchTab(t){
+  document.getElementById('tab-md04')?.classList.toggle('hidden', t !== 'md04');
   document.getElementById('tab-dem').classList.toggle('hidden', t !== 'dem');
   document.getElementById('tab-sub').classList.toggle('hidden', t !== 'sub');
   document.getElementById('tab-mrp').classList.toggle('hidden', t !== 'mrp');
+  document.getElementById('btnTabMd04')?.classList.toggle('active', t === 'md04');
   document.getElementById('btnTabDem').classList.toggle('active', t === 'dem');
   document.getElementById('btnTabSub').classList.toggle('active', t === 'sub');
   document.getElementById('btnTabMrp').classList.toggle('active', t === 'mrp');
+  if (t === 'md04' && typeof renderMd04 === 'function') renderMd04();
 }
 
 async function cargarPartesCanonicas() {
@@ -420,13 +614,22 @@ async function init(){
   syncPermissions();
 
   document.getElementById('dDate').value = new Date(Date.now() + 7*86400000).toISOString().slice(0,10);
+  const stratChk = document.getElementById('chkMd04Strat40');
+  if (stratChk) stratChk.checked = localStorage.getItem(LS_MD04_STRAT40) !== '0';
+
   if (location.hash === '#tab-mrp') switchTab('mrp');
   else if (location.hash === '#tab-sub') switchTab('sub');
+  else if (location.hash === '#tab-dem') switchTab('dem');
+  else switchTab('md04');
 
   document.addEventListener('click', e => {
     const pw = document.getElementById('pickerWrap');
     if (pw && !pw.contains(e.target)) {
       document.getElementById('partDropdown').classList.remove('open');
+    }
+    const mw = document.getElementById('md04PickerWrap');
+    if (mw && !mw.contains(e.target)) {
+      document.getElementById('md04PartDropdown')?.classList.remove('open');
     }
   });
 
@@ -501,6 +704,23 @@ async function init(){
     projectNames.map(pr => `<option value="${esc(pr)}">${esc(pr)}</option>`).join('');
   document.getElementById('dProject').innerHTML = projOpts;
   document.getElementById('fTableProject').innerHTML = projOpts;
+
+  const qp = new URLSearchParams(window.location.search);
+  const qPartId = Number(qp.get('part_id') || 0);
+  const qPartNp = norm(qp.get('part') || '');
+  let initPart = null;
+  if (qPartId) initPart = allParts.find(p => Number(p.id) === qPartId) || null;
+  if (!initPart && qPartNp) initPart = allParts.find(p => norm(p.part_number) === qPartNp) || null;
+  if (!initPart && demands.length) {
+    const firstDem = demands.find(d => (d.status === 'ABIERTO' || d.status === 'open') && allParts.some(p => Number(p.id) === Number(d.part_id))) || demands[0];
+    if (firstDem) initPart = allParts.find(p => Number(p.id) === Number(firstDem.part_id)) || null;
+  }
+  if (!initPart) initPart = ptParts[0] || allParts[0] || null;
+  if (initPart) {
+    md04PartId = Number(initPart.id);
+    const sEl = document.getElementById('md04PartSearch');
+    if (sEl) sEl.value = initPart.part_number || '';
+  }
 
   render();
 }
@@ -1011,7 +1231,7 @@ function render(){
           <div style="margin-top:3px"><span class="badge ${d.status === 'ABIERTO' ? 'b-warn' : 'b-ok'}">${esc(d.status)}</span></div>
         </td>
         <td><strong>${esc(d.cliente || p.client || '-')}</strong><div style="font-size:11px;color:var(--muted)">${esc(d.proyecto || p.project || '-')}</div></td>
-        <td><strong>${esc(p.part_number)}</strong><div style="font-size:11px;color:var(--muted)">${esc(p.part_name || '')}</div></td>
+        <td><a href="#tab-md04" class="md04-link" onclick="abrirMaterialEnMd04(${Number(p.id)});return false;" title="Abrir en lista SAP MD04">${esc(p.part_number)}</a><div style="font-size:11px;color:var(--muted)">${esc(p.part_name || '')}</div></td>
         <td style="white-space:nowrap">${esc(d.due_date || '-')}</td>
         <td class="num"><strong>${fmt(qty)}</strong></td>
         <td class="num">${fmt(availBefore)}</td>
@@ -1141,6 +1361,7 @@ function render(){
   document.getElementById('kFcstPcs').textContent = `${fmt(fcstOpenPcs)} pzas pronóstico`;
   document.getElementById('kWo').textContent = woCount;
   document.getElementById('kShort').textContent = shortCount;
+  if (typeof renderMd04 === 'function') renderMd04();
 }
 
 async function generarRequerimientosSubensamble(){
@@ -1184,6 +1405,829 @@ function updateMrpPlant() {
     const p = window.KraemPlant.getActivePlant();
     const el = document.getElementById('txtMrpPlant');
     if (el && p) el.textContent = p.nombre;
+    const mPl = document.getElementById('md04Plant');
+    if (mPl && p) mPl.textContent = p.nombre;
+  }
+}
+
+/* ==================== SAP MD04 / MD61 POR MATERIAL ==================== */
+function fmtSapDate(isoStr) {
+  const m = String(isoStr || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : (isoStr || '-');
+}
+
+function fmtSapQty(n, showTrailingMinus = true) {
+  const v = Number(n || 0);
+  if (v < 0 && showTrailingMinus) return `${fmt(Math.abs(v))}-`;
+  return fmt(v);
+}
+
+function getIsoWeekInfo(isoStr) {
+  const clean = String(isoStr || '').slice(0, 10);
+  const parts = clean.split('-').map(Number);
+  const dt = (parts.length === 3 && !parts.some(isNaN))
+    ? new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]))
+    : new Date();
+  const day = dt.getUTCDay() || 7;
+  const mon = new Date(dt.getTime());
+  mon.setUTCDate(mon.getUTCDate() + 1 - day);
+  const mondayIso = mon.toISOString().slice(0, 10);
+
+  const thu = new Date(dt.getTime());
+  thu.setUTCDate(thu.getUTCDate() + 4 - day);
+  const year = thu.getUTCFullYear();
+  const yearStart = new Date(Date.UTC(year, 0, 1));
+  const week = Math.ceil((((thu - yearStart) / 86400000) + 1) / 7);
+  return {
+    year,
+    week,
+    label: `S${String(week).padStart(2, '0')}`,
+    key: `${year}-W${String(week).padStart(2, '0')}`,
+    mondayIso
+  };
+}
+
+function getSapMaterialType(p) {
+  const t = String(p?.product_type || '').toUpperCase();
+  if (t === 'PT') return 'FERT (Producto Terminado)';
+  if (t === 'SUB-ENSAMBLE') return 'HALB (Sub-ensamble)';
+  return `ROH (${t || 'Resina / Materia Prima'})`;
+}
+
+function openMd04Picker() {
+  renderMd04PickerList();
+  document.getElementById('md04PartDropdown')?.classList.add('open');
+}
+
+function onMd04SearchInput() {
+  openMd04Picker();
+}
+
+function onMd04SearchKey(e) {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const first = document.querySelector('#md04PartDropdown .picker-item');
+    if (first) first.click();
+  }
+}
+
+function clearMd04Picker() {
+  const el = document.getElementById('md04PartSearch');
+  if (el) { el.value = ''; el.focus(); }
+  openMd04Picker();
+}
+
+function renderMd04PickerList() {
+  const dd = document.getElementById('md04PartDropdown');
+  if (!dd) return;
+  const raw = document.getElementById('md04PartSearch')?.value || '';
+  const selectedPart = allParts.find(p => Number(p.id) === Number(md04PartId));
+  const q = (selectedPart && norm(raw) === norm(selectedPart.part_number)) ? '' : norm(raw);
+
+  const demCounts = {};
+  demands.filter(d => d.status === 'ABIERTO' || d.status === 'open').forEach(d => {
+    const pid = Number(d.part_id);
+    demCounts[pid] = (demCounts[pid] || 0) + 1;
+  });
+
+  const matches = allParts
+    .filter(p => !q || norm(`${p.part_number} ${p.part_name || ''} ${p.customer_part_number || ''} ${p.project || ''}`).includes(q))
+    .sort((a, b) => (demCounts[Number(b.id)] || 0) - (demCounts[Number(a.id)] || 0) || String(a.part_number || '').localeCompare(String(b.part_number || '')))
+    .slice(0, 60);
+
+  if (!matches.length) {
+    dd.innerHTML = '<div style="padding:12px;font-size:12px;color:var(--muted);">Sin materiales que coincidan.</div>';
+    return;
+  }
+  dd.innerHTML = `<div class="picker-head">${matches.length} resultado(s) · Priorizados por demanda activa</div>` +
+    matches.map(p => {
+      const cnt = demCounts[Number(p.id)] || 0;
+      const stk = stockMap[Number(p.id)] || 0;
+      return `<div class="picker-item" onclick="selectMd04Part(${Number(p.id)})">
+        <div>
+          <strong>${esc(p.part_number)}</strong>
+          <small>${esc(p.part_name || '-')}${p.project ? ' · ' + esc(p.project) : ''}</small>
+        </div>
+        <div style="text-align:right;white-space:nowrap;">
+          ${cnt > 0 ? `<span class="badge b-info">${cnt} req</span> ` : ''}
+          <span class="badge">Stk: ${fmt(stk)}</span>
+        </div>
+      </div>`;
+    }).join('');
+}
+
+function selectMd04Part(partId) {
+  const p = allParts.find(x => Number(x.id) === Number(partId));
+  if (!p) return;
+  md04PartId = Number(p.id);
+  const inp = document.getElementById('md04PartSearch');
+  if (inp) inp.value = p.part_number || '';
+  document.getElementById('md04PartDropdown')?.classList.remove('open');
+  renderMd04();
+}
+
+function abrirMaterialEnMd04(partId) {
+  selectMd04Part(partId);
+  switchTab('md04');
+}
+
+function onToggleMd04Strat40() {
+  const chk = document.getElementById('chkMd04Strat40');
+  localStorage.setItem(LS_MD04_STRAT40, chk?.checked !== false ? '1' : '0');
+  renderMd04();
+}
+
+function calcChildRequirementPerUnit(parentId, targetMatId, partsById, depth = 0, seen = new Set()) {
+  if (depth > 5 || seen.has(Number(parentId))) return 0;
+  const nextSeen = new Set(seen); nextSeen.add(Number(parentId));
+  const rels = boms.filter(b => Number(b.parent_id) === Number(parentId) && b.is_active !== false && Number(b.parent_id) !== Number(b.child_id));
+  let totalPerUnit = 0;
+  for (const rel of rels) {
+    const cid = Number(rel.child_id);
+    const child = partsById.get(cid);
+    if (!child) continue;
+    const rawQty = Number(rel.usage_qty ?? rel.quantity ?? 0);
+    if (!(rawQty > 0)) continue;
+    const childUom = window.KraemUom ? KraemUom.getPartUom(child) : (child.unit_of_measure || (child.product_type === 'RESINA' ? 'KG' : 'PZA'));
+    const bomUom = window.KraemUom ? KraemUom.normalize(rel.unit || childUom) : (rel.unit || childUom);
+    const convQty = window.KraemUom ? KraemUom.convert(rawQty, bomUom, childUom).value : rawQty;
+    const scrap = Number(rel.scrap_pct ?? child.scrap_pct ?? 0);
+    const factor = convQty * (1 + scrap / 100);
+    if (cid === Number(targetMatId)) {
+      totalPerUnit += factor;
+    } else if (child.product_type === 'SUB-ENSAMBLE') {
+      totalPerUnit += factor * calcChildRequirementPerUnit(cid, targetMatId, partsById, depth + 1, nextSeen);
+    }
+  }
+  return totalPerUnit;
+}
+
+function buildMd04Ledger(part) {
+  const pid = Number(part.id);
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const ss = Number(part.safety_stock || 0);
+  const minLot = Number(part.min_lot_size || 0);
+  const roundBase = Math.max(1, Number(part.lot_rounding || 1));
+  const roundStdPack = Boolean(document.getElementById('chkRoundStdPack')?.checked);
+  const stdPack = stdPackMap[pid] || Number(part.std_pack || 0);
+  const strat40 = document.getElementById('chkMd04Strat40')?.checked !== false;
+  const horizonDays = Number(document.getElementById('cfgForecastDays')?.value || 60);
+  const horizonCutoff = new Date(Date.now() + horizonDays * 86400000).toISOString().slice(0, 10);
+
+  const calcLot = (deficit) => {
+    let q = Math.ceil(Math.max(deficit, minLot) / roundBase) * roundBase;
+    if (roundStdPack && stdPack > 1) q = Math.ceil(q / stdPack) * stdPack;
+    return Math.max(1, Math.round(q * 100) / 100);
+  };
+
+  let projStock = Number(stockMap[pid] || 0);
+  let seqNum = 21481;
+  let alertCount = 0;
+  const brokenWeeks = new Set();
+  const proposals = [];
+
+  const getStatusForStock = (stk, wkLabel) => {
+    if (stk < 0) {
+      alertCount++;
+      if (wkLabel) brokenWeeks.add(wkLabel);
+      return { text: 'Déficit (Rojo)', cls: 'b-bad' };
+    }
+    if (stk < ss) {
+      alertCount++;
+      if (wkLabel) brokenWeeks.add(wkLabel);
+      return { text: 'Bajo Stock Seg.', cls: 'b-warn' };
+    }
+    return { text: 'Ok', cls: 'b-ok' };
+  };
+
+  const initStatus = getStatusForStock(projStock, 'HOY');
+  const rows = [{
+    dateIso: todayIso,
+    dateDisp: fmtSapDate(todayIso),
+    elem: 'STOCK',
+    detail: 'Inventario Físico en Planta',
+    outQty: null,
+    inQty: null,
+    projStock,
+    ordPrevCode: '',
+    statusText: initStatus.text,
+    statusCls: initStatus.cls,
+    rowCls: 'md04-row-stock',
+    weekLabel: 'HOY',
+    proposal: null
+  }];
+
+  const isFgOrSub = part.product_type === 'PT' || part.product_type === 'SUB-ENSAMBLE';
+
+  if (isFgOrSub) {
+    const openReqs = demands.filter(d => (d.status === 'ABIERTO' || d.status === 'open') && Number(d.part_id) === pid);
+
+    // Estrategia SAP 40: Pedido Firme consume Forecast de la misma semana ISO
+    const firmByWeek = {};
+    if (strat40) {
+      openReqs.filter(d => (d.tipo_demanda || 'PEDIDO_FIRME') === 'PEDIDO_FIRME').forEach(d => {
+        const wk = getIsoWeekInfo(d.due_date || todayIso);
+        firmByWeek[wk.key] = (firmByWeek[wk.key] || 0) + Number(d.quantity || 0);
+      });
+    }
+
+    const events = [];
+    // Ordenes de producción abiertas (OrdProd)
+    openWosList.filter(w => Number(w.part_id) === pid && Number(w.quantity_planned || 0) > 0).forEach(w => {
+      events.push({
+        dateIso: String(w.due_date || todayIso).slice(0, 10),
+        sortOrd: 0,
+        elem: 'OrdProd',
+        detail: `Orden Producción ${w.folio || ('WO-' + w.id)} (${w.status || 'PROGRAMADA'})`,
+        inQty: Number(w.quantity_planned || 0),
+        outQty: 0
+      });
+    });
+
+    // Pedidos Firmes y Forecast
+    const sortedReqs = [...openReqs].sort((a, b) => String(a.due_date || todayIso).localeCompare(String(b.due_date || todayIso)) || Number(a.id || 0) - Number(b.id || 0));
+    sortedReqs.forEach(d => {
+      const dateIso = String(d.due_date || todayIso).slice(0, 10);
+      const wk = getIsoWeekInfo(dateIso);
+      const origQty = Number(d.quantity || 0);
+      const isFirm = (d.tipo_demanda || 'PEDIDO_FIRME') === 'PEDIDO_FIRME';
+      if (isFirm) {
+        const refTxt = d.folio_demanda || d.notas || `REQ-${d.id}`;
+        const cliTxt = d.cliente ? ` ${d.cliente}` : '';
+        events.push({
+          dateIso,
+          sortOrd: 1,
+          wkLabel: wk.label,
+          elem: 'PedVta',
+          detail: `Pedido Cliente${cliTxt} ${refTxt} (Firme)`,
+          inQty: 0,
+          outQty: origQty,
+          sourceType: 'PEDIDO_FIRME',
+          sourceReq: d
+        });
+      } else {
+        if (dateIso > horizonCutoff) return;
+        let netQty = origQty;
+        let consumed = 0;
+        if (strat40 && firmByWeek[wk.key] > 0) {
+          consumed = Math.min(origQty, firmByWeek[wk.key]);
+          firmByWeek[wk.key] -= consumed;
+          netQty = Math.max(0, origQty - consumed);
+        }
+        const detail = consumed > 0
+          ? `Pronóstico Semanal (${wk.label} · Orig ${fmt(origQty)} · Cons ${fmt(consumed)} Firme)`
+          : `Pronóstico Semanal (Forecast ${wk.label})${d.notas ? ' · ' + d.notas : ''}`;
+        events.push({
+          dateIso,
+          sortOrd: 2,
+          wkLabel: wk.label,
+          elem: 'IndReq',
+          detail,
+          inQty: 0,
+          outQty: netQty,
+          consumedAll: netQty === 0 && consumed > 0,
+          sourceType: 'FORECAST',
+          sourceReq: d
+        });
+      }
+    });
+
+    events.sort((a, b) => a.dateIso.localeCompare(b.dateIso) || a.sortOrd - b.sortOrd);
+
+    events.forEach(ev => {
+      if (ev.inQty > 0) {
+        projStock += ev.inQty;
+        const st = getStatusForStock(projStock, ev.wkLabel);
+        rows.push({
+          dateIso: ev.dateIso,
+          dateDisp: fmtSapDate(ev.dateIso),
+          elem: ev.elem,
+          detail: ev.detail,
+          outQty: null,
+          inQty: ev.inQty,
+          projStock,
+          ordPrevCode: '',
+          statusText: st.text,
+          statusCls: st.cls,
+          rowCls: '',
+          weekLabel: ev.wkLabel,
+          proposal: null
+        });
+        return;
+      }
+
+      if (ev.consumedAll) {
+        rows.push({
+          dateIso: ev.dateIso,
+          dateDisp: fmtSapDate(ev.dateIso),
+          elem: ev.elem,
+          detail: ev.detail,
+          outQty: 0,
+          inQty: null,
+          projStock,
+          ordPrevCode: '',
+          statusText: 'Consumido Firme',
+          statusCls: 'b-info',
+          rowCls: '',
+          weekLabel: ev.wkLabel,
+          proposal: null
+        });
+        return;
+      }
+
+      projStock -= ev.outQty;
+      const st = getStatusForStock(projStock, ev.wkLabel);
+      rows.push({
+        dateIso: ev.dateIso,
+        dateDisp: fmtSapDate(ev.dateIso),
+        elem: ev.elem,
+        detail: ev.detail,
+        outQty: -ev.outQty,
+        inQty: null,
+        projStock,
+        ordPrevCode: '',
+        statusText: st.text,
+        statusCls: st.cls,
+        rowCls: '',
+        weekLabel: ev.wkLabel,
+        proposal: null
+      });
+
+      if (projStock < ss) {
+        const deficit = ss - projStock;
+        const ordQty = calcLot(deficit);
+        const ordNum = String(seqNum++).padStart(7, '0');
+        const ordCode = `OrdPln ${ordNum}`;
+        projStock += ordQty;
+        const prop = {
+          code: ordCode,
+          dateIso: ev.dateIso,
+          qty: ordQty,
+          netNeed: deficit,
+          sourceType: ev.sourceType,
+          sourceReqId: ev.sourceReq?.id || null
+        };
+        proposals.push(prop);
+        rows.push({
+          dateIso: ev.dateIso,
+          dateDisp: fmtSapDate(ev.dateIso),
+          elem: 'OrdPln',
+          detail: `Orden Previsional / Propuesta MRP ${ordNum}${ev.sourceType === 'FORECAST' ? ' (Pronóstico)' : ''}`,
+          outQty: null,
+          inQty: ordQty,
+          projStock,
+          ordPrevCode: ordCode,
+          statusText: 'Sugerido MRP',
+          statusCls: 'b-ok',
+          rowCls: 'md04-row-ordpln',
+          weekLabel: ev.wkLabel,
+          proposal: prop
+        });
+      }
+    });
+  } else {
+    // ROH / Materia Prima / Resina: Necesidades dependientes desde demandas abiertas por fecha
+    const partsById = new Map(allParts.map(p => [Number(p.id), p]));
+    const events = [];
+    const inPo = Number(openPoMap[pid] || 0);
+    if (inPo > 0) {
+      events.push({
+        dateIso: todayIso,
+        sortOrd: 0,
+        elem: 'OrdCom',
+        detail: `Orden(es) de Compra en Tránsito (${part.supplier || 'Proveedor'})`,
+        inQty: inPo,
+        outQty: 0,
+        wkLabel: getIsoWeekInfo(todayIso).label
+      });
+    }
+
+    demands
+      .filter(d => (d.status === 'ABIERTO' || d.status === 'open') && (!d.due_date || String(d.due_date).slice(0, 10) <= horizonCutoff))
+      .forEach(d => {
+        const factor = calcChildRequirementPerUnit(Number(d.part_id), pid, partsById);
+        if (!(factor > 0)) return;
+        const parentPart = partsById.get(Number(d.part_id));
+        const depQty = Math.round(Number(d.quantity || 0) * factor * 100) / 100;
+        const dateIso = String(d.due_date || todayIso).slice(0, 10);
+        const wk = getIsoWeekInfo(dateIso);
+        const isFirm = (d.tipo_demanda || 'PEDIDO_FIRME') === 'PEDIDO_FIRME';
+        events.push({
+          dateIso,
+          sortOrd: isFirm ? 1 : 2,
+          wkLabel: wk.label,
+          elem: 'DepReq',
+          detail: `Req. Dependiente ${parentPart?.part_number || ''} (${isFirm ? 'Firme' : 'Forecast ' + wk.label})`,
+          inQty: 0,
+          outQty: depQty
+        });
+      });
+
+    events.sort((a, b) => a.dateIso.localeCompare(b.dateIso) || a.sortOrd - b.sortOrd);
+    events.forEach(ev => {
+      if (ev.inQty > 0) {
+        projStock += ev.inQty;
+        const st = getStatusForStock(projStock, ev.wkLabel);
+        rows.push({ dateIso: ev.dateIso, dateDisp: fmtSapDate(ev.dateIso), elem: ev.elem, detail: ev.detail, outQty: null, inQty: ev.inQty, projStock, ordPrevCode: '', statusText: st.text, statusCls: st.cls, rowCls: '', weekLabel: ev.wkLabel, proposal: null });
+        return;
+      }
+      projStock -= ev.outQty;
+      const st = getStatusForStock(projStock, ev.wkLabel);
+      rows.push({ dateIso: ev.dateIso, dateDisp: fmtSapDate(ev.dateIso), elem: ev.elem, detail: ev.detail, outQty: -ev.outQty, inQty: null, projStock, ordPrevCode: '', statusText: st.text, statusCls: st.cls, rowCls: '', weekLabel: ev.wkLabel, proposal: null });
+      if (projStock < ss) {
+        const deficit = ss - projStock;
+        const ordQty = calcLot(deficit);
+        const ordNum = String(seqNum++).padStart(7, '0');
+        projStock += ordQty;
+        rows.push({
+          dateIso: ev.dateIso,
+          dateDisp: fmtSapDate(ev.dateIso),
+          elem: 'SolPed',
+          detail: `Solicitud Pedido Compra MRP ${ordNum}`,
+          outQty: null,
+          inQty: ordQty,
+          projStock,
+          ordPrevCode: `SolPed ${ordNum}`,
+          statusText: 'Sugerido Compras',
+          statusCls: 'b-ok',
+          rowCls: 'md04-row-ordpln',
+          weekLabel: ev.wkLabel,
+          proposal: null
+        });
+      }
+    });
+  }
+
+  return { rows, proposals, alertCount, brokenWeeks: [...brokenWeeks] };
+}
+
+function renderMd04() {
+  const body = document.getElementById('md04Body');
+  if (!body) return;
+  const part = allParts.find(p => Number(p.id) === Number(md04PartId)) || ptParts[0] || allParts[0];
+  if (!part) {
+    body.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:24px;">No hay materiales cargados en catálogo.</td></tr>';
+    return;
+  }
+  md04PartId = Number(part.id);
+
+  const uom = window.KraemUom ? KraemUom.getPartUom(part) : (part.unit_of_measure || part.uom || (part.product_type === 'RESINA' ? 'KG' : 'PZA'));
+  const plantObj = window.KraemPlant ? KraemPlant.getActivePlant() : null;
+  document.getElementById('md04Desc').textContent = part.part_name || '-';
+  document.getElementById('md04Plant').textContent = plantObj ? plantObj.nombre : 'Planta Monterrey';
+  document.getElementById('md04Area').textContent = [part.client, part.project].filter(Boolean).join(' · ') || 'General Inyección';
+  document.getElementById('md04Type').textContent = getSapMaterialType(part);
+  document.getElementById('md04Uom').textContent = uom;
+  document.getElementById('md04StockVal').textContent = `${fmt(stockMap[part.id] || 0)} ${uom}`;
+  document.getElementById('md04SsVal').textContent = `${fmt(part.safety_stock || 0)} ${uom}`;
+
+  const res = buildMd04Ledger(part);
+  md04LedgerRows = res.rows;
+  md04Proposals = res.proposals;
+
+  const pill = document.getElementById('md04AlertPill');
+  if (pill) {
+    if (res.alertCount > 0) {
+      pill.className = 'md04-alert-pill';
+      pill.innerHTML = `<i class="fas fa-triangle-exclamation"></i> ${res.alertCount} Alerta(s) de Stock de Seguridad roto (${esc(res.brokenWeeks.join(', '))})`;
+    } else {
+      pill.className = 'md04-alert-pill ok';
+      pill.innerHTML = '<i class="fas fa-check-circle"></i> Sin alertas de Stock de Seguridad';
+    }
+  }
+
+  body.innerHTML = res.rows.map(r => {
+    const outCell = r.outQty !== null && r.outQty < 0
+      ? `<span class="md04-neg">${fmtSapQty(r.outQty, true)}</span>`
+      : (r.outQty === 0 ? '<span style="color:var(--muted);">0</span>' : '');
+    const inCell = r.inQty !== null && r.inQty > 0
+      ? `<span class="md04-pos">${fmt(r.inQty)}</span>`
+      : '';
+    const stkCell = r.projStock < 0
+      ? `<span class="md04-neg">${fmtSapQty(r.projStock, true)}</span>`
+      : `<span style="${r.projStock < Number(part.safety_stock || 0) ? 'color:var(--warning);font-weight:700;' : 'font-weight:700;'}">${fmt(r.projStock)}</span>`;
+    const ordCell = r.ordPrevCode
+      ? (r.proposal
+        ? `<a href="#" class="md04-link" onclick="convertirUnaOrdPlnMd04('${esc(r.ordPrevCode)}');return false;" title="Convertir esta Orden Previsional a Pedido Firme / APS">${esc(r.ordPrevCode)}</a>`
+        : `<span class="md04-link">${esc(r.ordPrevCode)}</span>`)
+      : '';
+
+    return `<tr class="${r.rowCls}">
+      <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">${esc(r.dateDisp)}</td>
+      <td><strong>${esc(r.elem)}</strong></td>
+      <td>${esc(r.detail)}</td>
+      <td class="num">${outCell}</td>
+      <td class="num">${inCell}</td>
+      <td class="num">${stkCell}</td>
+      <td style="white-space:nowrap;">${ordCell}</td>
+      <td><span class="badge ${r.statusCls}">${esc(r.statusText)}</span></td>
+    </tr>`;
+  }).join('');
+}
+
+async function convertirPropuestasMd04(proposalsToConvert) {
+  if (!canEditPlan) return alert('Sin permisos para convertir órdenes.');
+  const part = allParts.find(p => Number(p.id) === Number(md04PartId));
+  if (!part || !proposalsToConvert.length) {
+    return alert('Este material no tiene órdenes previsionales (OrdPln) pendientes de convertir.');
+  }
+
+  const totalPcs = proposalsToConvert.reduce((s, p) => s + Number(p.qty || 0), 0);
+  const ok = confirm(`¿Convertir ${proposalsToConvert.length} OrdPln (${fmt(totalPcs)} pzas) de ${part.part_number} a Pedido Firme para programar en APS?`);
+  if (!ok) return;
+
+  try {
+    for (const prop of proposalsToConvert) {
+      if (prop.sourceType === 'FORECAST' && prop.sourceReqId) {
+        const origReq = demands.find(d => Number(d.id) === Number(prop.sourceReqId));
+        if (origReq && Math.round(Number(origReq.quantity || 0)) === Math.round(prop.qty)) {
+          const { error } = await client.from('requerimientos').update({
+            tipo_demanda: 'PEDIDO_FIRME',
+            notas: `Convertido desde ${prop.code}${origReq.notas ? ' · ' + origReq.notas : ''}`
+          }).eq('id', prop.sourceReqId);
+          if (error) throw error;
+          continue;
+        }
+      }
+      const { error } = await client.from('requerimientos').insert([{
+        part_id: part.id,
+        quantity: Math.round(prop.qty),
+        due_date: prop.dateIso,
+        status: 'ABIERTO',
+        tipo_demanda: 'PEDIDO_FIRME',
+        cliente: part.client || null,
+        proyecto: part.project || null,
+        origen: 'MD04_ORDPLN',
+        notas: `Convertido desde ${prop.code}`
+      }]);
+      if (error) throw error;
+    }
+
+    await cargarRequerimientosDB();
+    render();
+    if (confirm(`✅ ${proposalsToConvert.length} orden(es) convertidas a Firme en BD.\n\n¿Deseas ir ahora al Tablero APS para asignarlas a prensa?`)) {
+      irATableroAps();
+    }
+  } catch (err) {
+    alert('Error al convertir OrdPln: ' + (err?.message || err));
+  }
+}
+
+function convertirUnaOrdPlnMd04(code) {
+  const found = md04Proposals.filter(p => p.code === code);
+  convertirPropuestasMd04(found);
+}
+
+function convertirOrdPlnDesdeMd04() {
+  convertirPropuestasMd04(md04Proposals);
+}
+
+function abrirModalResinaMd04() {
+  const part = allParts.find(p => Number(p.id) === Number(md04PartId));
+  if (!part) return alert('Selecciona primero un material.');
+  const suggestedTotal = md04Proposals.reduce((s, x) => s + Number(x.qty || 0), 0);
+  const qtyInp = document.getElementById('resinaSimQty');
+  if (qtyInp) qtyInp.value = suggestedTotal > 0 ? Math.round(suggestedTotal) : Math.max(1, Number(part.min_lot_size || 1000));
+  document.getElementById('resinaPartHdr').innerHTML = `<strong>${esc(part.part_number)}</strong> — ${esc(part.part_name || '')}`;
+  renderModalResinaMd04();
+  document.getElementById('modalResinaMd04').style.display = 'flex';
+}
+
+function cerrarModalResinaMd04() {
+  document.getElementById('modalResinaMd04').style.display = 'none';
+}
+
+function renderModalResinaMd04() {
+  const part = allParts.find(p => Number(p.id) === Number(md04PartId));
+  const tbody = document.getElementById('resinaCheckBody');
+  const badge = document.getElementById('resinaSummaryBadge');
+  if (!part || !tbody) return;
+
+  const simQty = Math.max(1, Number(document.getElementById('resinaSimQty')?.value || 1000));
+  const partsById = new Map(allParts.map(p => [Number(p.id), p]));
+  const accMats = {};
+  const accSubs = {};
+  explodeBomRecursive(part.id, simQty, accMats, accSubs, {}, true, partsById);
+
+  const ids = Object.keys(accMats).map(Number);
+  if (!ids.length) {
+    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:20px;">Este material no tiene BOM de resinas/componentes activo registrado.</td></tr>';
+    if (badge) { badge.className = 'badge b-warn'; badge.textContent = 'Sin BOM'; }
+    return;
+  }
+
+  let shorts = 0;
+  tbody.innerHTML = ids.map(id => {
+    const m = partsById.get(id);
+    if (!m) return '';
+    const reqQty = accMats[id].firm || 0;
+    const uom = window.KraemUom ? KraemUom.getPartUom(m) : (m.unit_of_measure || (m.product_type === 'RESINA' ? 'KG' : 'PZA'));
+    const stk = stockMap[id] || 0;
+    const poQty = openPoMap[id] || 0;
+    const bal = stk + poQty - reqQty;
+    const perUnit = reqQty / simQty;
+    const isShort = bal < 0;
+    if (isShort) shorts++;
+    return `<tr>
+      <td><strong>${esc(m.part_number)}</strong><div style="font-size:11px;color:var(--muted);">${esc(m.part_name || '')}${m.resin_grade ? ' · ' + esc(m.resin_grade) : ''}</div></td>
+      <td><span class="badge b-info">${esc(m.product_type || 'MP')}</span></td>
+      <td class="num">${perUnit.toFixed(4)} ${esc(uom)}</td>
+      <td class="num"><strong>${fmt(reqQty)} ${esc(uom)}</strong></td>
+      <td class="num">${fmt(stk)} ${esc(uom)}</td>
+      <td class="num">${poQty > 0 ? `+${fmt(poQty)}` : '0'}</td>
+      <td class="num"><strong style="color:${isShort ? 'var(--danger)' : 'var(--success)'};">${fmtSapQty(bal, true)} ${esc(uom)}</strong></td>
+      <td class="num">${Number(m.lead_time_days || 0)}</td>
+      <td><span class="badge ${isShort ? 'b-bad' : 'b-ok'}">${isShort ? 'CORTO' : 'OK'}</span></td>
+    </tr>`;
+  }).join('');
+
+  if (badge) {
+    badge.className = `badge ${shorts > 0 ? 'b-bad' : 'b-ok'}`;
+    badge.textContent = shorts > 0 ? `${shorts} material(es) cortos` : 'Resina y Materiales OK';
+  }
+}
+
+function getMd61Weeks() {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const startMon = getIsoWeekInfo(todayIso).mondayIso;
+  const parts = startMon.split('-').map(Number);
+  const baseUtc = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+  const list = [];
+  for (let i = 0; i < 8; i++) {
+    const dt = new Date(baseUtc + i * 7 * 86400000);
+    const monIso = dt.toISOString().slice(0, 10);
+    const wk = getIsoWeekInfo(monIso);
+    list.push({ idx: i, weekLabel: wk.label, weekKey: wk.key, mondayIso: monIso });
+  }
+  return list;
+}
+
+function abrirModalMd61() {
+  if (!canEditPlan) return alert('Sin permisos para modificar Forecast.');
+  const part = allParts.find(p => Number(p.id) === Number(md04PartId));
+  if (!part) return alert('Selecciona primero un material.');
+  const uom = window.KraemUom ? KraemUom.getPartUom(part) : (part.unit_of_measure || 'PZA');
+  document.getElementById('md61PartHdr').innerHTML = `Material: <strong>${esc(part.part_number)}</strong> — ${esc(part.part_name || '')} (<code>${esc(uom)}</code>)`;
+
+  const weeks = getMd61Weeks();
+  const openReqs = demands.filter(d => (d.status === 'ABIERTO' || d.status === 'open') && Number(d.part_id) === Number(part.id));
+
+  document.getElementById('md61Body').innerHTML = weeks.map(w => {
+    const firmQty = openReqs
+      .filter(d => (d.tipo_demanda || 'PEDIDO_FIRME') === 'PEDIDO_FIRME' && getIsoWeekInfo(d.due_date || w.mondayIso).key === w.weekKey)
+      .reduce((s, d) => s + Number(d.quantity || 0), 0);
+    const fcstQty = openReqs
+      .filter(d => d.tipo_demanda === 'FORECAST' && getIsoWeekInfo(d.due_date || w.mondayIso).key === w.weekKey)
+      .reduce((s, d) => s + Number(d.quantity || 0), 0);
+
+    return `<tr>
+      <td><strong>${esc(w.weekLabel)}</strong></td>
+      <td style="font-variant-numeric:tabular-nums;">${fmtSapDate(w.mondayIso)}</td>
+      <td class="num">${fmt(firmQty)}</td>
+      <td class="num"><strong>${fmt(fcstQty)}</strong></td>
+      <td class="num">
+        <input type="number" class="md61-inp" data-wk="${esc(w.weekKey)}" data-mon="${esc(w.mondayIso)}" data-label="${esc(w.weekLabel)}" data-orig="${fcstQty}" min="0" value="${Math.round(fcstQty)}" style="text-align:right;font-weight:700;">
+      </td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('modalMd61').style.display = 'flex';
+}
+
+function cerrarModalMd61() {
+  document.getElementById('modalMd61').style.display = 'none';
+}
+
+async function guardarForecastMd61() {
+  if (!canEditPlan) return alert('Sin permisos para editar Planeación.');
+  const part = allParts.find(p => Number(p.id) === Number(md04PartId));
+  if (!part) return;
+
+  const inputs = [...document.querySelectorAll('#md61Body .md61-inp')];
+  const openFcst = demands.filter(d => (d.status === 'ABIERTO' || d.status === 'open') && d.tipo_demanda === 'FORECAST' && Number(d.part_id) === Number(part.id));
+  let changes = 0;
+
+  try {
+    for (const inp of inputs) {
+      const newQty = Math.max(0, Math.round(Number(inp.value || 0)));
+      const origQty = Math.max(0, Math.round(Number(inp.getAttribute('data-orig') || 0)));
+      if (newQty === origQty) continue;
+      changes++;
+
+      const wkKey = inp.getAttribute('data-wk');
+      const monIso = inp.getAttribute('data-mon');
+      const wkLabel = inp.getAttribute('data-label');
+      const wkRows = openFcst.filter(d => getIsoWeekInfo(d.due_date || monIso).key === wkKey);
+
+      if (newQty === 0) {
+        if (wkRows.length) {
+          const ids = wkRows.map(x => x.id);
+          const { error } = await client.from('requerimientos').update({ status: 'CANCELADO' }).in('id', ids);
+          if (error) throw error;
+        }
+      } else if (wkRows.length) {
+        const primary = wkRows[0];
+        const { error: e1 } = await client.from('requerimientos').update({ quantity: newQty, due_date: monIso, notas: `MD61 ${wkLabel}` }).eq('id', primary.id);
+        if (e1) throw e1;
+        if (wkRows.length > 1) {
+          const extraIds = wkRows.slice(1).map(x => x.id);
+          const { error: e2 } = await client.from('requerimientos').update({ status: 'CANCELADO' }).in('id', extraIds);
+          if (e2) throw e2;
+        }
+      } else {
+        const { error } = await client.from('requerimientos').insert([{
+          part_id: part.id,
+          quantity: newQty,
+          due_date: monIso,
+          status: 'ABIERTO',
+          tipo_demanda: 'FORECAST',
+          cliente: part.client || null,
+          proyecto: part.project || null,
+          origen: 'MD61',
+          notas: `Forecast Semanal ${wkLabel} (MD61)`
+        }]);
+        if (error) throw error;
+      }
+    }
+
+    cerrarModalMd61();
+    if (changes > 0) {
+      await cargarRequerimientosDB();
+      render();
+    }
+  } catch (err) {
+    alert('Error al guardar Forecast MD61: ' + (err?.message || err));
+  }
+}
+
+function exportarMd04Excel() {
+  const part = allParts.find(p => Number(p.id) === Number(md04PartId));
+  if (!part || !md04LedgerRows.length) return alert('No hay filas MD04 para exportar.');
+  const uom = window.KraemUom ? KraemUom.getPartUom(part) : (part.unit_of_measure || 'PZA');
+  const plantNom = window.KraemPlant ? window.KraemPlant.getActivePlant().nombre : 'Planta Monterrey';
+
+  const aoa = [
+    ['KRAEM ERP — LISTA DE NECESIDADES Y DISPONIBILIDAD DE STOCK (SAP MD04 / MD61)'],
+    ['Material:', part.part_number, 'Descripción:', part.part_name || '', 'Planta:', plantNom],
+    ['Tipo:', getSapMaterialType(part), 'Unidad:', uom, 'Stock Actual:', stockMap[part.id] || 0, 'Stock Seguridad:', Number(part.safety_stock || 0)],
+    [],
+    ['Fecha', 'Elemento MRP', 'Datos Elemento MRP (Detalle)', 'Necesidad / Salida (-)', 'Entrada / Recibo (+)', 'Stock Disponible Proyectado', 'Orden Prev. Sugerida', 'Estatus']
+  ];
+  md04LedgerRows.forEach(r => {
+    aoa.push([
+      r.dateDisp,
+      r.elem,
+      r.detail,
+      r.outQty !== null ? r.outQty : '',
+      r.inQty !== null ? r.inQty : '',
+      r.projStock,
+      r.ordPrevCode || '',
+      r.statusText
+    ]);
+  });
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'MD04');
+  XLSX.writeFile(wb, `MD04_${String(part.part_number || 'Material').replace(/[^A-Za-z0-9_-]/g, '_')}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+}
+
+async function ejecutarMrpMd04() {
+  const st = document.getElementById('dataStatus');
+  if (st) { st.textContent = 'Ejecutando MRP...'; st.className = 'badge b-info'; }
+  try {
+    const [rStock, rWo, rPo] = await Promise.all([
+      window.fetchAllRows ? window.fetchAllRows('v_inventory_disponible_planeacion', { select: 'part_id, quantity', orderBy: 'part_id', filter: q => q.gt('quantity', 0) }) : client.from('v_inventory_disponible_planeacion').select('part_id, quantity').gt('quantity', 0).then(r => r.data || []),
+      client.from('production_orders').select('id, requerimiento_id, folio, part_id, quantity_planned, status, kitting_status, due_date').in('status', ['PROGRAMADA', 'planned', 'EN_PROCESO']),
+      client.from('v_compras_pendientes').select('part_id, part_number, cantidad_pendiente').then(r => r, () => ({ data: [] })),
+      cargarRequerimientosDB()
+    ]);
+
+    stockMap = {};
+    const stockList = Array.isArray(rStock) ? rStock : (rStock?.data || []);
+    stockList.forEach(s => {
+      const pid = Number(s.part_id);
+      if (pid) stockMap[pid] = (stockMap[pid] || 0) + (parseFloat(s.quantity) || 0);
+    });
+    openWosList = (rWo && rWo.data) || [];
+
+    const partByNp = new Map();
+    allParts.forEach(p => { if (p.part_number) partByNp.set(norm(p.part_number), Number(p.id)); });
+    openPoMap = {};
+    ((rPo && rPo.data) || []).forEach(po => {
+      const pid = Number(po.part_id) || partByNp.get(norm(po.part_number)) || 0;
+      const qty = Number(po.cantidad_pendiente || 0);
+      if (pid && qty > 0) openPoMap[pid] = (openPoMap[pid] || 0) + qty;
+    });
+
+    render();
+    if (st) {
+      st.textContent = `MRP ejecutado ${new Date().toTimeString().slice(0, 8)} · ${ptParts.length} PT/Sub · ${demands.length} reqs`;
+      st.className = 'badge b-ok';
+    }
+  } catch (err) {
+    console.warn('ejecutarMrpMd04 error:', err);
+    if (st) { st.textContent = 'Error ejecutando MRP'; st.className = 'badge b-bad'; }
   }
 }
 
