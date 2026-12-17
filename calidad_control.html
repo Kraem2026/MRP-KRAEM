@@ -402,7 +402,7 @@
 
 <script>
     let currentLang = localStorage.getItem('lang') || localStorage.getItem('kraem_lang') || 'es';
-    let parts = [], machines = [], productionOrders = [], checklists = [], checkItems = [];
+    let parts = [], allPartsCal = [], machines = [], productionOrders = [], checklists = [], checkItems = [];
     let locations = [], defectsList = [], invRows = [], fpyRows = [];
     let selectedPart = null, activeChecklist = null, renderedChecks = [], partControlPlan = [];
     let canEditCalidad = true;
@@ -471,13 +471,19 @@
 
     function getPartUomCal(row) {
         if (!row) return 'PZA';
-        const meta = parts.find(p => (row.part_id && Number(p.id) === Number(row.part_id)) || (row.part_number && String(p.part_number || '').toUpperCase() === String(row.part_number || '').toUpperCase()));
+        const pool = (allPartsCal && allPartsCal.length) ? allPartsCal : parts;
+        const meta = pool.find(p => (row.part_id && Number(p.id) === Number(row.part_id)) || (row.part_number && String(p.part_number || '').toUpperCase() === String(row.part_number || '').toUpperCase()));
         const target = meta || row;
         return window.KraemUom ? KraemUom.getPartUom(target) : (target.unit_of_measure || target.uom || (target.product_type === 'RESINA' ? 'KG' : 'PZA'));
     }
 
     function fmtCalQty(qty, uom) {
-        return window.KraemUom ? KraemUom.formatQty(qty, uom) : fmt(qty);
+        return window.KraemUom ? KraemUom.formatQty(qty, uom) : `${fmt(qty)} ${uom || 'PZA'}`;
+    }
+
+    function fmtCalNum(qty, uom) {
+        const dec = window.KraemUom ? KraemUom.isDecimal(uom) : false;
+        return Number(qty || 0).toLocaleString('es-MX', { maximumFractionDigits: dec ? 4 : 0 });
     }
 
     function formatKpiTotalsCal(rows) {
@@ -489,7 +495,7 @@
         });
         const entries = Object.entries(byUom).filter(([, v]) => v > 0);
         if (!entries.length) return '0 PZA';
-        return entries.map(([u, v]) => `${fmtCalQty(v, u)} ${u}`).join(' · ');
+        return entries.map(([u, v]) => fmtCalQty(v, u)).join(' · ');
     }
 
     async function cargarPartesCanonicas() {
@@ -581,7 +587,7 @@
                 <td><b>${esc(r.part_number)}</b></td>
                 <td>${esc(r.part_name || '-')}</td>
                 <td class="mono">${esc(r.lot_number || 'S/L')}</td>
-                <td class="num"><b>${fmtCalQty(r.quantity, uom)}</b></td>
+                <td class="num"><b>${fmtCalNum(r.quantity, uom)}</b></td>
                 <td><span class="status-badge" style="background:rgba(37,99,235,0.1);color:var(--primary);font-family:monospace;">${esc(uom)}</span></td>
                 <td style="text-align:right; white-space:nowrap;">
                     ${canEditCalidad ? `
@@ -619,7 +625,7 @@
                 <td><b>${esc(r.part_number)}</b></td>
                 <td>${esc(r.part_name || '-')}</td>
                 <td class="mono">${esc(r.lot_number || 'S/L')}</td>
-                <td class="num"><b>${fmtCalQty(r.quantity, uom)}</b></td>
+                <td class="num"><b>${fmtCalNum(r.quantity, uom)}</b></td>
                 <td><span class="status-badge" style="background:rgba(37,99,235,0.1);color:var(--primary);font-family:monospace;">${esc(uom)}</span></td>
                 <td style="text-align:right;">
                     <button class="btn btn-sm btn-warn" onclick="abrirDisposicion(${idx}, 'CUARENTENA')"><i class="fas fa-lock"></i> Retener a Cuarentena</button>
@@ -647,7 +653,7 @@
             <b>N/P:</b> ${esc(row.part_number)} — ${esc(row.part_name || '')} (<span class="mono">${esc(rowUom)}</span>)<br>
             <b>Lote:</b> <span class="mono">${esc(row.lot_number || 'S/L')}</span> ·
             <b>Ubicación Origen:</b> <span class="mono">${esc(row.location || '-')}</span> ·
-            <b>Stock:</b> <span class="num">${fmtCalQty(row.quantity, rowUom)} ${esc(rowUom)}</span>
+            <b>Stock:</b> <span class="num">${fmtCalQty(row.quantity, rowUom)}</span>
         `;
 
         const qtyInp = document.getElementById('dispQty');
@@ -795,7 +801,7 @@
             if (error) throw error;
 
             closeDispModal();
-            alert(`✅ Disposición aplicada en WMS (${row.part_number} · ${fmtCalQty(qty, rowUom)} ${rowUom} → ${targetLoc.location_code}).`);
+            alert(`✅ Disposición aplicada en WMS (${row.part_number} · ${fmtCalQty(qty, rowUom)} → ${targetLoc.location_code}).`);
             await loadWmsQuality();
         } catch (err) {
             alert('Error al aplicar movimiento en WMS: ' + (err.message || err));
@@ -1171,7 +1177,8 @@
         const agFiltered = window.KraemPlant ? window.KraemPlant.filterAreasGenerales(rAreasGen.data || []) : (rAreasGen.data || []);
         const activeAgIds = new Set(agFiltered.map(ag => Number(ag.id)));
 
-        parts = (rawParts || []).filter(p => ['PT', 'SUB-ENSAMBLE', 'SUBENSAMBLE'].includes(String(p.product_type || '').toUpperCase()) || !p.product_type);
+        allPartsCal = rawParts || [];
+        parts = allPartsCal.filter(p => ['PT', 'SUB-ENSAMBLE', 'SUBENSAMBLE'].includes(String(p.product_type || '').toUpperCase()) || !p.product_type);
         machines = (rMach.data || []).filter(m => {
             if (m.area_general_id != null) return activeAgIds.size === 0 || activeAgIds.has(Number(m.area_general_id));
             return activePlantId === 1;

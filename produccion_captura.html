@@ -929,6 +929,7 @@ let currentZebraData = null;
 let partMolds = [];
 let procesos = [];
 let partRoutings = [];
+let mesBomStructures = [];
 let checklistExecutions = [];
 let selectedLoadedWo = null;
 let mesDefects = [];
@@ -1029,16 +1030,18 @@ async function init(){
             : ((await client.from('parts').select('id,part_number,part_name,product_type,unit_of_measure,uom,part_weight_gr,runner_weight_gr,resin_grade,color,cavities,cycle_time_seg,is_archived_duplicate').limit(1000)).data || []);
         parts = (rawParts || []).filter(p => !p.is_archived_duplicate);
 
-        // 5b. Cargar Rutas Estándar (CA01) y Ejecuciones SMED / 1ra Pieza
+        // 5b. Cargar Rutas Estándar (CA01), BOM Resina y Ejecuciones SMED / 1ra Pieza
         try {
-            const [rProc, rRout, rExec] = await Promise.all([
+            const [rProc, rRout, rExec, rBom] = await Promise.all([
                 client.from('procesos').select('*'),
                 window.fetchAllRows ? window.fetchAllRows('part_routings', { filter: q => q.neq('is_active', false), orderBy: 'seq_num' }) : client.from('part_routings').select('*').neq('is_active', false).order('seq_num').then(r => r.data || []),
-                client.from('checklist_executions').select('id, wo_folio, production_order_id, part_id, machine_id, mold_id, execution_type, status, setup_duration_min, created_at').order('created_at', { ascending: false }).limit(50)
+                client.from('checklist_executions').select('id, wo_folio, production_order_id, part_id, machine_id, mold_id, execution_type, status, setup_duration_min, created_at').order('created_at', { ascending: false }).limit(50),
+                window.fetchAllRows ? window.fetchAllRows('bom_structures', { select: 'parent_id, child_id, usage_qty, unit, is_active', filter: q => q.neq('is_active', false), orderBy: 'id' }) : client.from('bom_structures').select('parent_id, child_id, usage_qty, unit, is_active').neq('is_active', false).then(r => r.data || [])
             ]);
             procesos = rProc?.data || [];
             partRoutings = (Array.isArray(rRout) ? rRout : (rRout?.data || [])).filter(r => r.is_active !== false);
             checklistExecutions = rExec?.data || [];
+            mesBomStructures = (Array.isArray(rBom) ? rBom : (rBom?.data || [])).filter(b => b.is_active !== false);
         } catch (_) {}
 
         // 6. Cargar Empleados
@@ -1386,7 +1389,12 @@ function cargarDatosDesdeWO(folio) {
     const pm = partMolds.find(r => String(r.part_id) === String(wo.part_id) && (!wo.mold_id || String(r.mold_id) === String(wo.mold_id)));
     const realPartWeight = Number(pm?.part_weight_gr || partObj?.part_weight_gr || 0);
 
-    // 3b. Auto-llenar ciclo, colada, resina y color reales de Ingeniería
+    // 3b. Auto-llenar ciclo, colada, resina y color reales de Ingeniería / BOM
+    const partByIdMap = new Map(parts.map(p => [String(p.id), p]));
+    const bomChildren = mesBomStructures.filter(b => String(b.parent_id) === String(wo.part_id)).map(b => partByIdMap.get(String(b.child_id))).filter(Boolean);
+    const bomResinChild = bomChildren.find(c => String(c.product_type || '').toUpperCase() === 'RESINA')
+        || bomChildren.find(c => /RESINA|PP|ABS|PC|PA|ASA|PMMA|HIPS|POM|PBT/i.test(`${c.part_name || ''} ${c.resin_grade || ''} ${c.part_number || ''}`));
+
     const ctEl = document.getElementById('cycleTime');
     const cycleVal = Number(pm?.cycle_time_sec || partObj?.cycle_time_seg || 0);
     if (ctEl && cycleVal > 0) ctEl.value = cycleVal;
@@ -1394,9 +1402,11 @@ function cargarDatosDesdeWO(folio) {
     const runnerVal = Number(pm?.runner_weight_gr || partObj?.runner_weight_gr || 0);
     if (rwEl && runnerVal > 0) rwEl.value = runnerVal;
     const resEl = document.getElementById('resinType');
-    if (resEl && partObj?.resin_grade) resEl.value = partObj.resin_grade;
+    const resinLabel = partObj?.resin_grade || bomResinChild?.resin_grade || bomResinChild?.part_number || bomResinChild?.part_name || '';
+    if (resEl && resinLabel) resEl.value = resinLabel;
     const colEl = document.getElementById('resinColor');
-    if (colEl && partObj?.color) colEl.value = partObj.color;
+    const colorLabel = partObj?.color || bomResinChild?.color || '';
+    if (colEl && colorLabel) colEl.value = colorLabel;
 
     // 4. Auto-llenar Parte(s) a Producir: si el molde es Familia (LH + RH), carga todos sus lados
     if (wo.mold_id && poblarPartesDesdeMolde(wo.mold_id, wo)) {
@@ -1432,14 +1442,14 @@ function cargarDatosDesdeWO(folio) {
     // 4c. Mostrar Hoja de Ruta y estatus SMED / 1ra Pieza
     renderWoRoutingPanel(wo);
 
-    // 5. Sugerir Turno según la hora actual
+    // 5. Sugerir Turno según los 2 turnos reales de KRAEM (07:30-18:30 T1 / 20:30-07:30 T2)
     const curHour = new Date().getHours();
-    let suggestedShift = 1;
-    if (curHour >= 6 && curHour < 14) suggestedShift = 1;
-    else if (curHour >= 14 && curHour < 22) suggestedShift = 2;
-    else suggestedShift = 3;
+    const suggestedShift = (curHour >= 7 && curHour < 19) ? '1' : '2';
     const shiftEl = document.getElementById('shiftSelect');
-    if (shiftEl) shiftEl.value = String(suggestedShift);
+    if (shiftEl) {
+        const hasOpt = Array.from(shiftEl.options).some(o => String(o.value) === suggestedShift);
+        shiftEl.value = hasOpt ? suggestedShift : (shiftEl.options[0]?.value || '1');
+    }
 
     // 6. Mostrar Banner Verde de Orden Cargada
     const banner = document.getElementById('woLoadedAlert');
@@ -1480,6 +1490,20 @@ function cargarDatosDesdeWO(folio) {
     renderWoCards();
 }
 
+let _cachedMesPartOptionsHtml = null;
+function ensurePartSelectOptions(sel) {
+    if (!sel || sel.dataset.fullPopulated === '1') return;
+    const curVal = String(sel.value || '');
+    if (_cachedMesPartOptionsHtml === null) {
+        const injectParts = parts.filter(p => !['RESINA', 'COMPONENTE'].includes(String(p.product_type || '').toUpperCase()));
+        const list = injectParts.length ? injectParts : parts;
+        _cachedMesPartOptionsHtml = list.map(p => `<option value="${p.id}">${esc(p.part_number)} - ${esc(p.part_name || '')}</option>`).join('');
+    }
+    sel.innerHTML = _cachedMesPartOptionsHtml;
+    if (curVal) sel.value = curVal;
+    sel.dataset.fullPopulated = '1';
+}
+
 function buildOutputRowElement(cfg = {}) {
     const div = document.createElement('div');
     div.className = 'output-row';
@@ -1491,17 +1515,17 @@ function buildOutputRowElement(cfg = {}) {
     const isBlocked = !!cfg.isBlocked;
     const blockReason = cfg.blockReason || '';
 
-    const options = parts.map(p => {
-        const isSel = String(p.id) === String(partId) ? 'selected' : '';
-        return `<option value="${p.id}" ${isSel}>${esc(p.part_number)} - ${esc(p.part_name || '')}</option>`;
-    }).join('');
+    const selPart = parts.find(p => String(p.id) === String(partId));
+    const options = selPart
+        ? `<option value="${selPart.id}" selected>${esc(selPart.part_number)} - ${esc(selPart.part_name || '')}</option>`
+        : `<option value="${esc(partId)}" selected>Seleccione N/P...</option>`;
 
     div.style.cssText = isBlocked ? 'opacity:0.65;border-left:4px solid var(--danger);' : '';
     div.innerHTML = `
         <div class="grid">
             <div>
                 <label>Parte a Inyectar * ${cfg.isAutoPlan ? '<span class="autoplan-tag">AUTO-PLAN</span>' : ''}</label>
-                <select class="partSelect">${options}</select>
+                <select class="partSelect" onmousedown="ensurePartSelectOptions(this)" onfocus="ensurePartSelectOptions(this)">${options}</select>
             </div>
             <div>
                 <label>Lado</label>

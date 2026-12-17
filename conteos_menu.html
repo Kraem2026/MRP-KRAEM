@@ -743,7 +743,7 @@ async function init() {
 
   const [resInvGen, resParts, resAreas, resLocs] = await Promise.all([
     _client.from('v_inventory_general').select('*'),
-    window.fetchAllRows ? window.fetchAllRows('parts', { client: _client, select: 'id, part_number, description, product_type, unit_of_measure, uom, abc, last_count, next_count', orderBy: 'id' }) : _client.from('parts').select('id, part_number, description, product_type, unit_of_measure, uom, abc, last_count, next_count'),
+    window.fetchAllRows ? window.fetchAllRows('parts', { client: _client, select: 'id, part_number, part_name, product_type, unit_of_measure, uom, abc, last_count, next_count', orderBy: 'id' }) : _client.from('parts').select('id, part_number, part_name, product_type, unit_of_measure, uom, abc, last_count, next_count'),
     _client.from('areas').select('*').order('area_name'),
     _client.from('locations').select('*').order('location_code')
   ]);
@@ -754,39 +754,59 @@ async function init() {
   fixedLocations = rawLocs.filter(l => l.type !== 'Móvil' && l.type !== 'Contenedor');
   mobileContainers = rawLocs.filter(l => (l.type === 'Móvil' || l.type === 'Contenedor') && l.status_operativo !== 'BAJA');
 
-  // Cruzar v_inventory_general con metadatos ABC / fechas / UoM de parts
+  // Cruzar v_inventory_general con metadatos ABC / fechas / UoM de parts y consolidar por parte
   const mapPartsMeta = {};
   allParts.forEach(p => { mapPartsMeta[p.id] = p; mapPartsMeta[p.part_number] = p; });
 
   const hoyStr = new Date().toISOString().split('T')[0];
+  const consolidatedMap = new Map();
 
-  fullInventory = (resInvGen.data || []).map(item => {
+  (resInvGen.data || []).forEach(item => {
     const meta = mapPartsMeta[item.part_id || item.id] || mapPartsMeta[item.part_number] || {};
+    const pid = item.part_id || item.id || meta.id;
+    const key = pid ? `ID_${pid}` : `NP_${String(item.part_number || '').toUpperCase()}`;
     const abc = item.abc || meta.abc || 'C';
     const lastC = item.last_count || meta.last_count || null;
     const nextC = item.next_count || meta.next_count || null;
     const dispLast = lastC ? lastC.split('T')[0] : '---';
     const dispNext = nextC ? nextC.split('T')[0] : '---';
     const uom = window.KraemUom ? KraemUom.getPartUom(meta) : (meta.unit_of_measure || meta.uom || 'PZA');
+    const desc = item.part_name || meta.part_name || item.description || '';
 
     let estado = 'SIN_CONTAR';
     if (nextC) {
       estado = (dispNext <= hoyStr) ? 'VENCIDOS' : 'AL_DIA';
     } else {
-      estado = 'VENCIDOS'; // Si nunca se ha contado, requiere conteo
+      estado = 'VENCIDOS';
     }
 
-    return {
-      ...item,
-      part_id: item.part_id || item.id || meta.id,
-      uom,
-      abc,
-      last_count: lastC,
-      next_count: nextC,
-      display_last: dispLast,
-      display_next: dispNext,
-      estado_prog: estado
-    };
+    if (!consolidatedMap.has(key)) {
+      consolidatedMap.set(key, {
+        ...item,
+        part_id: pid,
+        description: desc,
+        uom,
+        abc,
+        last_count: lastC,
+        next_count: nextC,
+        display_last: dispLast,
+        display_next: dispNext,
+        estado_prog: estado,
+        areasSet: new Set(item.area ? [item.area] : []),
+        total_quantity: Number(item.total_quantity || 0)
+      });
+    } else {
+      const existing = consolidatedMap.get(key);
+      if (item.area) existing.areasSet.add(item.area);
+      existing.total_quantity += Number(item.total_quantity || 0);
+      if (!existing.description && desc) existing.description = desc;
+    }
+  });
+
+  fullInventory = Array.from(consolidatedMap.values()).map(r => {
+    const areasLabel = Array.from(r.areasSet).join(', ');
+    const { areasSet, ...cleanRow } = r;
+    return { ...cleanRow, areas_label: areasLabel };
   });
 
   // Poblar combos de Áreas
@@ -798,7 +818,8 @@ async function init() {
   // Poblar combo de Partes y Carritos en modal Hallazgo
   document.getElementById('hallazgoPartId').innerHTML = allParts.map(p => {
     const u = window.KraemUom ? KraemUom.getPartUom(p) : (p.unit_of_measure || p.uom || 'PZA');
-    return `<option value="${p.id}" data-np="${p.part_number}" data-desc="${p.description || ''}" data-uom="${u}">${p.part_number} - ${p.description || ''} (${u})</option>`;
+    const pDesc = p.part_name || p.description || '';
+    return `<option value="${p.id}" data-np="${p.part_number}" data-desc="${pDesc}" data-uom="${u}">${p.part_number} - ${pDesc} (${u})</option>`;
   }).join('');
   document.getElementById('hallazgoContId').innerHTML = `<option value="">📦 N/A - Sin Contenedor (Suelto)</option>` + mobileContainers.map(c => `<option value="${c.id}" data-code="${c.location_code}">🛒 ${c.location_code}</option>`).join('');
   filtrarUbicacionesHallazgo();
@@ -881,7 +902,10 @@ function filterDataABC() {
       <tr>
         <td style="text-align:center;"><input type="checkbox" class="row-checkbox" data-id="${r.part_id}"></td>
         <td><b style="font-size:13px;">${r.part_number}</b></td>
-        <td style="font-size:11px; color:var(--text-secondary);">${r.description || ''}</td>
+        <td style="font-size:11px; color:var(--text-secondary);">
+          <div>${r.description || '---'}</div>
+          ${r.areas_label ? `<div style="font-size:10px;opacity:0.8;margin-top:2px;">Áreas: ${r.areas_label}</div>` : ''}
+        </td>
         <td><span style="font-weight:700;">${r.project || '-'}</span></td>
         <td style="text-align:center;"><span class="abc-badge" style="background:rgba(37,99,235,0.12);color:var(--primary);font-family:monospace;">${uom}</span></td>
         <td style="text-align:center;"><span class="abc-badge abc-${r.abc || 'C'}">CLASE ${r.abc || 'C'}</span></td>

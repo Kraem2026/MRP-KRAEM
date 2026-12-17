@@ -331,13 +331,19 @@ async function actualizarFiltroMaquinas(){
     mSel.innerHTML = '<option value="">Todas</option>';
 
     try {
-        let query = client.from('mes_machines').select('*').eq('active', true);
+        let query = client.from('mes_machines').select('id, machine_code, area_general_id, active').eq('active', true);
         if(areaId) query = query.eq('area_general_id', areaId);
         const { data: maquinas } = await query.order('machine_code');
-        
-        maquinas?.forEach(m => {
-            mSel.innerHTML += `<option value="${m.id}">${m.machine_code}</option>`;
+
+        const seenCodes = new Set();
+        let opts = '<option value="">Todas</option>';
+        (maquinas || []).forEach(m => {
+            const code = String(m.machine_code || '').trim().toUpperCase();
+            if (code && seenCodes.has(code)) return;
+            if (code) seenCodes.add(code);
+            opts += `<option value="${m.id}">${m.machine_code}</option>`;
         });
+        mSel.innerHTML = opts;
     } catch(e) {
         console.error("Error al actualizar filtro máquinas: ", e);
     }

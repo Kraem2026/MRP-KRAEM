@@ -391,7 +391,7 @@ function renderOee(data) {
       <td><b>${m.code}</b></td>
       <td>${m.name}</td>
       <td>${m.tonnage || '-'} T</td>
-      <td><span class="badge ${m.status === 'Producción' ? 'b-ok' : 'b-info'}">${m.status}</span></td>
+      <td><span class="badge ${m.isParo ? 'b-bad' : (m.status === 'Producción' ? 'b-ok' : 'b-info')}" ${m.paroFolio ? `title="Orden CMMS activa: ${m.paroFolio}"` : ''}>${m.status}</span></td>
       <td>${m.target}%</td>
       <td>${m.cal === null ? 'N/D' : m.cal.toFixed(1) + '%'}</td>
       <td><b>${m.oee === null ? 'N/D' : m.oee.toFixed(1) + '%'}</b></td>
@@ -644,7 +644,7 @@ async function cargarTodo() {
   const activePlantId = window.KraemPlant ? window.KraemPlant.getActivePlant().id : 1;
 
   // DATOS REALES DESDE SUPABASE FILTRADOS POR EL PERÍODO SELECCIONADO Y PLANTA ACTIVA
-  const [rMach, rAreasGen, rRuns, rInsp, rPlan, rOrd, rParts, rIra] = await Promise.all([
+  const [rMach, rAreasGen, rRuns, rInsp, rPlan, rOrd, rParts, rIra, rMtto] = await Promise.all([
     client.from('mes_machines').select('id, machine_code, machine_name, area_general_id, tonnage, status, oee_target_pct').eq('active', true).order('machine_code'),
     client.from('areas_generales').select('id, planta_id, active').eq('active', true),
     client.from('runs').select('id, machine_id, status, start_time, good_pieces, scrap_pieces, oee_availability, oee_performance, oee_quality, oee_pct').gte('start_time', startIso).lte('start_time', endIso).order('id', { ascending: false }).limit(500),
@@ -652,8 +652,17 @@ async function cargarTodo() {
     client.from('production_plan').select('id, part_id, machine_id, planned_qty, plan_date, status').gte('plan_date', startDate).lte('plan_date', endDate).order('plan_date', { ascending: false }).limit(300),
     client.from('production_orders').select('id, folio, part_id, machine_id, quantity_planned, quantity_produced, status, created_at').neq('status', 'CANCELADA').gte('created_at', startIso).lte('created_at', endIso).order('id', { ascending: false }).limit(300),
     window.fetchAllRows ? window.fetchAllRows('parts', { select: 'id, part_number, product_type, unit_of_measure, uom', orderBy: 'id' }) : client.from('parts').select('id, part_number, product_type, unit_of_measure, uom'),
-    client.from('v_history_master').select('*').or('comment.ilike.%[AUDIT_IRA:%,comment.ilike.%Audit: Sis%').gte('created_at', startIso).lte('created_at', endIso).order('created_at', { ascending: false }).limit(500)
+    client.from('v_history_master').select('*').or('comment.ilike.%[AUDIT_IRA:%,comment.ilike.%Audit: Sis%').gte('created_at', startIso).lte('created_at', endIso).order('created_at', { ascending: false }).limit(500),
+    client.from('mtto_ordenes_servicio').select('id, folio, machine_id, machine_code, prioridad, estatus').in('estatus', ['ABIERTO', 'EN_PROCESO']).then(r => r, () => ({ data: [] }))
   ]);
+
+  const paroByMachId = new Map();
+  const paroByMachCode = new Map();
+  (rMtto?.data || []).forEach(t => {
+    if (!String(t.prioridad || '').toUpperCase().includes('PARO')) return;
+    if (t.machine_id != null) paroByMachId.set(Number(t.machine_id), t);
+    if (t.machine_code) paroByMachCode.set(String(t.machine_code).trim().toUpperCase(), t);
+  });
 
   const agFiltered = window.KraemPlant ? window.KraemPlant.filterAreasGenerales(rAreasGen.data || []) : (rAreasGen.data || []);
   const activeAgIds = new Set(agFiltered.map(a => Number(a.id)));
@@ -695,9 +704,13 @@ async function cargarTodo() {
       const mDef = mInsp.reduce((s, r) => s + (Number(r.cant_defectuosa) || 0), 0);
       const mCal = mRuns.length ? avgRunField(mRuns, 'oee_quality') : (mTot > 0 ? ((mTot - mDef) / mTot) * 100 : null);
       const mOee = mRuns.length ? avgRunField(mRuns, 'oee_pct') : mCal;
+      const mParo = paroByMachId.get(Number(m.id)) || paroByMachCode.get(String(m.machine_code || '').trim().toUpperCase()) || null;
       return {
         code: m.machine_code, name: m.machine_name, tonnage: m.tonnage,
-        status: m.status || 'Disponible', target: Number(m.oee_target_pct) || cfgOeeTarget,
+        status: mParo ? 'PARO CMMS' : (m.status || 'Disponible'),
+        isParo: Boolean(mParo),
+        paroFolio: mParo?.folio || '',
+        target: Number(m.oee_target_pct) || cfgOeeTarget,
         cal: mCal, oee: mOee
       };
     })
