@@ -104,7 +104,7 @@ window.fetchAllQuery = async function(queryBuilderFn, pageSize = 1000) {
         'planeacion_requerimientos.html': 'planeacion',
         'calidad_control.html': 'calidad', 'calidad_plan_control.html': 'calidad', 'calidad_ppms_tablero.html': 'calidad', 'calidad_alertas_8d.html': 'calidad', 'control_documental_iso.html': 'calidad', 'analisis.html': 'calidad',
         'produccion_inspeccion_captura.html': 'calidad', 'inspeccion_captura.html': 'calidad',
-        'wms_operaciones.html': 'wms', 'consulta_fifo.html': 'wms', 'historial.html': 'wms', 'conteos_menu.html': 'wms',
+        'wms_operaciones.html': 'wms', 'consulta_fifo.html': 'wms', 'embarques_despacho.html': 'wms', 'historial.html': 'wms', 'conteos_menu.html': 'wms',
         'captura_inventario.html': 'wms', 'ciclicos_lista.html': 'wms', 'inventarios.html': 'wms', 'inventarios_ubicacion.html': 'wms',
         'compras_ordenes.html': 'compras', 'compras_recibo.html': 'compras', 'catalogo_proveedores.html': 'compras',
         'catalogo_plantas.html': 'superadmin',

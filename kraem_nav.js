@@ -52,6 +52,7 @@
 
       // 2.1 Comercial
       'catalogo_clientes.html': { parent: 'dashboard.html', title: 'Catálogo de Clientes', group: '2.1 Comercial' },
+      'embarques_despacho.html': { parent: 'dashboard.html', title: 'Embarques, Despacho FIFO & Retornables', group: '2.1 Comercial' },
 
       // 1.6 Calidad & SGC
       'calidad_control.html': { parent: 'dashboard.html', title: 'Control de Calidad & ISO', group: '1.6 Calidad' },

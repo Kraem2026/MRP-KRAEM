@@ -1,0 +1,2355 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KRAEM | Embarques, Despacho FIFO & Retornables</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="kraem_nav.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.23/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+<style>
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --surface-sub: #f1f5f9;
+    --text: #0f172a;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --emerald: #10b981;
+    --amber: #f59e0b;
+    --rose: #f43f5e;
+    --teal: #14b8a6;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  [data-theme="dark"] {
+    --bg: #090d16;
+    --card: #111827;
+    --surface-sub: #1e293b;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --border: #1e293b;
+    --primary: #3b82f6;
+    --primary-hover: #2563eb;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 14px 18px 36px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+  }
+  .container { max-width: 1520px; margin: 0 auto; }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  /* Top Header */
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 16px;
+    margin-bottom: 12px;
+  }
+  .brand-left { display: flex; align-items: center; gap: 12px; }
+  .brand-badge {
+    font-size: 10px; font-weight: 800; color: var(--primary);
+    background: rgba(59,130,246,0.12); border: 1px solid rgba(59,130,246,0.25);
+    padding: 2px 6px; border-radius: 4px; letter-spacing: 0.4px;
+  }
+  .topbar h1 { margin: 2px 0 0; font-size: 18px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+  .topbar p { margin: 2px 0 0; font-size: 11.5px; color: var(--muted); }
+  .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  /* Buttons */
+  .btn {
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 7px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    text-decoration: none;
+    background: var(--surface-sub);
+    color: var(--text);
+    transition: background .15s, border-color .15s;
+  }
+  .btn:hover { border-color: var(--primary); }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .btn-primary:hover { background: var(--primary-hover); }
+  .btn-emerald { background: var(--emerald); color: #fff; border-color: var(--emerald); }
+  .btn-emerald:hover { filter: brightness(0.95); }
+  .btn-amber { background: rgba(245,158,11,0.14); color: #d97706; border-color: rgba(245,158,11,0.35); }
+  [data-theme="dark"] .btn-amber { color: #fbbf24; }
+  .btn-rose { background: rgba(244,63,94,0.12); color: #e11d48; border-color: rgba(244,63,94,0.3); }
+  [data-theme="dark"] .btn-rose { color: #fb7185; }
+  .btn-sm { padding: 4px 9px; font-size: 11px; border-radius: 6px; }
+  .lang-btn {
+    background: var(--surface-sub); border: 1px solid var(--border);
+    padding: 4px 7px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center;
+  }
+  .lang-btn img { width: 20px; height: 14px; border-radius: 2px; object-fit: cover; }
+
+  /* Defensive SQL Banner */
+  .sql-banner {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    background: rgba(245,158,11,0.12);
+    border: 1px solid rgba(245,158,11,0.4);
+    border-left: 4px solid var(--amber);
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    font-size: 12px;
+  }
+
+  /* Compact Operational KPIs */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .kpi-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 14px;
+    cursor: pointer;
+    transition: border-color .15s;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .kpi-card:hover { border-color: var(--primary); }
+  .kpi-lbl { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; }
+  .kpi-val { font-size: 21px; font-weight: 800; line-height: 1.1; }
+  .kpi-sub { font-size: 11px; color: var(--muted); }
+
+  /* Tabs */
+  .tabs-bar {
+    display: flex;
+    gap: 6px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 6px;
+    margin-bottom: 12px;
+    overflow-x: auto;
+  }
+  .tab-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    padding: 8px 14px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+  }
+  .tab-btn:hover { color: var(--text); background: var(--surface-sub); }
+  .tab-btn.active { background: var(--primary); color: #fff; }
+  .tab-pane { display: none; }
+  .tab-pane.active { display: block; }
+
+  /* Panels & Grids */
+  .split-grid { display: grid; grid-template-columns: 1.05fr 1.25fr; gap: 12px; align-items: start; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  .card-title {
+    font-size: 12px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text);
+    padding-bottom: 8px;
+    margin: 0 0 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field.span-2 { grid-column: span 2; }
+  .field.span-3 { grid-column: span 3; }
+  label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--muted); }
+  input, select, textarea {
+    width: 100%;
+    padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 12.5px;
+    font-family: inherit;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); }
+  .input-with-btn { display: flex; gap: 6px; align-items: center; }
+  .input-with-btn input { flex: 1; }
+
+  /* Tables */
+  .table-wrap {
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--card);
+    max-height: 460px;
+  }
+  table { width: 100%; border-collapse: collapse; min-width: 680px; }
+  th {
+    position: sticky; top: 0; z-index: 2;
+    background: var(--surface-sub);
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  td {
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    vertical-align: middle;
+  }
+  tbody tr:hover td { background: rgba(59,130,246,0.04); }
+  tbody tr.clickable { cursor: pointer; }
+  .num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  /* Status Chips */
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 2px 7px; border-radius: 5px; font-size: 10.5px; font-weight: 700;
+    border: 1px solid transparent; white-space: nowrap;
+  }
+  .chip-emerald { background: rgba(16,185,129,0.12); color: #059669; border-color: rgba(16,185,129,0.28); }
+  .chip-amber   { background: rgba(245,158,11,0.14); color: #d97706; border-color: rgba(245,158,11,0.3); }
+  .chip-rose    { background: rgba(244,63,94,0.13);  color: #e11d48; border-color: rgba(244,63,94,0.3); }
+  .chip-blue    { background: rgba(59,130,246,0.13); color: #2563eb; border-color: rgba(59,130,246,0.28); }
+  .chip-slate   { background: rgba(100,116,139,0.14); color: var(--muted); border-color: rgba(100,116,139,0.25); }
+  [data-theme="dark"] .chip-emerald { color: #34d399; }
+  [data-theme="dark"] .chip-amber   { color: #fbbf24; }
+  [data-theme="dark"] .chip-rose    { color: #fb7185; }
+  [data-theme="dark"] .chip-blue    { color: #60a5fa; }
+
+  /* FIFO Lot List */
+  .fifo-list {
+    display: flex; flex-direction: column; gap: 6px;
+    max-height: 330px; overflow-y: auto; padding-right: 2px;
+  }
+  .fifo-row {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 11px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    background: var(--bg);
+    transition: border-color .15s, background .15s;
+  }
+  .fifo-row:hover { border-color: var(--primary); }
+  .fifo-row.selected { border-color: var(--primary); background: rgba(59,130,246,0.08); }
+  .fifo-row.blocked { opacity: 0.65; border-color: rgba(244,63,94,0.45); background: rgba(244,63,94,0.04); }
+
+  /* Requirements mini-list */
+  .req-list { display: flex; flex-direction: column; gap: 6px; max-height: 185px; overflow-y: auto; }
+  .req-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px;
+    background: var(--bg); cursor: pointer; font-size: 11.5px;
+  }
+  .req-item:hover { border-color: var(--primary); }
+  .req-item.active { border-color: var(--emerald); background: rgba(16,185,129,0.09); }
+
+  /* Slide-over Inspector Drawer */
+  .drawer-backdrop {
+    display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.5); z-index: 1200;
+  }
+  .drawer-backdrop.open { display: block; }
+  .inspector-drawer {
+    position: fixed; top: 0; right: -450px; width: 430px; max-width: 95vw; height: 100vh;
+    background: var(--card); border-left: 1px solid var(--border);
+    z-index: 1250; transition: right .2s ease; display: flex; flex-direction: column;
+    box-shadow: -8px 0 28px rgba(0,0,0,0.22);
+  }
+  .inspector-drawer.open { right: 0; }
+  .drawer-head {
+    padding: 14px 16px; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .drawer-body { padding: 14px 16px; overflow-y: auto; flex: 1; }
+  .drawer-foot {
+    padding: 12px 16px; border-top: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end;
+    background: var(--surface-sub);
+  }
+
+  /* Modal */
+  .modal-backdrop {
+    display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.65);
+    z-index: 1400; align-items: center; justify-content: center; padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    width: 100%; max-width: 540px; max-height: 90vh; overflow-y: auto; padding: 18px;
+  }
+
+  .filter-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 10px; }
+  .filter-bar .field { min-width: 150px; flex: 1; }
+
+  @media (max-width: 1080px) {
+    .split-grid { grid-template-columns: 1fr; }
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 720px) {
+    .form-grid { grid-template-columns: 1fr; }
+    .field.span-2, .field.span-3 { grid-column: span 1; }
+    .kpi-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body data-theme="light">
+<div class="container">
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="brand-left">
+      <button class="btn" onclick="KraemNav.back('dashboard.html')" title="Volver al Menú"><i class="fas fa-arrow-left"></i> Menú</button>
+      <div>
+        <div style="display:flex;align-items:center;gap:6px">
+          <span style="font-weight:900;font-size:15px">KRAEM</span>
+          <span class="brand-badge">by GO·ON</span>
+          <span class="chip chip-blue mono" style="font-size:10px">KR-SYS-EMB-0001 / 0002</span>
+        </div>
+        <h1><i class="fas fa-truck-fast" style="color:var(--emerald)"></i> <span id="lblPageTitle">Embarques, Despacho FIFO &amp; Retornables</span></h1>
+        <p id="lblPageSub">Paso 08 · Selección FIFO blindada contra Cuarentena/Scrap, descuento automático WMS, Packing List ISO y control de empaques en cliente</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <a href="catalogo_clientes.html" class="btn"><i class="fas fa-building"></i> Clientes</a>
+      <a href="consulta_fifo.html" class="btn"><i class="fas fa-boxes-packing"></i> Torre FIFO</a>
+      <button class="lang-btn" onclick="setLang('es')" title="Español"><img src="https://flagcdn.com/w40/mx.png" alt="ES"></button>
+      <button class="lang-btn" onclick="setLang('ko')" title="한국어"><img src="https://flagcdn.com/w40/kr.png" alt="KO"></button>
+      <button class="lang-btn" onclick="setLang('en')" title="English"><img src="https://flagcdn.com/w40/us.png" alt="EN"></button>
+      <button class="btn" onclick="toggleTheme()" title="Cambiar Tema"><i id="themeIcon" class="fas fa-moon"></i></button>
+    </div>
+  </div>
+
+  <!-- DEFENSIVE PRE-SQL BANNER -->
+  <div id="sqlMissingBanner" class="sql-banner">
+    <div>
+      <strong style="color:#d97706"><i class="fas fa-database"></i> Pendiente ejecutar migración SQL en Supabase:</strong>
+      <span id="sqlBannerMsg">Ejecuta el script <code>comercial_embarques_retornables.sql</code> en Supabase → SQL Editor para habilitar el guardado de embarques y retornables.</span>
+    </div>
+    <button class="btn btn-sm btn-amber" onclick="recargarTodo()"><i class="fas fa-rotate"></i> Reintentar conexión</button>
+  </div>
+
+  <!-- COMPACT OPERATIONAL KPIs -->
+  <div class="kpi-grid">
+    <div class="kpi-card" onclick="filtrarDesdeKpi('hoy')">
+      <div class="kpi-lbl"><span id="kLblHoy">Embarques Hoy</span><i class="fas fa-truck-loading" style="color:var(--emerald)"></i></div>
+      <div class="kpi-val mono" id="kpiHoy">0</div>
+      <div class="kpi-sub" id="kpiHoySub">Despachados / entregados hoy</div>
+    </div>
+    <div class="kpi-card" onclick="filtrarDesdeKpi('borrador')">
+      <div class="kpi-lbl"><span id="kLblBorr">Borradores / En Carga</span><i class="fas fa-clipboard-list" style="color:var(--amber)"></i></div>
+      <div class="kpi-val mono" id="kpiBorradores">0</div>
+      <div class="kpi-sub">Pendientes de confirmar salida</div>
+    </div>
+    <div class="kpi-card" onclick="filtrarDesdeKpi('mes')">
+      <div class="kpi-lbl"><span id="kLblMes">Unidades Embarcadas (Mes)</span><i class="fas fa-cubes" style="color:var(--primary)"></i></div>
+      <div class="kpi-val mono" id="kpiMes">0</div>
+      <div class="kpi-sub" id="kpiMesSub">0 remisiones en el mes</div>
+    </div>
+    <div class="kpi-card" onclick="switchTab('retornables')">
+      <div class="kpi-lbl"><span id="kLblRet">Retornables en Planta Cliente</span><i class="fas fa-recycle" style="color:var(--teal)"></i></div>
+      <div class="kpi-val mono" id="kpiRetornables">0</div>
+      <div class="kpi-sub" id="kpiRetSub">Saldo neto pendiente de retorno</div>
+    </div>
+  </div>
+
+  <!-- TABS -->
+  <div class="tabs-bar">
+    <button class="tab-btn active" id="tabBtnNuevo" onclick="switchTab('nuevo')"><i class="fas fa-dolly"></i> <span id="tNuevo">1. Nuevo Embarque &amp; Despacho FIFO</span></button>
+    <button class="tab-btn" id="tabBtnHistorial" onclick="switchTab('historial')"><i class="fas fa-file-invoice"></i> <span id="tHist">2. Historial &amp; Packing List PDF</span></button>
+    <button class="tab-btn" id="tabBtnRetornables" onclick="switchTab('retornables')"><i class="fas fa-recycle"></i> <span id="tRet">3. Control de Retornables por Cliente</span></button>
+  </div>
+
+  <!-- ================= TAB 1: NUEVO EMBARQUE & DESPACHO FIFO ================= -->
+  <div id="paneNuevo" class="tab-pane active">
+    <div class="split-grid">
+      <!-- COLUMNA IZQUIERDA: CABECERA, REQUERIMIENTOS Y BUSCADOR FIFO -->
+      <div>
+        <div class="card">
+          <div class="card-title">
+            <span><i class="fas fa-file-signature" style="color:var(--primary)"></i> Datos del Embarque / Remisión</span>
+            <div style="display:flex;gap:6px;align-items:center">
+              <span id="editDraftBadge" class="chip chip-amber" style="display:none">Editando Borrador</span>
+              <button class="btn btn-sm" onclick="nuevoEmbarqueForm()"><i class="fas fa-broom"></i> Nuevo Folio</button>
+            </div>
+          </div>
+          <div class="form-grid">
+            <div class="field">
+              <label>Folio Embarque *</label>
+              <input id="fFolio" class="mono" style="font-weight:700" placeholder="EMB-2026-0001">
+            </div>
+            <div class="field span-2">
+              <label>Cliente Destino *</label>
+              <select id="fCliente" onchange="alCambiarCliente()">
+                <option value="">-- Seleccionar cliente --</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Planta Destino</label>
+              <input id="fPlantaDest" placeholder="Ej. Planta Pesquería">
+            </div>
+            <div class="field">
+              <label>Fecha Embarque *</label>
+              <input id="fFecha" type="date">
+            </div>
+            <div class="field">
+              <label>Tránsito / RFC</label>
+              <input id="fClienteMeta" readonly style="background:var(--surface-sub)" placeholder="Auto al elegir cliente">
+            </div>
+            <div class="field">
+              <label>Transportista / Línea</label>
+              <input id="fTransportista" placeholder="Ej. Transportes del Norte">
+            </div>
+            <div class="field">
+              <label>Placas Unidad</label>
+              <input id="fPlacas" class="mono" style="text-transform:uppercase" placeholder="ABC-123-X">
+            </div>
+            <div class="field">
+              <label>Nombre del Chofer</label>
+              <input id="fChofer" placeholder="Operador unidad">
+            </div>
+            <div class="field">
+              <label>Sello de Seguridad</label>
+              <input id="fSello" class="mono" style="text-transform:uppercase" placeholder="SL-00942">
+            </div>
+            <div class="field">
+              <label>Factura / Remisión</label>
+              <input id="fFactura" class="mono" style="text-transform:uppercase" placeholder="FAC-1042">
+            </div>
+            <div class="field">
+              <label>OC Cliente (PO)</label>
+              <input id="fOcCliente" class="mono" style="text-transform:uppercase" placeholder="PO-4500192">
+            </div>
+            <div class="field span-3">
+              <label>Observaciones de Embarque</label>
+              <input id="fObs" placeholder="Instrucciones de entrega, ventana de descarga, notas...">
+            </div>
+          </div>
+        </div>
+
+        <!-- REQUERIMIENTOS ABIERTOS -->
+        <div class="card">
+          <div class="card-title">
+            <span><i class="fas fa-clipboard-check" style="color:var(--emerald)"></i> Requerimientos Abiertos del Cliente (Opcional)</span>
+            <span id="reqActiveTag" class="chip chip-emerald" style="display:none"></span>
+          </div>
+          <div id="reqClienteList" class="req-list">
+            <div style="color:var(--muted);font-size:11.5px;padding:6px">Cargando requerimientos abiertos...</div>
+          </div>
+        </div>
+
+        <!-- BUSCADOR FIFO + QR -->
+        <div class="card">
+          <div class="card-title">
+            <span><i class="fas fa-magnifying-glass" style="color:var(--primary)"></i> Selección de Lotes Disponibles (FIFO WMS)</span>
+            <button class="btn btn-sm btn-primary" onclick="abrirModalQR()"><i class="fas fa-qrcode"></i> Escanear QR</button>
+          </div>
+          <div class="filter-bar">
+            <div class="field" style="flex:2">
+              <label>Buscar N° Parte, Lote, Ubicación o Carrito</label>
+              <input id="lotSearch" placeholder="Escribe N/P, lote 2026..., rack o carrito..." oninput="renderFifoLots()">
+            </div>
+            <div class="field" style="max-width:170px">
+              <label>Filtro Área</label>
+              <select id="lotAreaFilter" onchange="renderFifoLots()">
+                <option value="">Todas las áreas</option>
+              </select>
+            </div>
+          </div>
+          <div id="fifoLotsContainer" class="fifo-list">
+            <div style="color:var(--muted);padding:12px;text-align:center">Cargando inventario WMS...</div>
+          </div>
+
+          <!-- AGREGAR LOTE SELECCIONADO AL MANIFIESTO -->
+          <div id="addLineBox" style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--border);">
+            <div style="font-size:11.5px;font-weight:700;margin-bottom:8px;color:var(--primary)" id="selLotLabel">
+              Toca un lote hábil de la lista superior para agregarlo al manifiesto.
+            </div>
+            <div class="form-grid" style="grid-template-columns:1fr 1fr 1fr auto;align-items:end">
+              <div class="field">
+                <label>Cantidad a Embarcar *</label>
+                <input id="addQty" type="number" step="any" min="0" placeholder="0" oninput="recalcSuggestedWeight()">
+              </div>
+              <div class="field">
+                <label>Cajas / Tarimas</label>
+                <input id="addBultos" type="number" min="1" step="1" value="1">
+              </div>
+              <div class="field">
+                <label>Peso Bruto (kg)</label>
+                <input id="addPesoKg" type="number" step="0.01" min="0" value="0">
+              </div>
+              <div>
+                <button class="btn btn-primary" id="btnAddManifest" onclick="agregarAlManifiesto()" disabled><i class="fas fa-plus"></i> Agregar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- COLUMNA DERECHA: MANIFIESTO DE CARGA + RETORNABLES + ACCIONES -->
+      <div>
+        <div class="card">
+          <div class="card-title">
+            <span><i class="fas fa-list-check" style="color:var(--emerald)"></i> Manifiesto de Carga del Embarque</span>
+            <span class="chip chip-blue mono" id="manifestSummaryChip">0 partidas · 0 pzas</span>
+          </div>
+          <div class="table-wrap" style="max-height:360px">
+            <table style="min-width:620px">
+              <thead>
+                <tr>
+                  <th>N° Parte / Desc.</th>
+                  <th>Lote / FIFO</th>
+                  <th>Origen</th>
+                  <th class="num">Cantidad</th>
+                  <th class="num">Bultos</th>
+                  <th class="num">Peso kg</th>
+                  <th style="text-align:right">Quitar</th>
+                </tr>
+              </thead>
+              <tbody id="manifestBody">
+                <tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px">Sin partidas agregadas al manifiesto.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- RETORNABLES EN EL EMBARQUE -->
+        <div class="card">
+          <div class="card-title">
+            <span><i class="fas fa-recycle" style="color:var(--teal)"></i> Empaques Retornables Enviados al Cliente</span>
+            <button class="btn btn-sm" onclick="autoDetectarCarrosManifiesto()"><i class="fas fa-wand-magic-sparkles"></i> Auto-detectar del manifiesto</button>
+          </div>
+          <div class="form-grid" style="grid-template-columns:1.5fr 1fr 90px auto;align-items:end;margin-bottom:10px">
+            <div class="field">
+              <label>Empaque / Contenedor Catálogo</label>
+              <select id="retEmpaqueSel" onchange="alElegirEmpaqueRet()">
+                <option value="">-- Catálogo Empaques (o manual) --</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Código / Descripción *</label>
+              <input id="retCodigoManual" placeholder="Ej. TOTE-RETORNABLE-01">
+            </div>
+            <div class="field">
+              <label>Cant. *</label>
+              <input id="retCantidadAdd" type="number" min="1" step="1" value="1">
+            </div>
+            <div>
+              <button class="btn btn-primary" onclick="agregarRetornableAEmbarque()"><i class="fas fa-plus"></i></button>
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height:180px">
+            <table style="min-width:440px">
+              <thead>
+                <tr><th>Código</th><th>Descripción</th><th class="num">Cantidad</th><th style="text-align:right">Quitar</th></tr>
+              </thead>
+              <tbody id="retEmbBody">
+                <tr><td colspan="4" style="text-align:center;color:var(--muted);padding:12px">Sin empaques retornables ligados a este embarque.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- ACTION FOOTER -->
+        <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div style="font-size:11.5px;color:var(--muted)">
+            <i class="fas fa-shield-halved" style="color:var(--emerald)"></i>
+            Al confirmar despacho se registran salidas <span class="mono">SALIDA</span> en <span class="mono">inventory_movements</span> y cargos de retornables.
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn" id="btnGuardarBorrador" onclick="guardarEmbarque('BORRADOR')"><i class="fas fa-floppy-disk"></i> Guardar Borrador</button>
+            <button class="btn btn-emerald" id="btnConfirmarDespacho" onclick="guardarEmbarque('DESPACHADO')"><i class="fas fa-truck-fast"></i> Confirmar Despacho &amp; Descontar WMS</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= TAB 2: HISTORIAL & PACKING LIST PDF ================= -->
+  <div id="paneHistorial" class="tab-pane">
+    <div class="card">
+      <div class="card-title">
+        <span><i class="fas fa-clock-rotate-left" style="color:var(--primary)"></i> Historial de Embarques &amp; Remisiones (KR-SYS-EMB-0001)</span>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-sm" onclick="exportarHistorialExcel()"><i class="fas fa-file-excel" style="color:var(--emerald)"></i> Exportar Excel</button>
+        </div>
+      </div>
+      <div class="filter-bar">
+        <div class="field" style="flex:2">
+          <label>Buscar Folio, Cliente, Factura, Sello o Placas</label>
+          <input id="hSearch" placeholder="Buscar..." oninput="renderHistorial()">
+        </div>
+        <div class="field">
+          <label>Estatus</label>
+          <select id="hEstatus" onchange="renderHistorial()">
+            <option value="">Todos</option>
+            <option value="BORRADOR">BORRADOR</option>
+            <option value="CARGANDO">CARGANDO</option>
+            <option value="DESPACHADO">DESPACHADO</option>
+            <option value="ENTREGADO">ENTREGADO</option>
+            <option value="CANCELADO">CANCELADO</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Desde</label>
+          <input id="hDesde" type="date" onchange="renderHistorial()">
+        </div>
+        <div class="field">
+          <label>Hasta</label>
+          <input id="hHasta" type="date" onchange="renderHistorial()">
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Folio</th>
+              <th>Fecha</th>
+              <th>Cliente / Planta</th>
+              <th>Transporte / Sello</th>
+              <th>Factura / OC</th>
+              <th class="num">Piezas</th>
+              <th class="num">Bultos</th>
+              <th>Estatus</th>
+              <th style="text-align:right">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="histBody">
+            <tr><td colspan="9" style="text-align:center;color:var(--muted);padding:24px">Cargando historial...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= TAB 3: CONTROL DE RETORNABLES ================= -->
+  <div id="paneRetornables" class="tab-pane">
+    <div class="card">
+      <div class="card-title">
+        <span><i class="fas fa-recycle" style="color:var(--teal)"></i> Balance Neto de Retornables en Planta Cliente (KR-SYS-EMB-0002)</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-sm btn-primary" id="btnNuevoMovRet" onclick="abrirModalRetornable()"><i class="fas fa-plus"></i> Registrar Retorno / Movimiento</button>
+          <button class="btn btn-sm" onclick="generarEstadoCuentaRetornablesPDF()"><i class="fas fa-file-pdf" style="color:var(--rose)"></i> PDF Estado de Cuenta</button>
+          <button class="btn btn-sm" onclick="exportarRetornablesExcel()"><i class="fas fa-file-excel" style="color:var(--emerald)"></i> Exportar Excel</button>
+        </div>
+      </div>
+      <div class="filter-bar">
+        <div class="field">
+          <label>Filtrar Cliente</label>
+          <select id="retFilterCliente" onchange="renderRetornables()">
+            <option value="">Todos los clientes</option>
+          </select>
+        </div>
+        <div class="field" style="flex:2">
+          <label>Buscar Código o Descripción</label>
+          <input id="retSearch" placeholder="Ej. TOTE, CARRO, RACK..." oninput="renderRetornables()">
+        </div>
+      </div>
+      <div class="table-wrap" style="max-height:320px;margin-bottom:14px">
+        <table>
+          <thead>
+            <tr>
+              <th>Cliente</th>
+              <th>Código Retornable</th>
+              <th>Descripción</th>
+              <th class="num">Enviados</th>
+              <th class="num">Devueltos</th>
+              <th class="num">Saldo en Cliente</th>
+              <th>Último Movimiento</th>
+              <th style="text-align:right">Acción Rápida</th>
+            </tr>
+          </thead>
+          <tbody id="retSaldosBody">
+            <tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px">Cargando saldos...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card-title" style="margin-top:8px">
+        <span><i class="fas fa-list" style="color:var(--muted)"></i> Bitácora Reciente de Movimientos de Retornables</span>
+      </div>
+      <div class="table-wrap" style="max-height:300px">
+        <table>
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Cliente</th>
+              <th>Tipo</th>
+              <th>Código</th>
+              <th>Descripción</th>
+              <th class="num">Cantidad</th>
+              <th>Referencia / Chofer</th>
+              <th>Usuario</th>
+            </tr>
+          </thead>
+          <tbody id="retMovsBody">
+            <tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px">Sin movimientos registrados.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SLIDE-OVER INSPECTOR DRAWER -->
+<div id="drawerBackdrop" class="drawer-backdrop" onclick="cerrarDrawer()"></div>
+<div id="inspectorDrawer" class="inspector-drawer">
+  <div class="drawer-head">
+    <div>
+      <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;color:var(--muted)">Inspector de Embarque</div>
+      <h3 id="drwFolio" class="mono" style="margin:2px 0 0;font-size:16px">EMB-2026-0001</h3>
+    </div>
+    <button class="btn btn-sm" onclick="cerrarDrawer()"><i class="fas fa-times"></i></button>
+  </div>
+  <div class="drawer-body" id="drwBody"></div>
+  <div class="drawer-foot" id="drwFoot"></div>
+</div>
+
+<!-- MODAL REGISTRO MOVIMIENTO RETORNABLE -->
+<div id="modalRetornable" class="modal-backdrop" onclick="if(event.target===this)cerrarModalRetornable()">
+  <div class="modal-card">
+    <div class="card-title">
+      <span><i class="fas fa-recycle" style="color:var(--teal)"></i> Registrar Movimiento de Retornables</span>
+      <button class="btn btn-sm" onclick="cerrarModalRetornable()"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="form-grid" style="grid-template-columns:1fr 1fr">
+      <div class="field span-2">
+        <label>Cliente *</label>
+        <select id="mRetCliente"></select>
+      </div>
+      <div class="field">
+        <label>Tipo de Movimiento *</label>
+        <select id="mRetTipo">
+          <option value="RETORNO_CLIENTE">RETORNO DE CLIENTE (Vacíos recibidos)</option>
+          <option value="SALIDA_CLIENTE">SALIDA A CLIENTE (Envío)</option>
+          <option value="AJUSTE_POS">AJUSTE (+) Cargo en cliente</option>
+          <option value="AJUSTE_NEG">AJUSTE (-) Descargo / Baja</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Fecha *</label>
+        <input id="mRetFecha" type="date">
+      </div>
+      <div class="field span-2">
+        <label>Catálogo Empaques (Opcional)</label>
+        <select id="mRetEmpaqueSel" onchange="alElegirModalEmpaqueRet()">
+          <option value="">-- Seleccionar del catálogo --</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Código Retornable *</label>
+        <input id="mRetCodigo" class="mono" style="text-transform:uppercase" placeholder="TOTE-RETORNABLE-01">
+      </div>
+      <div class="field">
+        <label>Cantidad *</label>
+        <input id="mRetCantidad" type="number" min="1" step="1" value="1">
+      </div>
+      <div class="field span-2">
+        <label>Descripción *</label>
+        <input id="mRetDesc" placeholder="Tote Plástico Retornable / Carro / Rack">
+      </div>
+      <div class="field span-2">
+        <label>Referencia / Remisión / Placas</label>
+        <input id="mRetRef" placeholder="Ej. Remisión retorno #451 / Placas">
+      </div>
+      <div class="field span-2">
+        <label>Notas</label>
+        <textarea id="mRetNotas" rows="2"></textarea>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">
+      <button class="btn" onclick="cerrarModalRetornable()">Cancelar</button>
+      <button class="btn btn-primary" id="btnGuardarMovRet" onclick="guardarMovimientoRetornable()"><i class="fas fa-save"></i> Guardar Movimiento</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL QR SCANNER -->
+<div id="modalQR" class="modal-backdrop" onclick="if(event.target===this)cerrarModalQR()">
+  <div class="modal-card" style="max-width:460px">
+    <div class="card-title">
+      <span><i class="fas fa-qrcode" style="color:var(--primary)"></i> Escanear QR de Etiqueta / Carrito / Lote</span>
+      <button class="btn btn-sm" onclick="cerrarModalQR()"><i class="fas fa-times"></i></button>
+    </div>
+    <div id="qrReaderBox" style="width:100%;min-height:240px;border:1px solid var(--border);border-radius:8px;overflow:hidden"></div>
+    <p style="font-size:11px;color:var(--muted);margin:8px 0 0">Apunta la cámara al QR de la tarima, ubicación o número de parte para filtrar automáticamente el lote FIFO.</p>
+  </div>
+</div>
+
+<script>
+const db = window.getSupabaseClient ? window.getSupabaseClient() : window.client;
+let currentUser = null, canEditEmb = true, schemaReady = true;
+let clientesList = [], partsList = [], partsById = {}, areasList = [], empaquesList = [];
+let openReqs = [], stockLots = [], statusMapByPart = {}, fifoOldestKeyByPart = {};
+let ordenesList = [], retSaldosList = [], retMovsList = [];
+let selectedLot = null, linkedReqId = null, editingOrderId = null;
+let manifestItems = [], retEmbItems = [];
+let qrScanner = null, activeDrawerOrder = null;
+
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const todayLocalISO = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+};
+const fmtDate = v => {
+  if (!v) return '-';
+  const s = String(v).slice(0,10);
+  const p = s.split('-');
+  return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : s;
+};
+const fmtQty = (q, uom) => window.KraemUom ? KraemUom.formatQty(q, uom || 'PZA') : `${Number(q||0).toLocaleString('es-MX')} ${uom||'PZA'}`;
+function getPartUom(partId) {
+  const p = partsById[Number(partId)];
+  return window.KraemUom ? KraemUom.getPartUom(p) : ((p && (p.unit_of_measure || p.uom)) || 'PZA');
+}
+function isMissingTableErr(err) {
+  if (!err) return false;
+  const msg = `${err.code || ''} ${err.message || ''} ${err.details || ''}`;
+  return /42P01|PGRST205|does not exist|schema cache|404/i.test(msg);
+}
+function parseFechaDB(v) {
+  if (!v) return new Date(NaN);
+  let s = String(v).trim().replace(' ', 'T');
+  if (!/[zZ]$|[+-]\d{2}(:?\d{2})?$/.test(s)) s += 'Z';
+  return new Date(s);
+}
+function claveFIFO(i) {
+  const lot = String(i.lot_number || '');
+  if (/^20\d{6}$/.test(lot)) return lot;
+  const d = parseFechaDB(i.created_at);
+  if (!isNaN(d.getTime())) return d.getFullYear() + String(d.getMonth()+1).padStart(2,'0') + String(d.getDate()).padStart(2,'0');
+  return '99999999';
+}
+function ordenarFIFO(lista) {
+  return (lista || []).slice().sort((a, b) => {
+    const ka = claveFIFO(a), kb = claveFIFO(b);
+    if (ka !== kb) return ka < kb ? -1 : 1;
+    return (parseFechaDB(a.created_at) - parseFechaDB(b.created_at)) || 0;
+  });
+}
+
+// =========================================================================
+// TEMA & I18N (ES / KO / EN)
+// =========================================================================
+function applyTheme(t) {
+  const theme = t === 'dark' ? 'dark' : 'light';
+  document.body.setAttribute('data-theme', theme);
+  const ic = document.getElementById('themeIcon');
+  if (ic) ic.className = theme === 'dark' ? 'fas fa-sun' : 'fas fa-moon';
+}
+function toggleTheme() {
+  const next = document.body.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  localStorage.setItem('kraem_theme', next);
+  localStorage.setItem('theme', next);
+  applyTheme(next);
+}
+
+const I18N = {
+  es: {
+    pageTitle: 'Embarques, Despacho FIFO & Retornables',
+    pageSub: 'Paso 08 · Selección FIFO blindada contra Cuarentena/Scrap, descuento automático WMS, Packing List ISO y control de empaques en cliente',
+    tNuevo: '1. Nuevo Embarque & Despacho FIFO',
+    tHist: '2. Historial & Packing List PDF',
+    tRet: '3. Control de Retornables por Cliente',
+    kHoy: 'Embarques Hoy',
+    kBorr: 'Borradores / En Carga',
+    kMes: 'Unidades Embarcadas (Mes)',
+    kRet: 'Retornables en Planta Cliente'
+  },
+  ko: {
+    pageTitle: '출하 관리, FIFO 출고 & 회수용 용기 추적',
+    pageSub: 'Step 08 · 격리/스크랩 차단 FIFO 로트 선택, WMS 재고 자동 차감, ISO 패킹리스트 및 고객사 회수용기 정산',
+    tNuevo: '1. 신규 출하 & FIFO 출고',
+    tHist: '2. 출하 이력 & 패킹리스트 PDF',
+    tRet: '3. 고객사별 회수용 용기 관리',
+    kHoy: '금일 출하 건수',
+    kBorr: '임시저장 / 상차중',
+    kMes: '당월 출하 수량',
+    kRet: '고객사 보유 회수용기'
+  },
+  en: {
+    pageTitle: 'Shipments, FIFO Dispatch & Returnables',
+    pageSub: 'Step 08 · Quarantine/Scrap-locked FIFO selection, automatic WMS deduction, ISO Packing List & customer returnable tracking',
+    tNuevo: '1. New Shipment & FIFO Dispatch',
+    tHist: '2. Shipment History & Packing List PDF',
+    tRet: '3. Customer Returnables Control',
+    kHoy: 'Shipments Today',
+    kBorr: 'Drafts / Loading',
+    kMes: 'Units Shipped (Month)',
+    kRet: 'Returnables at Customer'
+  }
+};
+function setLang(l) {
+  localStorage.setItem('kraem_lang', l);
+  localStorage.setItem('lang', l);
+  const t = I18N[l] || I18N.es;
+  document.getElementById('lblPageTitle').textContent = t.pageTitle;
+  document.getElementById('lblPageSub').textContent = t.pageSub;
+  document.getElementById('tNuevo').textContent = t.tNuevo;
+  document.getElementById('tHist').textContent = t.tHist;
+  document.getElementById('tRet').textContent = t.tRet;
+  document.getElementById('kLblHoy').textContent = t.kHoy;
+  document.getElementById('kLblBorr').textContent = t.kBorr;
+  document.getElementById('kLblMes').textContent = t.kMes;
+  document.getElementById('kLblRet').textContent = t.kRet;
+}
+
+function syncPermisos() {
+  canEditEmb = !(window.KraemAuth && typeof KraemAuth.canEdit === 'function')
+    || KraemAuth.canEdit('wms')
+    || KraemAuth.canEdit('planeacion');
+  ['btnGuardarBorrador', 'btnConfirmarDespacho', 'btnAddManifest', 'btnNuevoMovRet', 'btnGuardarMovRet'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && !canEditEmb) {
+      el.disabled = true;
+      el.style.display = 'none';
+    }
+  });
+}
+
+function switchTab(tab) {
+  const map = { nuevo: ['tabBtnNuevo','paneNuevo'], historial: ['tabBtnHistorial','paneHistorial'], retornables: ['tabBtnRetornables','paneRetornables'] };
+  Object.keys(map).forEach(k => {
+    document.getElementById(map[k][0]).classList.toggle('active', k === tab);
+    document.getElementById(map[k][1]).classList.toggle('active', k === tab);
+  });
+}
+
+function filtrarDesdeKpi(tipo) {
+  switchTab('historial');
+  const hoy = todayLocalISO();
+  if (tipo === 'hoy') {
+    document.getElementById('hEstatus').value = '';
+    document.getElementById('hDesde').value = hoy;
+    document.getElementById('hHasta').value = hoy;
+  } else if (tipo === 'borrador') {
+    document.getElementById('hEstatus').value = 'BORRADOR';
+    document.getElementById('hDesde').value = '';
+    document.getElementById('hHasta').value = '';
+  } else {
+    document.getElementById('hEstatus').value = '';
+    document.getElementById('hDesde').value = hoy.slice(0, 8) + '01';
+    document.getElementById('hHasta').value = '';
+  }
+  renderHistorial();
+}
+
+// =========================================================================
+// CARGA DE DATOS MAESTROS Y ESTADO DE INVENTARIO FIFO
+// =========================================================================
+async function cargarCatalogosBase() {
+  const [resCli, resParts, resAreas, resEmp, resReqs] = await Promise.all([
+    db.from('clientes').select('*').order('nombre'),
+    window.fetchAllRows ? window.fetchAllRows('parts', { select: 'id,part_number,part_name,uom,unit_of_measure,product_type,part_type,part_weight_gr,obsolete,is_archived_duplicate', orderBy: 'part_number' }) : db.from('parts').select('id,part_number,part_name,uom,unit_of_measure,product_type,part_type,part_weight_gr').order('part_number'),
+    db.from('areas').select('id,area_name,area_code').order('area_name'),
+    db.from('empaques').select('*').eq('activo', true).order('codigo'),
+    db.from('requerimientos').select('*, parts(part_number,part_name)').in('status', ['ABIERTO', 'PARCIAL']).order('due_date')
+  ]);
+
+  clientesList = (resCli.data || []).filter(c => c.activo !== false);
+  const rawParts = Array.isArray(resParts) ? resParts : (resParts.data || []);
+  partsList = rawParts;
+  partsById = {};
+  rawParts.forEach(p => { partsById[Number(p.id)] = p; });
+  areasList = resAreas.data || [];
+  empaquesList = resEmp.data || [];
+  openReqs = resReqs.data || [];
+
+  // Poblar selects de clientes
+  const optsCli = `<option value="">-- Seleccionar cliente --</option>` +
+    clientesList.map(c => `<option value="${c.id}">${esc(c.nombre)} (${esc(c.codigo)})${c.planta ? ' · ' + esc(c.planta) : ''}</option>`).join('');
+  document.getElementById('fCliente').innerHTML = optsCli;
+  document.getElementById('retFilterCliente').innerHTML = `<option value="">Todos los clientes</option>` +
+    clientesList.map(c => `<option value="${c.id}">${esc(c.nombre)} (${esc(c.codigo)})</option>`).join('');
+  document.getElementById('mRetCliente').innerHTML = optsCli;
+
+  // Poblar filtro áreas
+  document.getElementById('lotAreaFilter').innerHTML = `<option value="">Todas las áreas</option>` +
+    areasList.map(a => `<option value="${esc(a.area_name)}">${esc(a.area_name)}</option>`).join('');
+
+  // Poblar empaques retornables
+  const optsEmp = `<option value="">-- Catálogo Empaques (o manual) --</option>` +
+    empaquesList.map(e => `<option value="${e.id}">${esc(e.codigo)} · ${esc(e.nombre)} (${esc(e.tipo_empaque)})</option>`).join('');
+  document.getElementById('retEmpaqueSel').innerHTML = optsEmp;
+  document.getElementById('mRetEmpaqueSel').innerHTML = optsEmp;
+}
+
+async function cargarStockFifo() {
+  const [resInv, resMarks] = await Promise.all([
+    db.from('v_inventory_by_location').select('*').gt('quantity', 0).order('created_at', { ascending: true }),
+    db.from('inventory_movements').select('id,part_id,lot_number,comment,created_at,status_stock,orden_embarque_folio').ilike('comment', '%[KRAEM_STATUS:%').order('created_at', { ascending: true }).order('id', { ascending: true })
+  ]);
+
+  statusMapByPart = {};
+  (resMarks.data || []).forEach(m => {
+    if (!m.comment || !m.comment.includes('[KRAEM_STATUS:')) return;
+    const ini = m.comment.indexOf('[KRAEM_STATUS:') + 14;
+    const fin = m.comment.indexOf(']', ini);
+    if (fin === -1) return;
+    const partes = m.comment.substring(ini, fin).split('|');
+    const st = String(partes[0] || m.status_stock || 'DISPONIBLE').toUpperCase();
+    let loc = '', cont = '', oe = m.orden_embarque_folio || '';
+    partes.slice(1).forEach(kv => {
+      const idx = kv.indexOf(':');
+      if (idx !== -1) {
+        const k = kv.substring(0, idx).toUpperCase();
+        const v = kv.substring(idx + 1);
+        if (k === 'LOC') loc = v;
+        if (k === 'CONT') cont = v;
+        if (k === 'OE' && !oe) oe = v;
+      }
+    });
+    const pKey = String(m.part_id);
+    if (!statusMapByPart[pKey]) statusMapByPart[pKey] = {};
+    const lotKey = `${(loc || 'SIN UBICACION').toUpperCase()}||${(cont || 'SIN CONTENEDOR').toUpperCase()}||${(m.lot_number || 'S/L').toUpperCase()}`;
+    statusMapByPart[pKey][lotKey] = { status: st, oe };
+  });
+
+  const sorted = ordenarFIFO(resInv.data || []);
+  fifoOldestKeyByPart = {};
+  sorted.forEach(item => {
+    const stInfo = consultarEstatusItem(item);
+    item._status = stInfo.status;
+    item._oe = stInfo.oe;
+    item._blocked = ['CALIDAD', 'RETRABAJO', 'SCRAP'].includes(stInfo.status);
+    item._lotKey = lotUniqueKey(item);
+    if (!item._blocked && !fifoOldestKeyByPart[String(item.part_id)]) {
+      fifoOldestKeyByPart[String(item.part_id)] = item._lotKey;
+    }
+  });
+  stockLots = sorted;
+  renderFifoLots();
+}
+
+function lotUniqueKey(item) {
+  return `${item.part_id}||${item.location_id || 0}||${item.container_id || 0}||${item.lot_number || 'S/L'}`;
+}
+
+function consultarEstatusItem(item) {
+  const areaUp = String(item.area || '').toUpperCase();
+  const locUp = String(item.location || '').toUpperCase();
+  if (areaUp.includes('CUARENTENA') || locUp.includes('CUARENTENA') || locUp.startsWith('CUA')) return { status: 'CALIDAD', oe: '' };
+  if (areaUp.includes('REWORK') || areaUp.includes('RETRABAJO') || locUp.includes('REWORK') || locUp.includes('RETRABAJO') || locUp.startsWith('RWK')) return { status: 'RETRABAJO', oe: '' };
+  if (areaUp.includes('SCRAP') || locUp.includes('SCRAP') || locUp.startsWith('SCR')) return { status: 'SCRAP', oe: '' };
+
+  const pMap = statusMapByPart[String(item.part_id)] || {};
+  const loc = (item.location || 'SIN UBICACION').toUpperCase();
+  const cont = (item.container_code || item.container_id || 'SIN CONTENEDOR').toUpperCase();
+  const lot = (item.lot_number || 'S/L').toUpperCase();
+  return pMap[`${loc}||${cont}||${lot}`] || { status: 'DISPONIBLE', oe: '' };
+}
+
+async function cargarOperacionEmbarques() {
+  let missingSchema = false;
+  let missingMsg = '';
+
+  const [resOrd, resSaldos, resMovs] = await Promise.all([
+    db.from('embarques_ordenes').select('*').order('created_at', { ascending: false }).limit(250),
+    db.from('v_retornables_saldo_cliente').select('*').order('cliente_nombre'),
+    db.from('embarques_retornables_movs').select('*').order('created_at', { ascending: false }).limit(200)
+  ]);
+
+  if (isMissingTableErr(resOrd.error) || isMissingTableErr(resSaldos.error) || isMissingTableErr(resMovs.error)) {
+    missingSchema = true;
+    missingMsg = (resOrd.error || resSaldos.error || resMovs.error).message || '';
+  }
+
+  schemaReady = !missingSchema;
+  const banner = document.getElementById('sqlMissingBanner');
+  banner.style.display = missingSchema ? 'flex' : 'none';
+  if (missingSchema && missingMsg) {
+    document.getElementById('sqlBannerMsg').innerHTML =
+      `Ejecuta el script <code>comercial_embarques_retornables.sql</code> en Supabase → SQL Editor para habilitar el guardado de embarques y retornables. <small style="opacity:.75">(${esc(missingMsg)})</small>`;
+  }
+
+  ordenesList = resOrd.error ? [] : (resOrd.data || []);
+  retSaldosList = resSaldos.error ? [] : (resSaldos.data || []);
+  retMovsList = resMovs.error ? [] : (resMovs.data || []);
+
+  if (!editingOrderId && !document.getElementById('fFolio').value.trim()) {
+    document.getElementById('fFolio').value = sugerirSiguienteFolio();
+  }
+  actualizarKPIs();
+  renderHistorial();
+  renderRetornables();
+}
+
+function sugerirSiguienteFolio() {
+  const yr = new Date().getFullYear();
+  const prefix = `EMB-${yr}-`;
+  let maxNum = 0;
+  ordenesList.forEach(o => {
+    const f = String(o.folio || '');
+    if (f.startsWith(prefix)) {
+      const n = parseInt(f.slice(prefix.length), 10);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  });
+  return `${prefix}${String(maxNum + 1).padStart(4, '0')}`;
+}
+
+function actualizarKPIs() {
+  const hoy = todayLocalISO();
+  const ym = hoy.slice(0, 7);
+  const embHoy = ordenesList.filter(o => (o.estatus === 'DESPACHADO' || o.estatus === 'ENTREGADO') && String(o.fecha_embarque || '').slice(0, 10) === hoy);
+  const borradores = ordenesList.filter(o => o.estatus === 'BORRADOR' || o.estatus === 'CARGANDO');
+  const embMes = ordenesList.filter(o => (o.estatus === 'DESPACHADO' || o.estatus === 'ENTREGADO') && String(o.fecha_embarque || '').startsWith(ym));
+  const totalPzsMes = embMes.reduce((s, o) => s + (Number(o.total_piezas) || 0), 0);
+  const saldoRet = retSaldosList.reduce((s, r) => s + Math.max(0, Number(r.saldo_en_cliente) || 0), 0);
+
+  document.getElementById('kpiHoy').textContent = embHoy.length;
+  document.getElementById('kpiBorradores').textContent = borradores.length;
+  document.getElementById('kpiMes').textContent = totalPzsMes.toLocaleString('es-MX', { maximumFractionDigits: 2 });
+  document.getElementById('kpiMesSub').textContent = `${embMes.length} remisión(es) en ${ym}`;
+  document.getElementById('kpiRetornables').textContent = saldoRet.toLocaleString('es-MX');
+}
+
+// =========================================================================
+// TAB 1: CABECERA, REQUERIMIENTOS, LOTS FIFO Y MANIFIESTO
+// =========================================================================
+function alCambiarCliente() {
+  const cid = Number(document.getElementById('fCliente').value);
+  const cli = clientesList.find(c => Number(c.id) === cid);
+  if (cli) {
+    if (!document.getElementById('fPlantaDest').value.trim()) {
+      document.getElementById('fPlantaDest').value = cli.planta || '';
+    }
+    document.getElementById('fClienteMeta').value = `${cli.dias_transito ?? 1} día(s) tránsito${cli.rfc ? ' · ' + cli.rfc : ''}`;
+  } else {
+    document.getElementById('fClienteMeta').value = '';
+  }
+  renderReqsCliente();
+}
+
+function renderReqsCliente() {
+  const box = document.getElementById('reqClienteList');
+  const cid = Number(document.getElementById('fCliente').value);
+  const cli = clientesList.find(c => Number(c.id) === cid);
+  const cliKeys = cli ? [cli.nombre, cli.codigo].filter(Boolean).map(x => String(x).toUpperCase()) : [];
+
+  const filtered = openReqs.slice().sort((a, b) => {
+    const am = cliKeys.some(k => String(a.cliente || '').toUpperCase().includes(k)) ? 0 : 1;
+    const bm = cliKeys.some(k => String(b.cliente || '').toUpperCase().includes(k)) ? 0 : 1;
+    return am - bm;
+  });
+
+  if (!filtered.length) {
+    box.innerHTML = `<div style="color:var(--muted);font-size:11.5px;padding:6px">Sin requerimientos abiertos en MRP.</div>`;
+    return;
+  }
+
+  box.innerHTML = filtered.slice(0, 25).map(r => {
+    const pn = (r.parts && r.parts.part_number) || `ID-${r.part_id}`;
+    const uom = getPartUom(r.part_id);
+    const isMatchCli = cliKeys.length && cliKeys.some(k => String(r.cliente || '').toUpperCase().includes(k));
+    const isActive = Number(linkedReqId) === Number(r.id);
+    return `
+      <div class="req-item ${isActive ? 'active' : ''}" onclick="seleccionarRequerimiento(${r.id}, '${esc(pn)}')">
+        <div>
+          <span class="mono" style="font-weight:800">${esc(r.folio_demanda || ('REQ-' + r.id))}</span>
+          · <b class="mono">${esc(pn)}</b>
+          <div style="color:var(--muted);font-size:10.5px">
+            Cliente: ${esc(r.cliente || '-')} ${isMatchCli ? '<span class="chip chip-blue" style="padding:0 5px;font-size:9.5px">Match</span>' : ''} · Entrega: ${fmtDate(r.due_date)}
+          </div>
+        </div>
+        <div style="text-align:right">
+          <div class="mono" style="font-weight:800">${fmtQty(r.quantity, uom)}</div>
+          <span class="chip ${r.status === 'PARCIAL' ? 'chip-amber' : 'chip-slate'}" style="font-size:9.5px">${esc(r.status)}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function seleccionarRequerimiento(reqId, partNumber) {
+  if (Number(linkedReqId) === Number(reqId)) {
+    linkedReqId = null;
+    document.getElementById('reqActiveTag').style.display = 'none';
+  } else {
+    linkedReqId = reqId;
+    const tag = document.getElementById('reqActiveTag');
+    tag.style.display = 'inline-flex';
+    tag.textContent = `Ligado REQ #${reqId} (${partNumber})`;
+    document.getElementById('lotSearch').value = partNumber;
+    renderFifoLots();
+  }
+  renderReqsCliente();
+}
+
+function stagedQtyForLotKey(lotKey) {
+  return manifestItems
+    .filter(m => m._lotKey === lotKey)
+    .reduce((s, m) => s + Number(m.cantidad || 0), 0);
+}
+
+function renderFifoLots() {
+  const cont = document.getElementById('fifoLotsContainer');
+  const q = document.getElementById('lotSearch').value.trim().toUpperCase();
+  const areaF = document.getElementById('lotAreaFilter').value.trim().toUpperCase();
+
+  const matches = stockLots.filter(it => {
+    if (areaF && String(it.area || '').toUpperCase() !== areaF) return false;
+    if (!q) return true;
+    const txt = `${it.part_number||''} ${it.part_name||''} ${it.lot_number||''} ${it.location||''} ${it.container_code||''} ${it.area||''}`.toUpperCase();
+    return txt.includes(q);
+  });
+
+  if (!matches.length) {
+    cont.innerHTML = `<div style="color:var(--muted);padding:14px;text-align:center">No hay lotes con existencia que coincidan con el filtro.</div>`;
+    return;
+  }
+
+  cont.innerHTML = matches.slice(0, 60).map((it, idx) => {
+    const uom = getPartUom(it.part_id);
+    const yaManifiesto = stagedQtyForLotKey(it._lotKey);
+    const rem = Math.max(0, Number(it.quantity || 0) - yaManifiesto);
+    const isOldest = fifoOldestKeyByPart[String(it.part_id)] === it._lotKey;
+    const isSel = selectedLot && selectedLot._lotKey === it._lotKey;
+
+    let statusChip = `<span class="chip chip-emerald">HÁBIL</span>`;
+    if (it._status === 'CALIDAD') statusChip = `<span class="chip chip-amber">CUARENTENA / CALIDAD</span>`;
+    else if (it._status === 'RETRABAJO') statusChip = `<span class="chip chip-amber">EN RETRABAJO</span>`;
+    else if (it._status === 'SCRAP') statusChip = `<span class="chip chip-rose">SCRAP</span>`;
+    else if (it._status === 'ASIGNADO') statusChip = `<span class="chip chip-blue">ASIGNADO (${esc(it._oe || 'EMB')})</span>`;
+
+    return `
+      <div class="fifo-row ${it._blocked ? 'blocked' : ''} ${isSel ? 'selected' : ''}" onclick="seleccionarLoteFifo(${stockLots.indexOf(it)})">
+        <div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight:700">
+            <span class="mono">${esc(it.part_number)}</span>
+            <span class="mono" style="color:var(--muted)">Lote: ${esc(it.lot_number || 'S/L')}</span>
+            ${isOldest ? `<span class="chip chip-blue">⭐ FIFO OFICIAL</span>` : ''}
+            ${statusChip}
+          </div>
+          <div style="font-size:11px;color:var(--muted);margin-top:2px">
+            ${esc(it.part_name || '')} · Área: <b>${esc(it.area)}</b> · Ubic: <b class="mono">${esc(it.location || '-')}</b> · ${it.container_code ? '🛒 ' + esc(it.container_code) : '📦 Suelto'}
+          </div>
+        </div>
+        <div style="text-align:right;flex-shrink:0">
+          <div class="mono" style="font-weight:800;font-size:13.5px;color:${it._blocked ? 'var(--rose)' : 'var(--emerald)'}">
+            ${fmtQty(rem, uom)}
+          </div>
+          ${yaManifiesto > 0 ? `<div style="font-size:10px;color:var(--primary)">En manifiesto: ${fmtQty(yaManifiesto, uom)}</div>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function seleccionarLoteFifo(index) {
+  const it = stockLots[index];
+  if (!it) return;
+  if (it._blocked) {
+    if (it._status === 'SCRAP') {
+      alert(`🚫 CANDADO DE SCRAP:\n\nEl lote ${it.lot_number || 'S/L'} en [${it.location}] está en SCRAP y NO puede embarcarse a cliente.`);
+    } else {
+      alert(`🚫 CANDADO DE CALIDAD / CUARENTENA:\n\nEl lote ${it.lot_number || 'S/L'} en [${it.location}] tiene estatus "${it._status}". No se permite su salida hasta que Calidad lo libere.`);
+    }
+    return;
+  }
+
+  const yaManifiesto = stagedQtyForLotKey(it._lotKey);
+  const disponible = Math.max(0, Number(it.quantity || 0) - yaManifiesto);
+  if (disponible <= 0) {
+    return alert('Ya agregaste la totalidad disponible de este lote al manifiesto.');
+  }
+
+  const uom = getPartUom(it.part_id);
+  const isOldest = fifoOldestKeyByPart[String(it.part_id)] === it._lotKey;
+  let fifoOk = isOldest;
+  let fifoNota = '';
+
+  if (!isOldest) {
+    const oldestItem = stockLots.find(x => x._lotKey === fifoOldestKeyByPart[String(it.part_id)]);
+    const oldestRem = oldestItem ? Math.max(0, Number(oldestItem.quantity || 0) - stagedQtyForLotKey(oldestItem._lotKey)) : 0;
+    if (oldestRem > 0 && oldestItem) {
+      const motivo = prompt(
+        `⚠️ ALERTA FIFO: El lote más antiguo disponible de ${it.part_number} es ${oldestItem.lot_number || 'S/L'} en [${oldestItem.location}] (${fmtQty(oldestRem, uom)}).\n\n` +
+        `Si autorizas saltar el FIFO con el lote ${it.lot_number || 'S/L'}, escribe la justificación obligatoria:`
+      );
+      if (!motivo || !motivo.trim()) return;
+      fifoOk = false;
+      fifoNota = motivo.trim();
+    }
+  }
+
+  selectedLot = { ...it, _fifoValidado: fifoOk, _fifoNota: fifoNota };
+  document.getElementById('selLotLabel').innerHTML =
+    `<span class="mono">${esc(it.part_number)}</span> · Lote <span class="mono">${esc(it.lot_number || 'S/L')}</span> · Disponible: <b class="mono">${fmtQty(disponible, uom)}</b>` +
+    (fifoOk ? ` <span class="chip chip-emerald">FIFO OK</span>` : ` <span class="chip chip-amber">Excepción FIFO: ${esc(fifoNota)}</span>`);
+
+  const qtyEl = document.getElementById('addQty');
+  qtyEl.value = disponible;
+  qtyEl.max = disponible;
+  document.getElementById('addBultos').value = 1;
+  recalcSuggestedWeight();
+  document.getElementById('btnAddManifest').disabled = !canEditEmb;
+  renderFifoLots();
+}
+
+function recalcSuggestedWeight() {
+  if (!selectedLot) return;
+  const p = partsById[Number(selectedLot.part_id)];
+  const q = parseFloat(document.getElementById('addQty').value) || 0;
+  const g = Number((p && p.part_weight_gr) || 0);
+  if (g > 0 && q > 0) {
+    document.getElementById('addPesoKg').value = ((g * q) / 1000).toFixed(2);
+  }
+}
+
+function agregarAlManifiesto() {
+  if (!canEditEmb) return alert('Sin permisos para armar embarques.');
+  if (!selectedLot) return alert('Selecciona primero un lote hábil de la lista FIFO.');
+
+  const uom = getPartUom(selectedLot.part_id);
+  const allowDec = window.KraemUom ? KraemUom.isDecimal(uom) : false;
+  const rawQ = parseFloat(document.getElementById('addQty').value);
+  if (!Number.isFinite(rawQ) || rawQ <= 0) return alert('Ingresa una cantidad válida mayor a 0.');
+  if (!allowDec && !Number.isInteger(rawQ)) return alert(`La unidad ${uom} requiere cantidad entera.`);
+  const q = allowDec ? Math.round(rawQ * 10000) / 10000 : Math.round(rawQ);
+
+  const yaManifiesto = stagedQtyForLotKey(selectedLot._lotKey);
+  const disponible = Math.max(0, Number(selectedLot.quantity || 0) - yaManifiesto);
+  if (q > disponible + 1e-6) {
+    return alert(`Stock insuficiente en este lote. Disponible: ${fmtQty(disponible, uom)}.`);
+  }
+
+  const bultos = Math.max(1, parseInt(document.getElementById('addBultos').value, 10) || 1);
+  const pesoKg = Math.max(0, parseFloat(document.getElementById('addPesoKg').value) || 0);
+  const areaObj = areasList.find(a => String(a.area_name || '').toUpperCase() === String(selectedLot.area || '').toUpperCase());
+
+  manifestItems.push({
+    _lotKey: selectedLot._lotKey,
+    requerimiento_id: linkedReqId || null,
+    part_id: Number(selectedLot.part_id),
+    part_number: selectedLot.part_number,
+    part_name: selectedLot.part_name || '',
+    uom,
+    lot_number: selectedLot.lot_number || null,
+    area_origen: selectedLot.area || '',
+    area_id: areaObj ? areaObj.id : null,
+    location_id: selectedLot.location_id || null,
+    location_origen: selectedLot.location || '',
+    container_id: selectedLot.container_id || null,
+    container_code: selectedLot.container_code || null,
+    cantidad: q,
+    cajas_tarimas: bultos,
+    peso_bruto_kg: pesoKg,
+    fifo_validado: selectedLot._fifoValidado !== false,
+    fifo_nota: selectedLot._fifoNota || null
+  });
+
+  selectedLot = null;
+  document.getElementById('selLotLabel').textContent = 'Toca otro lote hábil de la lista superior para agregarlo al manifiesto.';
+  document.getElementById('addQty').value = '';
+  document.getElementById('addPesoKg').value = '0';
+  document.getElementById('btnAddManifest').disabled = true;
+
+  renderManifest();
+  renderFifoLots();
+}
+
+function quitarDeManifiesto(idx) {
+  manifestItems.splice(idx, 1);
+  renderManifest();
+  renderFifoLots();
+}
+
+function renderManifest() {
+  const body = document.getElementById('manifestBody');
+  const totPzs = manifestItems.reduce((s, m) => s + Number(m.cantidad || 0), 0);
+  const totBul = manifestItems.reduce((s, m) => s + Number(m.cajas_tarimas || 0), 0);
+  document.getElementById('manifestSummaryChip').textContent = `${manifestItems.length} partidas · ${totPzs.toLocaleString('es-MX', { maximumFractionDigits: 2 })} uds · ${totBul} bultos`;
+
+  if (!manifestItems.length) {
+    body.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px">Sin partidas agregadas al manifiesto.</td></tr>`;
+    return;
+  }
+
+  body.innerHTML = manifestItems.map((m, i) => `
+    <tr>
+      <td>
+        <b class="mono">${esc(m.part_number)}</b>
+        <div style="font-size:11px;color:var(--muted)">${esc(m.part_name || '')}${m.requerimiento_id ? ` · <span class="chip chip-emerald" style="padding:0 4px;font-size:9.5px">REQ-${m.requerimiento_id}</span>` : ''}</div>
+      </td>
+      <td>
+        <span class="mono">${esc(m.lot_number || 'S/L')}</span>
+        <div>${m.fifo_validado ? '<span class="chip chip-emerald" style="font-size:9.5px">FIFO OK</span>' : `<span class="chip chip-amber" style="font-size:9.5px" title="${esc(m.fifo_nota||'')}">Excepción FIFO</span>`}</div>
+      </td>
+      <td>
+        <div class="mono">${esc(m.location_origen || '-')}</div>
+        <div style="font-size:10.5px;color:var(--muted)">${esc(m.area_origen)} ${m.container_code ? '· 🛒 ' + esc(m.container_code) : ''}</div>
+      </td>
+      <td class="num"><b>${fmtQty(m.cantidad, m.uom)}</b></td>
+      <td class="num">${m.cajas_tarimas}</td>
+      <td class="num">${Number(m.peso_bruto_kg || 0).toFixed(2)}</td>
+      <td style="text-align:right">
+        <button class="btn btn-sm btn-rose" onclick="quitarDeManifiesto(${i})" title="Quitar"><i class="fas fa-trash"></i></button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+// =========================================================================
+// RETORNABLES DENTRO DEL EMBARQUE
+// =========================================================================
+function alElegirEmpaqueRet() {
+  const id = document.getElementById('retEmpaqueSel').value;
+  const emp = empaquesList.find(e => String(e.id) === String(id));
+  if (emp) document.getElementById('retCodigoManual').value = emp.codigo;
+}
+
+function agregarRetornableAEmbarque() {
+  const empId = document.getElementById('retEmpaqueSel').value || null;
+  const emp = empaquesList.find(e => String(e.id) === String(empId));
+  const code = (document.getElementById('retCodigoManual').value.trim() || (emp ? emp.codigo : '')).toUpperCase();
+  const desc = emp ? emp.nombre : `Empaque Retornable ${code}`;
+  const cant = parseInt(document.getElementById('retCantidadAdd').value, 10) || 0;
+  if (!code || cant <= 0) return alert('Indica el código de empaque retornable y una cantidad entera mayor a 0.');
+
+  const existing = retEmbItems.find(x => x.codigo_retornable === code && String(x.empaque_id || '') === String(empId || ''));
+  if (existing) existing.cantidad += cant;
+  else retEmbItems.push({ empaque_id: empId, codigo_retornable: code, descripcion: desc, cantidad: cant });
+
+  document.getElementById('retEmpaqueSel').value = '';
+  document.getElementById('retCodigoManual').value = '';
+  document.getElementById('retCantidadAdd').value = 1;
+  renderRetEmb();
+}
+
+function autoDetectarCarrosManifiesto() {
+  const carros = new Set();
+  manifestItems.forEach(m => { if (m.container_code) carros.add(String(m.container_code).toUpperCase()); });
+  if (!carros.size) return alert('No hay contenedores/carritos escaneados en el manifiesto actual.');
+
+  carros.forEach(cCode => {
+    const empMatch = empaquesList.find(e => e.codigo.toUpperCase() === cCode) || empaquesList.find(e => e.tipo_empaque === 'RETORNABLE_CLIENTE');
+    const code = cCode;
+    const desc = empMatch ? `${empMatch.nombre} (${cCode})` : `Contenedor móvil ${cCode}`;
+    const existing = retEmbItems.find(x => x.codigo_retornable === code);
+    if (!existing) {
+      retEmbItems.push({ empaque_id: empMatch ? empMatch.id : null, codigo_retornable: code, descripcion: desc, cantidad: 1 });
+    }
+  });
+  renderRetEmb();
+}
+
+function renderRetEmb() {
+  const body = document.getElementById('retEmbBody');
+  if (!retEmbItems.length) {
+    body.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:12px">Sin empaques retornables ligados a este embarque.</td></tr>`;
+    return;
+  }
+  body.innerHTML = retEmbItems.map((r, i) => `
+    <tr>
+      <td class="mono"><b>${esc(r.codigo_retornable)}</b></td>
+      <td>${esc(r.descripcion)}</td>
+      <td class="num"><b>${r.cantidad}</b></td>
+      <td style="text-align:right"><button class="btn btn-sm btn-rose" onclick="retEmbItems.splice(${i},1);renderRetEmb()"><i class="fas fa-times"></i></button></td>
+    </tr>
+  `).join('');
+}
+
+function nuevoEmbarqueForm() {
+  editingOrderId = null;
+  linkedReqId = null;
+  selectedLot = null;
+  manifestItems = [];
+  retEmbItems = [];
+  document.getElementById('editDraftBadge').style.display = 'none';
+  document.getElementById('reqActiveTag').style.display = 'none';
+  document.getElementById('fFolio').value = sugerirSiguienteFolio();
+  document.getElementById('fFecha').value = todayLocalISO();
+  ['fPlantaDest','fTransportista','fPlacas','fChofer','fSello','fFactura','fOcCliente','fObs'].forEach(id => {
+    document.getElementById(id).value = '';
+  });
+  renderManifest();
+  renderRetEmb();
+  renderReqsCliente();
+  renderFifoLots();
+}
+
+// =========================================================================
+// GUARDAR BORRADOR O CONFIRMAR DESPACHO ATÓMICO EN WMS
+// =========================================================================
+async function insertInventoryMovementsSafe(rows) {
+  let res = await db.from('inventory_movements').insert(rows).select('id');
+  if (res.error && (res.error.code === '42703' || res.error.code === 'PGRST204' || String(res.error.message || '').includes('uom'))) {
+    const cleanRows = rows.map(({ uom, ...rest }) => rest);
+    res = await db.from('inventory_movements').insert(cleanRows).select('id');
+  }
+  return res;
+}
+
+async function guardarEmbarque(targetStatus) {
+  if (!canEditEmb) return alert('Sin permisos para guardar o despachar embarques.');
+  if (!schemaReady) return alert('Primero ejecuta comercial_embarques_retornables.sql en Supabase → SQL Editor.');
+
+  const folio = document.getElementById('fFolio').value.trim().toUpperCase();
+  const clienteId = Number(document.getElementById('fCliente').value);
+  const fechaEmb = document.getElementById('fFecha').value;
+  const cliObj = clientesList.find(c => Number(c.id) === clienteId);
+
+  if (!folio || !clienteId || !cliObj || !fechaEmb) {
+    return alert('Folio, Cliente Destino y Fecha de Embarque son obligatorios.');
+  }
+  if (!manifestItems.length) {
+    return alert('Agrega al menos una partida al Manifiesto de Carga antes de continuar.');
+  }
+
+  const isDespacho = targetStatus === 'DESPACHADO';
+  if (isDespacho && !confirm(`¿Confirmar DESPACHO oficial del embarque ${folio} para ${cliObj.nombre}?\n\nSe descontará el inventario en WMS mediante movimientos SALIDA y se registrarán los retornables.`)) {
+    return;
+  }
+
+  const btnB = document.getElementById('btnGuardarBorrador');
+  const btnD = document.getElementById('btnConfirmarDespacho');
+  btnB.disabled = true; btnD.disabled = true;
+
+  try {
+    // 1. Validación en vivo de existencias antes de descontar
+    if (isDespacho) {
+      const partIds = [...new Set(manifestItems.map(m => m.part_id))];
+      const { data: liveInv, error: errLive } = await db
+        .from('v_inventory_by_location')
+        .select('*')
+        .in('part_id', partIds)
+        .gt('quantity', 0);
+      if (errLive) throw errLive;
+
+      const liveByKey = {};
+      (liveInv || []).forEach(r => {
+        const k = lotUniqueKey(r);
+        liveByKey[k] = (liveByKey[k] || 0) + Number(r.quantity || 0);
+      });
+      const neededByKey = {};
+      manifestItems.forEach(m => {
+        neededByKey[m._lotKey] = (neededByKey[m._lotKey] || 0) + Number(m.cantidad || 0);
+      });
+      for (const k of Object.keys(neededByKey)) {
+        if (neededByKey[k] > (liveByKey[k] || 0) + 1e-6) {
+          throw new Error(`Stock insuficiente en vivo para el lote [${k}]. Disponible: ${liveByKey[k] || 0}, solicitado: ${neededByKey[k]}. Recarga lotes e intenta de nuevo.`);
+        }
+      }
+    }
+
+    const totalPiezas = manifestItems.reduce((s, m) => s + Number(m.cantidad || 0), 0);
+    const totalBultos = manifestItems.reduce((s, m) => s + Number(m.cajas_tarimas || 0), 0);
+    const pesoBruto = manifestItems.reduce((s, m) => s + Number(m.peso_bruto_kg || 0), 0);
+    const plantId = (window.KraemPlant && KraemPlant.getActivePlant && KraemPlant.getActivePlant()?.id)
+      || (window.KraemAuth && KraemAuth.getPlantId && KraemAuth.getPlantId())
+      || null;
+    const userEmail = (currentUser && currentUser.email) || null;
+    const userId = (currentUser && currentUser.id) || null;
+    if (isDespacho && !userId) throw new Error('Sesión de usuario sin UUID válido para registrar salidas WMS.');
+
+    const headerPayload = {
+      folio,
+      planta_id: plantId,
+      cliente_id: clienteId,
+      cliente_nombre: cliObj.nombre,
+      planta_destino: document.getElementById('fPlantaDest').value.trim() || null,
+      fecha_embarque: fechaEmb,
+      estatus: targetStatus,
+      transportista: document.getElementById('fTransportista').value.trim() || null,
+      placas: document.getElementById('fPlacas').value.trim().toUpperCase() || null,
+      chofer: document.getElementById('fChofer').value.trim() || null,
+      sello: document.getElementById('fSello').value.trim().toUpperCase() || null,
+      factura_remision: document.getElementById('fFactura').value.trim().toUpperCase() || null,
+      orden_compra_cliente: document.getElementById('fOcCliente').value.trim().toUpperCase() || null,
+      observaciones: document.getElementById('fObs').value.trim() || null,
+      total_piezas: totalPiezas,
+      total_bultos: totalBultos,
+      peso_bruto_kg: pesoBruto,
+      updated_at: new Date().toISOString()
+    };
+    if (isDespacho) {
+      headerPayload.despachado_por = userEmail;
+      headerPayload.despachado_at = new Date().toISOString();
+    } else if (!editingOrderId) {
+      headerPayload.creado_por_id = userId;
+      headerPayload.creado_por = userEmail;
+    }
+
+    let orderRow;
+    if (editingOrderId) {
+      const { data, error } = await db.from('embarques_ordenes').update(headerPayload).eq('id', editingOrderId).select().single();
+      if (error) throw error;
+      orderRow = data;
+      await db.from('embarques_det').delete().eq('embarque_id', orderRow.id);
+    } else {
+      const { data, error } = await db.from('embarques_ordenes').insert([headerPayload]).select().single();
+      if (error) throw error;
+      orderRow = data;
+    }
+
+    // 2. Descontar WMS si es DESPACHADO
+    let insertedMovIds = [];
+    if (isDespacho) {
+      const selloTxt = headerPayload.sello ? ` · Sello: ${headerPayload.sello}` : '';
+      const movRows = manifestItems.map(m => ({
+        part_id: Number(m.part_id),
+        quantity: -Math.abs(Number(m.cantidad)),
+        movement_type: 'SALIDA',
+        area: m.area_origen || 'Embarque',
+        area_id: m.area_id || null,
+        from_location_id: m.location_id || null,
+        from_container_id: m.container_id || null,
+        to_location_id: null,
+        to_container_id: null,
+        lot_number: m.lot_number || null,
+        uom: m.uom || 'PZA',
+        orden_embarque_folio: folio,
+        cliente_destino: cliObj.nombre,
+        requerimiento_id: m.requerimiento_id || null,
+        user_id: userId,
+        comment: `Despacho ${folio} · Cliente: ${cliObj.nombre}${selloTxt}`
+      }));
+      const resMov = await insertInventoryMovementsSafe(movRows);
+      if (resMov.error) throw resMov.error;
+      insertedMovIds = (resMov.data || []).map(x => x.id);
+    }
+
+    // 3. Insertar detalle de embarque
+    const detRows = manifestItems.map((m, idx) => ({
+      embarque_id: orderRow.id,
+      requerimiento_id: m.requerimiento_id || null,
+      part_id: Number(m.part_id),
+      part_number: m.part_number,
+      part_name: m.part_name || null,
+      uom: m.uom || 'PZA',
+      lot_number: m.lot_number || null,
+      area_origen: m.area_origen || null,
+      area_id: m.area_id || null,
+      location_id: m.location_id || null,
+      location_origen: m.location_origen || null,
+      container_id: m.container_id || null,
+      container_code: m.container_code || null,
+      cantidad: Number(m.cantidad),
+      cajas_tarimas: Number(m.cajas_tarimas) || 1,
+      peso_bruto_kg: Number(m.peso_bruto_kg) || 0,
+      fifo_validado: m.fifo_validado !== false,
+      fifo_nota: m.fifo_nota || null,
+      inventory_movement_id: insertedMovIds[idx] || null
+    }));
+    const { error: errDet } = await db.from('embarques_det').insert(detRows);
+    if (errDet) throw errDet;
+
+    // 4. Actualizar estatus de requerimientos ligados si es DESPACHADO
+    if (isDespacho) {
+      const reqIds = [...new Set(manifestItems.map(m => m.requerimiento_id).filter(Boolean))];
+      for (const rId of reqIds) {
+        const reqObj = openReqs.find(r => Number(r.id) === Number(rId));
+        if (!reqObj) continue;
+        const { data: allShipped } = await db
+          .from('embarques_det')
+          .select('cantidad, embarques_ordenes!inner(estatus)')
+          .eq('requerimiento_id', rId)
+          .in('embarques_ordenes.estatus', ['DESPACHADO', 'ENTREGADO']);
+        const sumQty = (allShipped || []).reduce((s, d) => s + Number(d.cantidad || 0), 0);
+        const newReqStatus = sumQty >= Number(reqObj.quantity || 0) ? 'ATENDIDO' : 'PARCIAL';
+        await db.from('requerimientos').update({ status: newReqStatus, updated_at: new Date().toISOString() }).eq('id', rId);
+      }
+
+      // 5. Registrar salidas de retornables
+      if (retEmbItems.length) {
+        const retRows = retEmbItems.map(r => ({
+          planta_id: plantId,
+          cliente_id: clienteId,
+          cliente_nombre: cliObj.nombre,
+          embarque_id: orderRow.id,
+          empaque_id: r.empaque_id || null,
+          codigo_retornable: r.codigo_retornable,
+          descripcion: r.descripcion,
+          tipo_movimiento: 'SALIDA_CLIENTE',
+          cantidad: Number(r.cantidad),
+          referencia: `${folio}${headerPayload.placas ? ' · ' + headerPayload.placas : ''}`,
+          fecha_movimiento: fechaEmb,
+          usuario_id: userId,
+          usuario_email: userEmail,
+          notas: `Envío automático en despacho ${folio}`
+        }));
+        const { error: errRet } = await db.from('embarques_retornables_movs').insert(retRows);
+        if (errRet) console.warn('Aviso retornables:', errRet.message);
+      }
+    }
+
+    await recargarTodo();
+    nuevoEmbarqueForm();
+    if (isDespacho) {
+      if (confirm(`✅ Embarque ${folio} DESPACHADO correctamente con descuento FIFO en WMS.\n\n¿Deseas descargar el Packing List PDF (KR-SYS-EMB-0001) ahora?`)) {
+        await generarPackingListPDF(orderRow.id);
+      }
+      switchTab('historial');
+    } else {
+      alert(`💾 Borrador ${folio} guardado correctamente.`);
+      switchTab('historial');
+    }
+  } catch (err) {
+    alert('❌ Error al guardar embarque: ' + (err.message || err));
+  } finally {
+    btnB.disabled = !canEditEmb;
+    btnD.disabled = !canEditEmb;
+  }
+}
+
+// =========================================================================
+// TAB 2: HISTORIAL, INSPECTOR DRAWER & PACKING LIST PDF (KR-SYS-EMB-0001)
+// =========================================================================
+function badgeEstatusHtml(st) {
+  const map = {
+    BORRADOR: 'chip-slate',
+    CARGANDO: 'chip-amber',
+    DESPACHADO: 'chip-blue',
+    ENTREGADO: 'chip-emerald',
+    CANCELADO: 'chip-rose'
+  };
+  return `<span class="chip ${map[st] || 'chip-slate'}">${esc(st)}</span>`;
+}
+
+function renderHistorial() {
+  const body = document.getElementById('histBody');
+  const q = document.getElementById('hSearch').value.trim().toUpperCase();
+  const est = document.getElementById('hEstatus').value;
+  const desde = document.getElementById('hDesde').value;
+  const hasta = document.getElementById('hHasta').value;
+
+  const rows = ordenesList.filter(o => {
+    if (est && o.estatus !== est) return false;
+    const f = String(o.fecha_embarque || '').slice(0, 10);
+    if (desde && f < desde) return false;
+    if (hasta && f > hasta) return false;
+    if (q) {
+      const txt = `${o.folio||''} ${o.cliente_nombre||''} ${o.planta_destino||''} ${o.factura_remision||''} ${o.sello||''} ${o.placas||''}`.toUpperCase();
+      if (!txt.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!rows.length) {
+    body.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:24px">${schemaReady ? 'Sin embarques registrados con estos filtros.' : 'Sin datos (pendiente ejecutar migración SQL).'}</td></tr>`;
+    return;
+  }
+
+  body.innerHTML = rows.map(o => `
+    <tr class="clickable" onclick="abrirDrawer(${o.id})">
+      <td class="mono"><b>${esc(o.folio)}</b></td>
+      <td class="mono">${fmtDate(o.fecha_embarque)}</td>
+      <td><b>${esc(o.cliente_nombre)}</b><div style="font-size:11px;color:var(--muted)">${esc(o.planta_destino || '-')}</div></td>
+      <td>${esc(o.transportista || '-')}<div class="mono" style="font-size:10.5px;color:var(--muted)">${esc(o.placas || '')} ${o.sello ? '· Sello ' + esc(o.sello) : ''}</div></td>
+      <td class="mono">${esc(o.factura_remision || '-')}<div style="font-size:10.5px;color:var(--muted)">${esc(o.orden_compra_cliente || '')}</div></td>
+      <td class="num"><b>${Number(o.total_piezas || 0).toLocaleString('es-MX', { maximumFractionDigits: 2 })}</b></td>
+      <td class="num">${o.total_bultos || 0}</td>
+      <td>${badgeEstatusHtml(o.estatus)}</td>
+      <td style="text-align:right;white-space:nowrap" onclick="event.stopPropagation()">
+        <button class="btn btn-sm" onclick="generarPackingListPDF(${o.id})" title="Packing List PDF"><i class="fas fa-file-pdf" style="color:var(--rose)"></i> PDF</button>
+        <button class="btn btn-sm" onclick="abrirDrawer(${o.id})"><i class="fas fa-eye"></i></button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+async function abrirDrawer(orderId) {
+  const o = ordenesList.find(x => Number(x.id) === Number(orderId));
+  if (!o) return;
+  activeDrawerOrder = o;
+
+  const [{ data: dets }, { data: rets }] = await Promise.all([
+    db.from('embarques_det').select('*').eq('embarque_id', o.id).order('id'),
+    db.from('embarques_retornables_movs').select('*').eq('embarque_id', o.id).order('id')
+  ]);
+
+  document.getElementById('drwFolio').textContent = o.folio;
+  document.getElementById('drwBody').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      ${badgeEstatusHtml(o.estatus)}
+      <span class="mono" style="font-size:11.5px;color:var(--muted)">Fecha: ${fmtDate(o.fecha_embarque)}</span>
+    </div>
+    <div style="border:1px solid var(--border);border-radius:8px;padding:10px;font-size:12px;margin-bottom:12px;background:var(--bg)">
+      <div><b>Cliente:</b> ${esc(o.cliente_nombre)}</div>
+      <div><b>Planta Destino:</b> ${esc(o.planta_destino || '-')}</div>
+      <div><b>Transporte / Placas:</b> ${esc(o.transportista || '-')} · <span class="mono">${esc(o.placas || '-')}</span></div>
+      <div><b>Chofer / Sello:</b> ${esc(o.chofer || '-')} · <span class="mono">${esc(o.sello || '-')}</span></div>
+      <div><b>Factura / OC:</b> <span class="mono">${esc(o.factura_remision || '-')} / ${esc(o.orden_compra_cliente || '-')}</span></div>
+      ${o.despachado_por ? `<div style="margin-top:4px;color:var(--muted)"><b>Despachó:</b> ${esc(o.despachado_por)}</div>` : ''}
+      ${o.observaciones ? `<div style="margin-top:4px"><b>Obs:</b> ${esc(o.observaciones)}</div>` : ''}
+    </div>
+
+    <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--muted);margin-bottom:6px">Partidas Embarcadas (${(dets||[]).length})</div>
+    <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px">
+      ${(dets || []).map(d => `
+        <div style="border:1px solid var(--border);border-radius:7px;padding:8px;font-size:11.5px;display:flex;justify-content:space-between;gap:8px">
+          <div>
+            <b class="mono">${esc(d.part_number)}</b> · <span class="mono">${esc(d.lot_number || 'S/L')}</span>
+            <div style="color:var(--muted)">${esc(d.location_origen || '-')} ${d.container_code ? '· 🛒 ' + esc(d.container_code) : ''}</div>
+            ${d.fifo_validado ? '<span class="chip chip-emerald" style="font-size:9.5px">FIFO OK</span>' : `<span class="chip chip-amber" style="font-size:9.5px">Excepción: ${esc(d.fifo_nota||'')}</span>`}
+          </div>
+          <div style="text-align:right">
+            <b class="mono">${fmtQty(d.cantidad, d.uom)}</b>
+            <div style="color:var(--muted)">${d.cajas_tarimas} bultos · ${Number(d.peso_bruto_kg||0).toFixed(1)} kg</div>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+
+    ${(rets && rets.length) ? `
+      <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--muted);margin-bottom:6px">Retornables Enviados (${rets.length})</div>
+      ${rets.map(r => `<div style="font-size:11.5px;padding:4px 0;border-bottom:1px dashed var(--border)"><b class="mono">${esc(r.codigo_retornable)}</b> · ${esc(r.descripcion)}: <b class="mono">${r.cantidad}</b></div>`).join('')}
+    ` : ''}
+  `;
+
+  let btns = `<button class="btn btn-sm" onclick="generarPackingListPDF(${o.id})"><i class="fas fa-file-pdf" style="color:var(--rose)"></i> Packing List PDF (KR-SYS-EMB-0001)</button>`;
+  if (canEditEmb && o.estatus === 'BORRADOR') {
+    btns = `
+      <button class="btn btn-sm btn-rose" onclick="cancelarBorrador(${o.id})"><i class="fas fa-ban"></i> Cancelar Borrador</button>
+      <button class="btn btn-sm btn-primary" onclick="cargarBorradorEnEditor(${o.id})"><i class="fas fa-pen"></i> Cargar en Editor / Despachar</button>
+    ` + btns;
+  } else if (canEditEmb && o.estatus === 'DESPACHADO') {
+    btns = `<button class="btn btn-sm btn-emerald" onclick="marcarEntregado(${o.id})"><i class="fas fa-check-double"></i> Marcar Entregado</button>` + btns;
+  }
+  document.getElementById('drwFoot').innerHTML = btns;
+
+  document.getElementById('drawerBackdrop').classList.add('open');
+  document.getElementById('inspectorDrawer').classList.add('open');
+}
+
+function cerrarDrawer() {
+  document.getElementById('drawerBackdrop').classList.remove('open');
+  document.getElementById('inspectorDrawer').classList.remove('open');
+}
+
+async function cargarBorradorEnEditor(orderId) {
+  const o = ordenesList.find(x => Number(x.id) === Number(orderId));
+  if (!o) return;
+  const { data: dets } = await db.from('embarques_det').select('*').eq('embarque_id', o.id).order('id');
+
+  cerrarDrawer();
+  switchTab('nuevo');
+  editingOrderId = o.id;
+  document.getElementById('editDraftBadge').style.display = 'inline-flex';
+  document.getElementById('fFolio').value = o.folio || '';
+  document.getElementById('fCliente').value = o.cliente_id || '';
+  alCambiarCliente();
+  document.getElementById('fPlantaDest').value = o.planta_destino || '';
+  document.getElementById('fFecha').value = String(o.fecha_embarque || todayLocalISO()).slice(0, 10);
+  document.getElementById('fTransportista').value = o.transportista || '';
+  document.getElementById('fPlacas').value = o.placas || '';
+  document.getElementById('fChofer').value = o.chofer || '';
+  document.getElementById('fSello').value = o.sello || '';
+  document.getElementById('fFactura').value = o.factura_remision || '';
+  document.getElementById('fOcCliente').value = o.orden_compra_cliente || '';
+  document.getElementById('fObs').value = o.observaciones || '';
+
+  manifestItems = (dets || []).map(d => ({
+    _lotKey: `${d.part_id}||${d.location_id || 0}||${d.container_id || 0}||${d.lot_number || 'S/L'}`,
+    requerimiento_id: d.requerimiento_id || null,
+    part_id: Number(d.part_id),
+    part_number: d.part_number,
+    part_name: d.part_name || '',
+    uom: d.uom || getPartUom(d.part_id),
+    lot_number: d.lot_number || null,
+    area_origen: d.area_origen || '',
+    area_id: d.area_id || null,
+    location_id: d.location_id || null,
+    location_origen: d.location_origen || '',
+    container_id: d.container_id || null,
+    container_code: d.container_code || null,
+    cantidad: Number(d.cantidad),
+    cajas_tarimas: Number(d.cajas_tarimas) || 1,
+    peso_bruto_kg: Number(d.peso_bruto_kg) || 0,
+    fifo_validado: d.fifo_validado !== false,
+    fifo_nota: d.fifo_nota || null
+  }));
+  renderManifest();
+  renderFifoLots();
+}
+
+async function cancelarBorrador(orderId) {
+  if (!confirm('¿Cancelar este borrador de embarque?')) return;
+  const { error } = await db.from('embarques_ordenes').update({ estatus: 'CANCELADO', updated_at: new Date().toISOString() }).eq('id', orderId);
+  if (error) return alert(error.message);
+  cerrarDrawer();
+  await recargarTodo();
+}
+
+async function marcarEntregado(orderId) {
+  if (!confirm('¿Confirmar recepción / entrega en planta cliente?')) return;
+  const { error } = await db.from('embarques_ordenes').update({ estatus: 'ENTREGADO', entregado_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', orderId);
+  if (error) return alert(error.message);
+  cerrarDrawer();
+  await recargarTodo();
+}
+
+function exportarHistorialExcel() {
+  if (typeof XLSX === 'undefined') return alert('Librería XLSX no cargada.');
+  const rows = ordenesList.map(o => ({
+    Folio: o.folio,
+    Fecha: fmtDate(o.fecha_embarque),
+    Cliente: o.cliente_nombre,
+    Planta_Destino: o.planta_destino || '',
+    Estatus: o.estatus,
+    Transportista: o.transportista || '',
+    Placas: o.placas || '',
+    Chofer: o.chofer || '',
+    Sello: o.sello || '',
+    Factura_Remision: o.factura_remision || '',
+    OC_Cliente: o.orden_compra_cliente || '',
+    Total_Piezas: Number(o.total_piezas || 0),
+    Total_Bultos: o.total_bultos || 0,
+    Peso_Bruto_Kg: Number(o.peso_bruto_kg || 0)
+  }));
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.json_to_sheet(rows);
+  XLSX.utils.book_append_sheet(wb, ws, 'Embarques');
+  XLSX.writeFile(wb, `KRAEM_Embarques_${todayLocalISO()}.xlsx`);
+}
+
+// =========================================================================
+// PACKING LIST PDF (KR-SYS-EMB-0001) — PIE DE PÁGINA ISO SIN TRASLAPE
+// =========================================================================
+async function generarPackingListPDF(orderId) {
+  if (!window.jspdf || !window.jspdf.jsPDF) return alert('Librería jsPDF no disponible.');
+  const o = ordenesList.find(x => Number(x.id) === Number(orderId));
+  if (!o) return;
+  const cli = clientesList.find(c => Number(c.id) === Number(o.cliente_id)) || {};
+
+  const [{ data: dets }, { data: rets }] = await Promise.all([
+    db.from('embarques_det').select('*').eq('embarque_id', o.id).order('id'),
+    db.from('embarques_retornables_movs').select('*').eq('embarque_id', o.id).order('id')
+  ]);
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+
+  // Header
+  doc.setFillColor(15, 23, 42);
+  doc.rect(12, 10, pageW - 24, 18, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  doc.text('KRAEM INDUSTRIAL · PACKING LIST / REMISIÓN OFICIAL DE EMBARQUE', 16, 18);
+  doc.setFontSize(9);
+  doc.setFont('helvetica', 'normal');
+  doc.text('Control de Despacho FIFO y Trazabilidad SGC ISO 9001 / IATF 16949', 16, 24);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text(String(o.folio || ''), pageW - 16, 18, { align: 'right' });
+  doc.setFontSize(8.5);
+  doc.text(`Estatus: ${o.estatus || ''}`, pageW - 16, 24, { align: 'right' });
+
+  // Client & Transport boxes
+  doc.setTextColor(15, 23, 42);
+  doc.setDrawColor(203, 213, 225);
+  doc.rect(12, 32, 94, 28);
+  doc.rect(110, 32, pageW - 122, 28);
+
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
+  doc.text('CLIENTE & DESTINO', 15, 37);
+  doc.text('TRANSPORTE & REFERENCIAS', 113, 37);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
+  doc.text(`Cliente: ${o.cliente_nombre || '-'}`, 15, 42);
+  doc.text(`RFC / Tax ID: ${cli.rfc || '-'}`, 15, 47);
+  doc.text(`Planta Destino: ${o.planta_destino || cli.planta || '-'}`, 15, 52);
+  doc.text(`Fecha Embarque: ${fmtDate(o.fecha_embarque)}`, 15, 57);
+
+  doc.text(`Línea / Placas: ${o.transportista || '-'} · ${o.placas || '-'}`, 113, 42);
+  doc.text(`Chofer: ${o.chofer || '-'}`, 113, 47);
+  doc.text(`Sello Seguridad: ${o.sello || '-'}`, 113, 52);
+  doc.text(`Factura / OC: ${o.factura_remision || '-'} / ${o.orden_compra_cliente || '-'}`, 113, 57);
+
+  // Partidas table
+  const bodyRows = (dets || []).map((d, idx) => [
+    idx + 1,
+    d.part_number,
+    d.part_name || '-',
+    d.lot_number || 'S/L',
+    `${d.location_origen || '-'}${d.container_code ? ' / ' + d.container_code : ''}`,
+    d.cajas_tarimas || 1,
+    fmtQty(d.cantidad, d.uom),
+    Number(d.peso_bruto_kg || 0).toFixed(2)
+  ]);
+
+  doc.autoTable({
+    startY: 64,
+    margin: { left: 12, right: 12, bottom: 26 },
+    head: [['#', 'N° Parte', 'Descripción', 'Lote FIFO', 'Ubic. / Carro', 'Bultos', 'Cantidad', 'Peso (kg)']],
+    body: bodyRows.length ? bodyRows : [['-', 'Sin partidas', '-', '-', '-', 0, '0', '0.00']],
+    foot: [['', '', 'TOTALES EMBARQUE', '', '', o.total_bultos || 0, Number(o.total_piezas || 0).toLocaleString('es-MX', { maximumFractionDigits: 2 }), Number(o.peso_bruto_kg || 0).toFixed(2)]],
+    styles: { fontSize: 7.5, cellPadding: 2 },
+    headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: 'bold' },
+    footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: 'bold' }
+  });
+
+  let curY = doc.lastAutoTable.finalY + 6;
+
+  // Returnables sub-table
+  if (rets && rets.length) {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
+    doc.text('EMPAQUES RETORNABLES ASIGNADOS AL EMBARQUE', 12, curY);
+    doc.autoTable({
+      startY: curY + 2,
+      margin: { left: 12, right: 12, bottom: 26 },
+      head: [['Código Retornable', 'Descripción', 'Cantidad', 'Referencia']],
+      body: rets.map(r => [r.codigo_retornable, r.descripcion, r.cantidad, r.referencia || o.folio]),
+      styles: { fontSize: 7.5, cellPadding: 2 },
+      headStyles: { fillColor: [20, 184, 166], textColor: 255, fontStyle: 'bold' }
+    });
+    curY = doc.lastAutoTable.finalY + 8;
+  }
+
+  // Signature lines
+  if (curY > pageH - 42) { doc.addPage(); curY = 25; }
+  const sigY = Math.max(curY + 14, pageH - 36);
+  doc.setDrawColor(100, 116, 139);
+  doc.setFontSize(7.5); doc.setFont('helvetica', 'bold');
+  [
+    { x1: 16, x2: 68, lbl: 'EMBARQUES KRAEM (Elaboró)' },
+    { x1: 82, x2: 134, lbl: 'OPERADOR / CHOFER (Transporta)' },
+    { x1: 148, x2: 200, lbl: 'RECIBO PLANTA CLIENTE' }
+  ].forEach(s => {
+    doc.line(s.x1, sigY, s.x2, sigY);
+    doc.text(s.lbl, (s.x1 + s.x2) / 2, sigY + 4, { align: 'center' });
+  });
+
+  // Non-overlapping ISO footer
+  const totalPages = doc.internal.getNumberOfPages();
+  const nowStr = new Date().toLocaleDateString('es-MX') + ' ' + new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+  for (let i = 1; i <= totalPages; i++) {
+    doc.setPage(i);
+    doc.setDrawColor(203, 213, 225);
+    doc.line(12, pageH - 13, pageW - 12, pageH - 13);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.8);
+    doc.setTextColor(71, 85, 105);
+    doc.text('DOCUMENTO CONTROLADO SGC ISO 9001 | KR-SYS-EMB-0001 | REV 01', 12, pageH - 8);
+    doc.text(`Emisión: ${nowStr}`, 132, pageH - 8);
+    doc.text(`Página ${i} de ${totalPages}`, 204, pageH - 8, { align: 'right' });
+  }
+
+  doc.save(`${o.folio}_PackingList_KR-SYS-EMB-0001.pdf`);
+}
+
+// =========================================================================
+// TAB 3: CONTROL DE RETORNABLES POR CLIENTE & PDF KR-SYS-EMB-0002
+// =========================================================================
+function renderRetornables() {
+  const cId = document.getElementById('retFilterCliente').value;
+  const q = document.getElementById('retSearch').value.trim().toUpperCase();
+
+  const saldosFiltered = retSaldosList.filter(r => {
+    if (cId && String(r.cliente_id) !== String(cId)) return false;
+    if (q && !`${r.cliente_nombre||''} ${r.codigo_retornable||''} ${r.descripcion||''}`.toUpperCase().includes(q)) return false;
+    return true;
+  });
+
+  const sBody = document.getElementById('retSaldosBody');
+  if (!saldosFiltered.length) {
+    sBody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px">${schemaReady ? 'Sin saldos de retornables registrados.' : 'Sin datos (pendiente ejecutar migración SQL).'}</td></tr>`;
+  } else {
+    sBody.innerHTML = saldosFiltered.map(r => {
+      const saldo = Number(r.saldo_en_cliente || 0);
+      const chip = saldo > 0 ? 'chip-amber' : (saldo === 0 ? 'chip-emerald' : 'chip-blue');
+      return `
+        <tr>
+          <td><b>${esc(r.cliente_nombre)}</b></td>
+          <td class="mono"><b>${esc(r.codigo_retornable)}</b></td>
+          <td>${esc(r.descripcion)}</td>
+          <td class="num">${Number(r.enviados || 0).toLocaleString()}</td>
+          <td class="num">${Number(r.devueltos || 0).toLocaleString()}</td>
+          <td class="num"><span class="chip ${chip} mono">${saldo.toLocaleString()}</span></td>
+          <td class="mono" style="font-size:11px;color:var(--muted)">${fmtDate(r.ultimo_movimiento)}</td>
+          <td style="text-align:right">
+            ${canEditEmb ? `<button class="btn btn-sm btn-emerald" onclick="abrirModalRetornable(${r.cliente_id}, '${esc(r.codigo_retornable)}', '${esc(r.descripcion)}', '${r.empaque_id || ''}')"><i class="fas fa-arrow-rotate-left"></i> + Retorno</button>` : '-'}
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  const movsFiltered = retMovsList.filter(m => {
+    if (cId && String(m.cliente_id) !== String(cId)) return false;
+    if (q && !`${m.cliente_nombre||''} ${m.codigo_retornable||''} ${m.descripcion||''} ${m.referencia||''}`.toUpperCase().includes(q)) return false;
+    return true;
+  });
+  const mBody = document.getElementById('retMovsBody');
+  if (!movsFiltered.length) {
+    mBody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px">Sin movimientos registrados.</td></tr>`;
+  } else {
+    mBody.innerHTML = movsFiltered.slice(0, 80).map(m => {
+      const chip = (m.tipo_movimiento === 'RETORNO_CLIENTE' || m.tipo_movimiento === 'AJUSTE_NEG') ? 'chip-emerald' : 'chip-amber';
+      return `
+        <tr>
+          <td class="mono">${fmtDate(m.fecha_movimiento)}</td>
+          <td><b>${esc(m.cliente_nombre)}</b></td>
+          <td><span class="chip ${chip}">${esc(m.tipo_movimiento)}</span></td>
+          <td class="mono"><b>${esc(m.codigo_retornable)}</b></td>
+          <td>${esc(m.descripcion)}</td>
+          <td class="num"><b>${Number(m.cantidad || 0).toLocaleString()}</b></td>
+          <td>${esc(m.referencia || '-')}</td>
+          <td style="font-size:11px;color:var(--muted)">${esc((m.usuario_email || '-').split('@')[0])}</td>
+        </tr>
+      `;
+    }).join('');
+  }
+}
+
+function abrirModalRetornable(clienteId, codigo, desc, empaqueId) {
+  document.getElementById('mRetFecha').value = todayLocalISO();
+  document.getElementById('mRetTipo').value = 'RETORNO_CLIENTE';
+  document.getElementById('mRetCliente').value = clienteId || document.getElementById('retFilterCliente').value || '';
+  document.getElementById('mRetEmpaqueSel').value = empaqueId || '';
+  document.getElementById('mRetCodigo').value = codigo || '';
+  document.getElementById('mRetDesc').value = desc || '';
+  document.getElementById('mRetCantidad').value = 1;
+  document.getElementById('mRetRef').value = '';
+  document.getElementById('mRetNotas').value = '';
+  document.getElementById('modalRetornable').classList.add('open');
+}
+
+function cerrarModalRetornable() {
+  document.getElementById('modalRetornable').classList.remove('open');
+}
+
+function alElegirModalEmpaqueRet() {
+  const emp = empaquesList.find(e => String(e.id) === String(document.getElementById('mRetEmpaqueSel').value));
+  if (emp) {
+    document.getElementById('mRetCodigo').value = emp.codigo;
+    document.getElementById('mRetDesc').value = emp.nombre;
+  }
+}
+
+async function guardarMovimientoRetornable() {
+  if (!canEditEmb) return alert('Sin permisos.');
+  if (!schemaReady) return alert('Primero ejecuta comercial_embarques_retornables.sql en Supabase.');
+
+  const clienteId = Number(document.getElementById('mRetCliente').value);
+  const cli = clientesList.find(c => Number(c.id) === clienteId);
+  const tipo = document.getElementById('mRetTipo').value;
+  const fecha = document.getElementById('mRetFecha').value || todayLocalISO();
+  const empaqueId = document.getElementById('mRetEmpaqueSel').value || null;
+  const codigo = document.getElementById('mRetCodigo').value.trim().toUpperCase();
+  const desc = document.getElementById('mRetDesc').value.trim() || codigo;
+  const cant = parseInt(document.getElementById('mRetCantidad').value, 10) || 0;
+
+  if (!clienteId || !cli || !codigo || cant <= 0) {
+    return alert('Cliente, código retornable y cantidad entera mayor a 0 son obligatorios.');
+  }
+
+  const plantId = (window.KraemPlant && KraemPlant.getActivePlant && KraemPlant.getActivePlant()?.id)
+    || (window.KraemAuth && KraemAuth.getPlantId && KraemAuth.getPlantId())
+    || null;
+
+  const { error } = await db.from('embarques_retornables_movs').insert([{
+    planta_id: plantId,
+    cliente_id: clienteId,
+    cliente_nombre: cli.nombre,
+    empaque_id: empaqueId,
+    codigo_retornable: codigo,
+    descripcion: desc,
+    tipo_movimiento: tipo,
+    cantidad: cant,
+    referencia: document.getElementById('mRetRef').value.trim() || null,
+    fecha_movimiento: fecha,
+    usuario_id: currentUser ? currentUser.id : null,
+    usuario_email: currentUser ? currentUser.email : null,
+    notas: document.getElementById('mRetNotas').value.trim() || null
+  }]);
+
+  if (error) return alert('Error: ' + error.message);
+  cerrarModalRetornable();
+  await cargarOperacionEmbarques();
+}
+
+function exportarRetornablesExcel() {
+  if (typeof XLSX === 'undefined') return alert('Librería XLSX no cargada.');
+  const wb = XLSX.utils.book_new();
+  const ws1 = XLSX.utils.json_to_sheet(retSaldosList.map(r => ({
+    Cliente: r.cliente_nombre,
+    Codigo: r.codigo_retornable,
+    Descripcion: r.descripcion,
+    Enviados: Number(r.enviados || 0),
+    Devueltos: Number(r.devueltos || 0),
+    Saldo_En_Cliente: Number(r.saldo_en_cliente || 0),
+    Ultimo_Movimiento: fmtDate(r.ultimo_movimiento)
+  })));
+  XLSX.utils.book_append_sheet(wb, ws1, 'Saldos_Retornables');
+  XLSX.writeFile(wb, `KRAEM_Retornables_${todayLocalISO()}.xlsx`);
+}
+
+function generarEstadoCuentaRetornablesPDF() {
+  if (!window.jspdf || !window.jspdf.jsPDF) return alert('Librería jsPDF no disponible.');
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+
+  doc.setFillColor(15, 23, 42);
+  doc.rect(12, 10, pageW - 24, 16, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
+  doc.text('KRAEM · ESTADO DE CUENTA DE EMPAQUES RETORNABLES POR CLIENTE', 16, 17);
+  doc.setFontSize(8.5); doc.setFont('helvetica', 'normal');
+  doc.text('Control de Carros, Totes, Racks y Contenedores Asignados a Clientes', 16, 22);
+
+  doc.autoTable({
+    startY: 32,
+    margin: { left: 12, right: 12, bottom: 24 },
+    head: [['Cliente', 'Código Retornable', 'Descripción', 'Enviados', 'Devueltos', 'Saldo en Cliente', 'Últ. Mov.']],
+    body: retSaldosList.length
+      ? retSaldosList.map(r => [r.cliente_nombre, r.codigo_retornable, r.descripcion, r.enviados, r.devueltos, r.saldo_en_cliente, fmtDate(r.ultimo_movimiento)])
+      : [['Sin saldos registrados', '-', '-', 0, 0, 0, '-']],
+    styles: { fontSize: 7.5, cellPadding: 2 },
+    headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: 'bold' }
+  });
+
+  const totalPages = doc.internal.getNumberOfPages();
+  const nowStr = new Date().toLocaleDateString('es-MX') + ' ' + new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+  for (let i = 1; i <= totalPages; i++) {
+    doc.setPage(i);
+    doc.setDrawColor(203, 213, 225);
+    doc.line(12, pageH - 13, pageW - 12, pageH - 13);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(71, 85, 105);
+    doc.text('DOCUMENTO CONTROLADO SGC ISO 9001 | KR-SYS-EMB-0002 | REV 01', 12, pageH - 8);
+    doc.text(`Emisión: ${nowStr}`, 132, pageH - 8);
+    doc.text(`Página ${i} de ${totalPages}`, 204, pageH - 8, { align: 'right' });
+  }
+  doc.save(`Estado_Cuenta_Retornables_KR-SYS-EMB-0002_${todayLocalISO()}.pdf`);
+}
+
+// =========================================================================
+// QR SCANNER
+// =========================================================================
+function abrirModalQR() {
+  if (typeof Html5Qrcode === 'undefined') return alert('Escáner QR no disponible en este navegador.');
+  document.getElementById('modalQR').classList.add('open');
+  setTimeout(() => {
+    qrScanner = new Html5Qrcode('qrReaderBox');
+    qrScanner.start(
+      { facingMode: 'environment' },
+      { fps: 10, qrbox: { width: 230, height: 230 } },
+      decodedText => {
+        let query = decodedText.trim();
+        try {
+          const obj = JSON.parse(query);
+          query = obj.lot_number || obj.part_number || obj.container_code || obj.location_code || query;
+        } catch (_) {}
+        document.getElementById('lotSearch').value = query;
+        renderFifoLots();
+        cerrarModalQR();
+      },
+      () => {}
+    ).catch(err => {
+      alert('No se pudo iniciar la cámara: ' + err);
+      cerrarModalQR();
+    });
+  }, 150);
+}
+
+function cerrarModalQR() {
+  document.getElementById('modalQR').classList.remove('open');
+  if (qrScanner) {
+    qrScanner.stop().catch(() => {}).finally(() => { qrScanner = null; });
+  }
+}
+
+// =========================================================================
+// INIT
+// =========================================================================
+async function recargarTodo() {
+  await Promise.all([cargarCatalogosBase(), cargarStockFifo()]);
+  await cargarOperacionEmbarques();
+  renderReqsCliente();
+}
+
+async function init() {
+  applyTheme(localStorage.getItem('kraem_theme') || localStorage.getItem('theme') || 'light');
+  setLang(localStorage.getItem('kraem_lang') || localStorage.getItem('lang') || 'es');
+  document.getElementById('fFecha').value = todayLocalISO();
+
+  try {
+    const { data } = await db.auth.getUser();
+    currentUser = data && data.user ? data.user : null;
+  } catch (_) {}
+
+  syncPermisos();
+  await recargarTodo();
+
+  // Deep-links ?tab=...&cliente_id=...
+  const qp = new URLSearchParams(window.location.search);
+  const tab = (qp.get('tab') || '').toLowerCase();
+  if (['nuevo', 'historial', 'retornables'].includes(tab)) switchTab(tab);
+
+  const cid = qp.get('cliente_id');
+  if (cid) {
+    if (document.getElementById('fCliente').querySelector(`option[value="${cid}"]`)) {
+      document.getElementById('fCliente').value = cid;
+      alCambiarCliente();
+    }
+    if (document.getElementById('retFilterCliente').querySelector(`option[value="${cid}"]`)) {
+      document.getElementById('retFilterCliente').value = cid;
+      renderRetornables();
+    }
+  }
+}
+
+document.addEventListener('kraem:authready', () => {
+  if (window.KraemAuth && KraemAuth.user) currentUser = KraemAuth.user;
+  syncPermisos();
+});
+document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>
